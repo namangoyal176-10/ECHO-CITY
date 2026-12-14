@@ -12,7 +12,8 @@ namespace {
 constexpr float tau=2.f*std::numbers::pi_v<float>;
 constexpr float cell_size=.90f;
 constexpr std::array dx{1,-1,0,0}, dz{0,0,1,-1};
-float flat_length(Vec3 p) { return std::hypot(p.x,p.z); }
+float flat_squared(Vec3 p) { return p.x*p.x+p.z*p.z; }
+float flat_length(Vec3 p) { return std::sqrt(flat_squared(p)); }
 
 bool intersects(Vec3 a,Vec3 b,Bounds bounds) {
     const Vec3 v=b-a;
@@ -47,7 +48,7 @@ Vec3 target_eye(PlayerContact p) { return p.feet+Vec3{0,p.crouched ? .72f:1.25f,
 bool in_melee(Robot &r,PlayerContact p,std::span<const Bounds> blockers) {
     const auto params=profile(r.kind);
     return params.reach>0 && std::abs(r.position.y-p.feet.y)<.65f &&
-           flat_length(p.feet-r.position)<params.reach && ray_clear(eyesight(r),target_eye(p),blockers);
+           flat_squared(p.feet-r.position)<params.reach*params.reach && ray_clear(eyesight(r),target_eye(p),blockers);
 }
 } // namespace
 
@@ -60,29 +61,37 @@ RobotProfile profile(RobotKind kind) {
     return {};
 }
 
-void NoiseField::emit(Vec3 position,NoiseKind kind) {
-    constexpr std::array radii{7.f,14.f,2.15f,8.7f,10.5f};
-    events_[next_++%events_.size()]={position,radii[static_cast<unsigned>(kind)],.55f,kind};
+void NoiseField::emit(Vec3 position,NoiseKind kind,float custom_radius) {
+    constexpr std::array radii{7.f,14.f,2.15f,8.7f,10.5f,0.f};
+    const float radius=kind==NoiseKind::Echo ? custom_radius:radii[static_cast<unsigned>(kind)];
+    if (radius<=0) return;
+    events_[next_++%events_.size()]={position,radius,.55f,kind};
     active_time_=.55f;
+    if (kind==NoiseKind::Echo) echo_time_=.55f;
 }
 
 void NoiseField::step(float dt) {
     if (active_time_<=0) return;
     active_time_-=dt;
+    echo_time_-=dt;
     for (auto &event:events_) event.remaining-=dt;
 }
 
 bool NoiseField::recent() const { return active_time_>0; }
 
-std::optional<Vec3> NoiseField::hear(Vec3 listener,std::span<const Bounds> blockers) const {
-    if (!recent()) return {};
+std::optional<Vec3> NoiseField::hear(Vec3 listener,std::span<const Bounds> blockers,RobotKind kind) const {
+    if (!recent() || (kind==RobotKind::Watcher && !echo_recent())) return {};
     float best=0;
     std::optional<Vec3> heard;
     for (const auto &event:events_) {
         if (event.remaining<=0 || std::abs(event.position.y-listener.y)>3.9f) continue;
+        if (kind==RobotKind::Watcher && event.kind!=NoiseKind::Echo) continue;
+        const float sensitivity=event.kind!=NoiseKind::Echo ? 1.f:
+                                kind==RobotKind::Watcher ? .48f:kind==RobotKind::Hunter ? 1.25f:1.f;
+        const float range=event.radius*sensitivity;
         const float squared=dot(event.position-listener,event.position-listener);
-        if (squared>=event.radius*event.radius) continue;
-        const float radius=ray_clear(listener,event.position+Vec3{0,.38f,0},blockers) ? event.radius:event.radius*.36f;
+        if (squared>=range*range) continue;
+        const float radius=ray_clear(listener,event.position+Vec3{0,.38f,0},blockers) ? range:range*.36f;
         const float signal=(radius-std::sqrt(squared))*event.remaining;
         if (signal>best) { best=signal; heard=event.position; }
     }
@@ -260,7 +269,7 @@ RobotEvent update_robot(Robot &r,Navigation &nav,PlayerContact p,const NoiseFiel
             }
         } else {
             r.hidden_time+=sensor_dt;
-            const auto heard=r.kind==RobotKind::Watcher ? std::optional<Vec3>{}:sound.hear(eyesight(r),blockers);
+            const auto heard=sound.hear(eyesight(r),blockers,r.kind);
             if (heard && (r.behavior==Behavior::Idle || r.behavior==Behavior::Patrol ||
                           r.behavior==Behavior::Return || r.behavior==Behavior::Suspicious || r.behavior==Behavior::Investigate)) {
                 r.last_known=*heard;
@@ -272,7 +281,7 @@ RobotEvent update_robot(Robot &r,Navigation &nav,PlayerContact p,const NoiseFiel
 
     Vec3 target=r.position;
     float speed=0;
-    const float to_memory=flat_length(r.last_known-r.position);
+    const float to_memory=flat_squared(r.last_known-r.position);
     switch(r.behavior) {
         case Behavior::Idle:
             if (r.kind==RobotKind::Watcher) r.yaw=std::remainder(r.yaw+dt*.64f,tau);
@@ -280,7 +289,7 @@ RobotEvent update_robot(Robot &r,Navigation &nav,PlayerContact p,const NoiseFiel
             break;
         case Behavior::Patrol:
             target=r.patrol[r.patrol_index];
-            if (flat_length(target-r.position)<.65f) {
+            if (flat_squared(target-r.position)<.65f*.65f) {
                 r.patrol_index=(r.patrol_index+1u)%static_cast<unsigned>(r.patrol.size());
                 enter(r,Behavior::Idle,.44f);
             } else speed=config.patrol_speed;
@@ -292,7 +301,7 @@ RobotEvent update_robot(Robot &r,Navigation &nav,PlayerContact p,const NoiseFiel
         case Behavior::Investigate:
             target=r.last_known;
             speed=config.patrol_speed*1.2f;
-            if (r.timer<=0 || (to_memory<.75f && !r.sensed)) enter(r,Behavior::Search,2.7f);
+            if (r.timer<=0 || (to_memory<.75f*.75f && !r.sensed)) enter(r,Behavior::Search,2.7f);
             break;
         case Behavior::Alert:
             target=r.last_known;
@@ -319,14 +328,14 @@ RobotEvent update_robot(Robot &r,Navigation &nav,PlayerContact p,const NoiseFiel
             break;
         case Behavior::Search:
             target=r.last_known;
-            if (r.timer>1.1f && to_memory>.9f) speed=config.patrol_speed;
+            if (r.timer>1.1f && to_memory>.9f*.9f) speed=config.patrol_speed;
             else { target=r.position; r.yaw=std::remainder(r.yaw+dt*1.8f,tau); }
             if (r.timer<=0 && !r.sensed) enter(r,Behavior::Return);
             break;
         case Behavior::Return:
             target=r.home;
             speed=config.patrol_speed;
-            if (flat_length(target-r.position)<.72f) {
+            if (flat_squared(target-r.position)<.72f*.72f) {
                 r.awareness=0;
                 enter(r,Behavior::Patrol);
             }
@@ -334,14 +343,14 @@ RobotEvent update_robot(Robot &r,Navigation &nav,PlayerContact p,const NoiseFiel
     }
 
     r.route_time-=dt;
-    const bool changing=flat_length(target-r.goal)>1.45f;
+    const bool changing=flat_squared(target-r.goal)>1.45f*1.45f;
     const bool within=nav.contains(target);
     if (speed>0 && (r.route_time<=0 || (changing && r.route_time<.16f))) {
         r.goal=target;
         r.route_time=.48f;
         r.path_index=0;
         const Vec3 direct{target.x,r.position.y,target.z};
-        if (within && flat_length(target-r.position)<2.0f && travel_clear(r.position,direct,config,blockers)) {
+        if (within && flat_squared(target-r.position)<4.f && travel_clear(r.position,direct,config,blockers)) {
             r.path[0]=direct;
             r.path_size=1;
         } else r.path_size=nav.route(r.position,target,r.path);
@@ -349,7 +358,7 @@ RobotEvent update_robot(Robot &r,Navigation &nav,PlayerContact p,const NoiseFiel
     if (speed>0 && r.path_index<r.path_size) {
         Vec3 point=r.path[r.path_index];
         point.y=r.position.y;
-        if (flat_length(point-r.position)<.11f && r.path_index+1<r.path_size) {
+        if (flat_squared(point-r.position)<.11f*.11f && r.path_index+1<r.path_size) {
             ++r.path_index;
             point=r.path[r.path_index];
             point.y=r.position.y;
@@ -370,7 +379,7 @@ RobotEvent update_robot(Robot &r,Navigation &nav,PlayerContact p,const NoiseFiel
         }
     }
     const Vec3 facing=target-r.position;
-    if (flat_length(facing)>.13f) {
+    if (flat_squared(facing)>.13f*.13f) {
         const float desired=std::atan2(-facing.x,-facing.z);
         r.yaw=std::remainder(r.yaw+std::clamp(std::remainder(desired-r.yaw,tau),-dt*5.2f,dt*5.2f),tau);
     }

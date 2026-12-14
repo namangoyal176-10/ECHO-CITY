@@ -1,5 +1,7 @@
 #include "city.h"
 #include "crew.h"
+#include "echo_display.h"
+#include "echo_vision.h"
 #include "gameplay.h"
 #include "interface.h"
 #include "raven.h"
@@ -36,6 +38,20 @@ struct Session {
     Exploration exploration;
     Expedition expedition;
     SecurityCrew security;
+    EchoVision vision;
+    EchoDistortion echo_distortion;
+    EchoTuning echo_tuning=EchoUpgrades{}.apply();
+    ScanIndex scans;
+    CollisionGrid::Query echo_query;
+    std::array<Bounds,18> echo_edges{};
+    std::size_t echo_edge_count=0;
+    std::string_view echo_notice;
+    float echo_notice_time=0;
+    bool request_echo=false;
+    bool echo_can_use=true;
+    bool signal_drill=false;
+    bool echo_smoke=false;
+    bool echo_spent_energy=false;
     float hit_flash=0;
     float hit_cooldown=0;
     bool yard_drill=false;
@@ -83,6 +99,8 @@ void setup(lam::Ctx &ctx) {
     session.quality=options.has("--low") ? Quality::Low : options.has("--high") ? Quality::High : Quality::Medium;
     session.rain=options.has("--rain");
     session.yard_drill=options.has("--yard-drill");
+    session.echo_smoke=options.has("--echo-smoke");
+    session.signal_drill=options.has("--signal-drill") || session.echo_smoke;
     session.include_pose=options.has("--include-pose");
     const bool graphics = ctx.app().platform().has_gpu();
     if (graphics) SetWindowMinSize(640, 400);
@@ -91,6 +109,7 @@ void setup(lam::Ctx &ctx) {
     auto &world = ctx.world();
     const auto art = make_art(session.renderer, graphics);
     session.city = build_city(world, art);
+    session.scans.build(session.city.actions);
     session.security.create(world,session.city,art,graphics || session.include_pose);
     session.collision_cache.nearby.reserve(64);
     session.camera_cache.nearby.reserve(64);
@@ -104,7 +123,11 @@ void setup(lam::Ctx &ctx) {
     if (session.yard_drill) raven.body.feet=raven.previous={43,0,-26};
 
     session.exploration.visit(checkpoint);
-    if (graphics && !options.scripted() && !session.yard_drill) {
+    if (session.signal_drill) {
+        raven.body.feet=raven.previous=session.echo_smoke ? Vec3{38.5f,-4.f,66.6f}:Vec3{35.5f,-4.f,65.2f};
+        session.exploration.visit(landmarks[4].respawn);
+    }
+    if (graphics && !options.scripted() && !session.yard_drill && !session.signal_drill) {
         const auto folder=ctx.app().data_dir();
         if (!folder.empty()) session.progress_path=lam::join_path(folder,"exploration-v1.txt");
         if (!session.progress_path.empty() && lam::file_exists(session.progress_path)) {
@@ -129,6 +152,7 @@ void setup(lam::Ctx &ctx) {
 
 void toggle_pause(lam::App &app, Session &session) {
     app.set_paused(!app.paused());
+    session.request_echo=false;
     session.selected = MenuItem::Resume;
     session.audio.emit({SoundCue::Menu,{},.48f,false});
 }
@@ -191,6 +215,7 @@ void desktop_input(lam::Ctx &ctx) {
             else EnableCursor();
         }
         if (capture) {
+            session.request_echo|=IsKeyPressed(KEY_Q);
             if (IsKeyPressed(KEY_V))
                 session.camera.mode = session.camera.mode == ViewMode::FirstPerson
                                       ? ViewMode::ThirdPerson : ViewMode::FirstPerson;
@@ -311,7 +336,8 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                 player.body.feet.x>building_plans[3].center.x+2.f;
             if (!session.expedition.allowed(action) || (action.nexus_access && !quiet && !occupied)) {
                 reply=Reply::Denied;
-                notify(session,action.nexus_access ? "NEXUS interlock engaged. Break surveillance.":
+                notify(session,action.signal_gate ? "Rainline access card required":
+                               action.nexus_access ? "NEXUS interlock engaged. Break surveillance.":
                                                      "Restricted archive. Aster clearance card required.");
             } else {
                 auto &door=session.city.doors[action.target].motion;
@@ -346,6 +372,7 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
         }
         default:
             {
+            const auto previous_signal=session.expedition.signal;
             const auto previous_nexus=session.expedition.nexus;
             reply=session.expedition.apply(action,player.operator_state,quiet);
             if (collectible(action.kind) && session.expedition.taken(action.token)) {
@@ -358,7 +385,13 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                 session.exploration.discovered|=1u<<action.target;
                 session.progress_dirty=true;
             }
-            if (reply==Reply::Complete) notify(session,previous_nexus==NexusStage::ReturnModule &&
+            if (session.expedition.signal!=previous_signal) {
+                session.progress_dirty=true;
+                notify(session,action.kind==Use::SignalRelay ? "Transmission decoded. Use Q to scan the tunnel.":
+                    action.kind==Use::SignalCard ? "Rainline card acquired. Unlock the archive bulkhead.":
+                    action.kind==Use::Fragment ? "Fragment recovered. Return to a checkpoint.":
+                    "The Forgotten Signal complete. NEXUS fragment delivered.");
+            } else if (reply==Reply::Complete) notify(session,previous_nexus==NexusStage::ReturnModule &&
                  session.expedition.nexus==NexusStage::Complete ? "Silent Infiltration complete. NEXUS has been delivered.":
                  "Aster Recovery complete. Data delivered and suit restored.");
             else if (reply==Reply::Checkpoint) notify(session,"Checkpoint activated");
@@ -376,11 +409,129 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
     save_progress(session);
 }
 
+
+void echo_feedback(Session &session,std::string_view message,SoundCue cue,Vec3 position,bool spatial=false) {
+    session.echo_notice=message;
+    session.echo_notice_time=2.6f;
+    session.audio.emit({cue,position,.68f,spatial});
+}
+
+void tick_echo(Session &session,Player &player,float dt) {
+    if (!session.request_echo && session.vision.cooldown()<=0 && session.echo_notice_time<=0 &&
+        session.echo_can_use) return;
+    if (session.echo_notice_time>0) session.echo_notice_time-=dt;
+    auto &vision=session.vision;
+    if (session.request_echo) {
+        session.request_echo=false;
+        const auto &tuning=session.echo_tuning;
+        const auto origin=player.body.feet+Vec3{0,.91f,0};
+        switch (vision.activate(player.operator_state,origin,tuning)) {
+            case EchoResult::LowEnergy:
+                echo_feedback(session,"Insufficient suit energy for Echo Vision",SoundCue::EchoLow,origin);
+                break;
+            case EchoResult::Cooling:
+                session.echo_notice="Echo Vision is recharging";
+                session.echo_notice_time=1.45f;
+                break;
+            case EchoResult::Activated: {
+                echo_feedback(session,"Robots can trace the pulse",SoundCue::EchoStart,origin,true);
+                session.audio.emit({SoundCue::EchoWave,origin,.71f,true});
+                session.security.echo_noise(player.body.feet,tuning.noise);
+                session.scans.reveal(vision,session.city.actions,session.expedition,tuning.radius);
+                for (std::size_t i=0;i<landmarks.size();++i) {
+                    if (landmarks[i].secret && !session.exploration.known(i))
+                        vision.record({landmarks[i].location+Vec3{0,.75f,0},ScanKind::Secret,
+                                       session.city.actions.size()+i,landmarks[i].name});
+                }
+                std::array<std::size_t,SecurityCrew::population> ids{};
+                const auto count=session.security.nearby(origin,tuning.radius,ids);
+                for (std::size_t i=0;i<count;++i) {
+                    const auto &robot=session.security.roster()[ids[i]];
+                    vision.record({robot.position,ScanKind::Enemy,ids[i],{}});
+                }
+                session.echo_edge_count=0;
+                std::array<float,18> distances{};
+                const auto local=session.city.collision.query(origin,tuning.radius,session.echo_query);
+                for (const auto b:local) {
+                    const auto extent=b.max-b.min;
+                    if (std::max({extent.x,extent.y,extent.z})>34.f) continue;
+                    const Vec3 offset{std::clamp(origin.x,b.min.x,b.max.x)-origin.x,
+                                      std::clamp(origin.y,b.min.y,b.max.y)-origin.y,
+                                      std::clamp(origin.z,b.min.z,b.max.z)-origin.z};
+                    const auto distance=dot(offset,offset);
+                    if (distance>tuning.radius*tuning.radius) continue;
+                    auto size=session.echo_edge_count;
+                    if (size==distances.size() && distances.back()<=distance) continue;
+                    if (size<distances.size()) ++session.echo_edge_count;
+                    auto i=std::min(size,distances.size()-1);
+                    while (i>0 && distances[i-1]>distance) {
+                        distances[i]=distances[i-1];
+                        session.echo_edges[i]=session.echo_edges[i-1];
+                        --i;
+                    }
+                    distances[i]=distance;
+                    session.echo_edges[i]=b;
+                }
+                break;
+            }
+        }
+    }
+    const bool scanning=vision.active();
+    const float previous=vision.wave(),age=vision.age();
+    vision.step(dt);
+    const bool ready=vision.cooldown()==0 && player.operator_state.energy>=session.echo_tuning.energy;
+    if (ready && !session.echo_can_use)
+        echo_feedback(session,"Echo Vision ready",SoundCue::EchoReady,player.body.feet);
+    session.echo_can_use=ready;
+    if (!scanning) return;
+    if (!vision.active()) {
+        session.security.clear_highlights();
+        session.audio.emit({SoundCue::EchoEnd,vision.origin(),.46f,true});
+        return;
+    }
+    if (age>=EchoVision::sweep_seconds) return;
+    bool resource=false, enemy=false, secret=false;
+    for (const auto &hit:vision.hits()) {
+        if (!vision.reached(hit) || (age>0 && hit.distance<=previous)) continue;
+        if (hit.kind==ScanKind::Enemy) {
+            const auto offset=session.security.roster()[hit.id].position-vision.origin();
+            if (dot(offset,offset)>session.echo_tuning.radius*session.echo_tuning.radius) continue;
+            session.security.highlight(hit.id,EchoVision::sweep_seconds+session.echo_tuning.duration-vision.age());
+            if (!enemy) session.audio.emit({SoundCue::EchoEnemy,hit.point,.64f,true});
+            enemy=true;
+        }
+        if (hit.kind==ScanKind::Resource && !resource) {
+            echo_feedback(session,"Survival resources located",SoundCue::EchoResource,hit.point,true);
+            resource=true;
+        }
+        const auto p=vision.origin();
+        if (hit.kind==ScanKind::Secret) {
+            const bool route=hit.id<session.city.actions.size() && session.city.actions[hit.id].signal_gate==1;
+            if (route && p.y<-1.5f && p.x>=31 && p.z>=61 && p.z<=69 && session.expedition.reveal_route()) {
+                echo_feedback(session,"Concealed route found. Use E at the maintenance wall.",SoundCue::EchoSecret,hit.point,true);
+                session.progress_dirty=true;
+                save_progress(session);
+            } else if (!route && !secret) {
+                echo_feedback(session,"Hidden landmark signature located",SoundCue::EchoSecret,hit.point,true);
+            }
+            secret=true;
+        }
+    }
+    if (enemy && !resource && !secret && session.echo_notice_time<1.8f) {
+        session.echo_notice="Robot signatures located";
+        session.echo_notice_time=2.2f;
+    }
+}
+
 void physics(lam::Ctx &ctx) {
     auto &session = ctx.res<Session>();
     auto &player = ctx.world().get<Player>(session.player);
     const auto tick = ctx.time().tick;
     if (session.smoke) smoke_input(session, tick);
+    if (session.echo_smoke) {
+        session.interact=tick==1;
+        session.request_echo=tick==12;
+    }
     player.previous = player.body.feet;
     const auto input = session.input;
     session.input.jump = false;
@@ -434,6 +585,8 @@ void physics(lam::Ctx &ctx) {
         session.follow = {};
         if (session.hit_cooldown>0) notify(session,"Raven defeated. Recovered at the active checkpoint.");
         session.security.reset();
+        session.vision.cancel();
+        session.request_echo=false;
         session.hit_cooldown=0;
     }
     if (events.footstep)
@@ -441,6 +594,8 @@ void physics(lam::Ctx &ctx) {
             player.operator_state.sprinting ? NoiseKind::Sprint:NoiseKind::Walk);
     if (events.jumped) session.security.noise(player.body.feet,NoiseKind::Jump);
     if (events.landed) session.security.noise(player.body.feet,NoiseKind::Land);
+    tick_echo(session,player,dt);
+    if (session.echo_smoke) session.echo_spent_energy|=player.operator_state.energy<=80.01f;
     const float damage=session.security.step(session.city,{player.body.feet,player.body.crouched,
                                               player.operator_state.sprinting},dt,session.audio);
     if (session.hit_cooldown<=0 && apply_damage(player.operator_state,{damage})) {
@@ -537,11 +692,16 @@ void render(lam::Ctx &ctx) {
                          .toward_light = {-.44f,.81f,-.35f}, .ambient = ambient,
                          .fog_start = underground ? 8.f:23.f, .fog_end = underground ? 39.f:fog_distance,
                          .night_sky = !underground && !place.indoors, .low_detail = session.quality==Quality::Low,
-                         .interior_id=place.indoors ? place.building:-1,.interior_floor=place.floor};
+                         .interior_id=place.indoors ? place.building:-1,.interior_floor=place.floor,
+                         .pulse={session.vision.origin(),session.vision.wave(),.76f*session.vision.opacity()}};
+    const bool distort=session.echo_distortion.begin(session.vision,session.quality);
     session.stats = session.renderer.draw(ctx.world(), session.view, air, session.debug);
+    if (session.vision.active()) draw_echo_world(session.vision,session.view,
+                              std::span(session.echo_edges).first(session.echo_edge_count),session.quality);
     const bool sheltered=(p.x>-76 && p.x<-56 && p.z>7 && p.z<22 && p.y<3.7f) ||
                          (p.x>50 && p.x<66 && p.z>8 && p.z<24 && p.y<4.7f);
     if (session.rain && !underground && !sheltered && !place.indoors) draw_weather(session.pose_time,session.quality);
+    if (distort) session.echo_distortion.end(session.vision);
 }
 
 void overlay(lam::Ctx &ctx) {
@@ -558,8 +718,12 @@ void overlay(lam::Ctx &ctx) {
     const Action *action=choice ? &session.city.actions[*choice]:nullptr;
     draw_mission(session.expedition,player.body.feet,action,session.notice_until>0 ? session.notification:std::string_view{},
                  session.inventory,ctx.app().paused());
-    if (!ctx.app().paused()) draw_security(session.security.threat(),session.hit_flash,session.debug,
-                                          session.security.active());
+    if (!ctx.app().paused()) {
+        draw_security(session.security.threat(),session.hit_flash,session.debug,session.security.active());
+        if (!session.expanded_map && !session.inventory)
+            draw_echo_hud(session.vision,session.security,session.expedition,session.view,player.operator_state,session.echo_tuning.energy,
+                          session.echo_notice_time>0 ? session.echo_notice:std::string_view{});
+    }
 }
 
 class CityGame final : public lam::Plugin {
@@ -583,6 +747,7 @@ public:
         if (session.capturing && app.platform().has_gpu()) EnableCursor();
         save_progress(session);
         session.audio.stop();
+        if (app.platform().has_gpu()) session.echo_distortion.release();
         session.renderer.release_textures();
     }
 };
@@ -622,6 +787,14 @@ int main(int argc, char **argv) {
     app.add_plugin<lam::PlatformPlugin>(lam::PlatformConfig{.f11_fullscreen = false, .dev_hotkeys = false});
     app.add_plugin<echo::CityGame>();
     const int result = app.run();
-    if (result || app.options().print_schedule || !app.options().has("--smoke")) return result;
+    if (result || app.options().print_schedule) return result;
+    if (app.options().has("--echo-smoke")) {
+        const auto &session=app.res<echo::Session>();
+        const bool revealed=session.expedition.signal==echo::SignalStage::FindCard;
+        std::printf("Echo Vision smoke: route_revealed=%d spent_energy=%d cooldown=%.2f\n",
+                    revealed,session.echo_spent_energy,session.vision.cooldown());
+        return revealed && session.echo_spent_energy && session.vision.cooldown()>0 ? 0:2;
+    }
+    if (!app.options().has("--smoke")) return result;
     return echo::smoke_result(app);
 }

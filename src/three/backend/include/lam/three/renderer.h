@@ -37,6 +37,13 @@ struct MeshInstance {
     bool shadow = false;
     int interior_id = -1;
     int interior_floor = 0;
+    float echo_enemy = 0;
+};
+
+struct SurfacePulse {
+    Vec3 origin{};
+    float radius=0;
+    float strength=0;
 };
 
 struct Atmosphere {
@@ -49,6 +56,7 @@ struct Atmosphere {
     bool low_detail = false;
     int interior_id = -1;
     int interior_floor = 0;
+    SurfacePulse pulse{};
 };
 
 struct RenderStats {

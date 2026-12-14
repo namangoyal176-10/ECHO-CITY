@@ -35,6 +35,10 @@ constexpr std::array recipes{
     Recipe{.66f,402,.47f,.32f,.60f}, Recipe{.43f,216,.29f,-.39f,.61f},
     Recipe{.64f,92,.35f,-.77f,.50f}, Recipe{.34f,71,.99f,.58f,.49f},
     Recipe{.26f,132,.61f,.65f,.10f}, Recipe{.48f,429,.08f,-.41f,.68f},
+    Recipe{.19f,402,.04f,-.65f,.34f}, Recipe{.86f,224,.21f,.54f,.31f},
+    Recipe{.28f,593,.23f,.18f,.78f}, Recipe{.32f,831,.03f,-.31f,.46f},
+    Recipe{.72f,312,.12f,-.27f,.67f}, Recipe{.26f,134,.16f,.17f,.07f},
+    Recipe{.35f,705,.04f,-.27f,.25f}, Recipe{.32f,386,.15f,.49f,.25f},
 };
 
 static_assert(recipes.size()==static_cast<std::size_t>(SoundCue::Count));

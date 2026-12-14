@@ -27,6 +27,8 @@ constexpr std::array posts{
          {{{62.5f,0,-58},{64.8f,0,-47},{64,0,-32},{60.8f,0,-24}}}},
     Post{RobotKind::Hunter,{{42.7f,.07f,-55.7f},{59.2f,2.8f,-38.3f}},ground_level,
          {{{51,0,-53.9f},{51.2f,0,-49},{51,0,-43},{51.7f,0,-40.1f}}}},
+    Post{RobotKind::Sentinel,{{40.9f,-4,69.8f},{48.85f,-1,79.5f}},-4.f,
+         {{{46.8f,0,77.7f},{44,0,77.4f},{44,0,71.2f},{46.5f,0,71.8f}}}},
     Post{RobotKind::Sentinel,{{25.2f,.07f,32.3f},{42.7f,2.8f,49.7f}},ground_level,
          {{{34,0,34.7f},{34.5f,0,39.9f},{34,0,46.8f},{33.4f,0,42.8f}}}},
 };
@@ -49,6 +51,8 @@ void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool
         const auto &post=posts[i];
         travel_queries_[i].nearby.reserve(32);
         sensor_queries_[i].nearby.reserve(120);
+        for (std::size_t j=0;j<city.doors.size();++j)
+            if (region_distance(post.area,city.doors[j].motion.closed.min)<25.f*25.f) regional_doors_[i].push_back(j);
         nav_[i].bake(post.area,post.level,profile(post.kind),city.solids,post.kind==RobotKind::Watcher);
         auto &robot=robots_[i];
         robot.kind=post.kind;
@@ -98,6 +102,10 @@ std::size_t SecurityCrew::nearby(Vec3 p,float radius,std::span<std::size_t> ids)
 
 void SecurityCrew::highlight(std::size_t id,float duration) {
     if (id<population) highlight_robot(robots_[id],duration);
+}
+
+void SecurityCrew::clear_highlights() {
+    for (auto &robot:robots_) robot.outlined=0;
 }
 
 void SecurityCrew::reset() {
@@ -175,13 +183,15 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
         }
         const float sensor_dt=sense ? robot.sense_clock:0.f;
         if (sense) robot.sense_clock=0;
-        const auto stable=city.collision.query(robot.position,sense ? 14.f:2.1f,sense ? sensor_queries_[i]:travel_queries_[i]);
+        const float sensor_radius=sense && noises_.echo_recent() ? 24.f:14.f;
+        const auto stable=city.collision.query(robot.position,sense ? sensor_radius:2.1f,
+                                               sense ? sensor_queries_[i]:travel_queries_[i]);
         auto blockers=stable;
         bool copied=false;
-        for (const auto &fixture:city.doors) {
-            const auto &door=fixture.motion;
+        for (const auto index:regional_doors_[i]) {
+            const auto &door=city.doors[index].motion;
             const auto near=door.closed.min-robot.position;
-            if (door.opening>=1.f || dot(near,near)> (sense ? 196.f:12.f)) continue;
+            if (door.opening>=1.f || dot(near,near)> (sense ? sensor_radius*sensor_radius:12.f)) continue;
             if (!copied) { moving_solids_.assign(stable.begin(),stable.end()); copied=true; }
             moving_solids_.push_back(door.collider());
         }
@@ -223,7 +233,7 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
 void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
     if (!have_models_) return;
     const auto clock=static_cast<float>(time);
-    const auto distant_pose=static_cast<int>(time*12.0);
+    const auto distant_pose=static_cast<int>(time*8.0);
     for (std::size_t i=0;i<population;++i) {
         const Robot &r=robots_[i];
         auto &model=models_[i];
@@ -245,12 +255,15 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
         const float scale=r.kind==RobotKind::Hunter ? 1.18f:1.f;
         const float bob=r.kind==RobotKind::Watcher ? .18f*std::sin(clock*3.2f+static_cast<float>(i)):
                         .014f*std::sin(clock*3.4f+static_cast<float>(i));
+        const float cy=std::cos(r.yaw), sy=std::sin(r.yaw);
         const auto part=[&](Vec3 offset,Vec3 size,float tilt=0,float glow=-1.f,float twist=0.f,bool shown=true) {
             const auto id=model.parts[cursor++];
-            const Vec3 world_pos=r.position+Vec3{0,bob,0}+rotate(offset*scale,{0,r.yaw,0});
+            const Vec3 turned{offset.x*cy+offset.z*sy,offset.y,-offset.x*sy+offset.z*cy};
+            const Vec3 world_pos=r.position+Vec3{0,bob,0}+turned*scale;
             world.get<Transform3D>(id)={world_pos,{tilt,r.yaw+twist,0},size*scale};
             auto &mesh=world.get<MeshInstance>(id);
             mesh.visible=shown;
+            mesh.echo_enemy=std::min(1.f,r.outlined*2.8f);
             if (glow>=0) mesh.material.emission=glow;
             else if (cursor==1u) mesh.material.emission=r.outlined>0 ? .85f:0.f;
         };

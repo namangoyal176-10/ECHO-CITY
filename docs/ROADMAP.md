@@ -9,8 +9,9 @@
 | Step 1E review | Playtest full desktop rendering, positional audio, navigation, and environmental performance. Review the expanded foundation before Step 2. |
 | Step 1F — Interactive interiors | Add five enterable buildings, lift and stair navigation, original indoor cues, persistent exploration, and the Aster Recovery mission. See the [Step 1F guide](ECHO_CITY_STEP_1F.md). |
 | Step 1G — Robot security and stealth | Add Sentinel, Watcher, and Hunter patrols, sight and noise detection, melee warnings, suspense audio, and Silent Infiltration. See the [Step 1G guide](ECHO_CITY_STEP_1G.md). |
+| Step 1H — Echo Vision and survival | Add upgrade-ready sonar, scan-driven discovery, energy and cooldown, security reactions, and The Forgotten Signal. See the [Step 1H guide](ECHO_CITY_STEP_1H.md). |
 | Desktop gameplay foundation | Add data-driven district loading and a level transition contract after the Step 1E review. |
-| Rendering and characters | Add an explicit material/shader pass for Echo Vision, resource import and lifetime policies for animated meshes, and presentation hooks for animated characters. |
+| Rendering and characters | Extend the existing Echo Vision surface pass as needed. Add resource import and lifetime policies for animated meshes and presentation hooks for animated characters. |
 | Offline gameplay | Extend the fixed-tick patrol and detection systems as districts grow. Introduce player combat and futuristic equipment after movement, character and level architecture are verified. |
 | Android | Add a touch input adapter, native build and packaging, graphics compatibility checks, and device verification after the desktop foundation is verified. |
 | Server-authoritative multiplayer | Define tick-stamped commands, state snapshots, reconciliation and bandwidth budgets. Have the server drive the same simulation systems and validate outcomes. |

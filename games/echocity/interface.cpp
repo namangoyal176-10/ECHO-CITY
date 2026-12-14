@@ -60,7 +60,7 @@ void draw_interface(const OperatorState &state, const lam::three::CharacterBody 
     gauge(34,height-101,212,"RAVEN  /  HEALTH",state.health,coral);
     gauge(34,height-67,212,"SUIT ENERGY",state.energy,cyan);
     if (width >= 760) {
-        constexpr char controls[] = "WASD Move   SHIFT Sprint   SPACE Jump   C Crouch   V View   ESC Menu";
+        constexpr char controls[] = "WASD Move   SHIFT Sprint   SPACE Jump   C Crouch   Q Echo   V View   ESC Menu";
         const int box_width = MeasureText(controls, 12)+28;
         framed({static_cast<float>(width-box_width-20),static_cast<float>(height-53),
                 static_cast<float>(box_width),33});
@@ -178,7 +178,11 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
                 (expedition.mission==Mission::RecoverData && action.kind==Use::Data) ||
                 (expedition.mission==Mission::ReturnData && action.kind==Use::Checkpoint && action.target==0) ||
                 (expedition.nexus==NexusStage::RecoverModule && action.kind==Use::Nexus) ||
-                (expedition.nexus==NexusStage::ReturnModule && action.kind==Use::Checkpoint && action.target==0);
+                (expedition.nexus==NexusStage::ReturnModule && action.kind==Use::Checkpoint && action.target==0) ||
+                (expedition.signal==SignalStage::Trace && action.kind==Use::SignalRelay) ||
+                (expedition.signal==SignalStage::FindCard && action.kind==Use::SignalCard) ||
+                (expedition.signal==SignalStage::RecoverFragment && action.kind==Use::Fragment) ||
+                (expedition.signal==SignalStage::ReturnFragment && action.kind==Use::Checkpoint && action.target==4);
             if (active) marker(action.point,target,action.kind==Use::Nexus ? "NEXUS":"Objective");
         }
         if (expedition.nexus==NexusStage::ReachRelay) marker({53,0,-30},target,"Relay perimeter");
@@ -204,6 +208,10 @@ void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,st
     const int nexus_width=std::min(width-16,MeasureText(nexus.data(),13)+22);
     DrawRectangle((width-nexus_width)/2,73,nexus_width,21,ink);
     DrawText(nexus.data(),(width-nexus_width)/2+11,77,13,{244,165,151,255});
+    const auto signal=signal_text(expedition.signal);
+    const int signal_width=std::min(width-16,MeasureText(signal.data(),13)+22);
+    DrawRectangle((width-signal_width)/2,97,signal_width,21,ink);
+    DrawText(signal.data(),(width-signal_width)/2+11,101,13,{216,166,245,255});
     if (action) {
         const bool locked=!expedition.allowed(*action);
         const bool cabin=action->kind!=Use::RideLift || std::abs(feet.y-action->point.y+1.24f)<.37f;
@@ -222,7 +230,7 @@ void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,st
     if (!inventory) return;
     const float x=static_cast<float>(width)*.5f-142.f;
     const float y=static_cast<float>(height)*.5f-78.f;
-    framed({x,y,284,156});
+    framed({x,y,284,171});
     const int left=static_cast<int>(x)+14, top=static_cast<int>(y)+12;
     DrawText("RAVEN  /  INVENTORY",left,top,17,cyan);
     DrawText(TextFormat("Medkits  %u   [H] Use",expedition.health_supplies),left,top+28,14,text);
@@ -233,6 +241,8 @@ void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,st
     DrawText(TextFormat("Rewards %u   NEXUS %s",expedition.recovered,
              expedition.nexus==NexusStage::ReturnModule ? "CARRIED":
              expedition.nexus==NexusStage::Complete ? "DELIVERED":"MISSING"),left,top+112,14,text);
+    DrawText(TextFormat("Rainline fragment  %s",expedition.signal==SignalStage::ReturnFragment ? "CARRIED":
+                       expedition.signal==SignalStage::Complete ? "DELIVERED":"MISSING"),left,top+133,14,text);
 }
 
 void draw_security(Detection alert,float flash,bool debug,std::size_t active) {
@@ -245,10 +255,10 @@ void draw_security(Detection alert,float flash,bool debug,std::size_t active) {
     }
     const auto index=static_cast<unsigned>(alert);
     const int x=width/2-82;
-    DrawRectangle(x,100,164,25,ink);
-    for (unsigned i=0;i<=index;++i) DrawRectangle(x+8+static_cast<int>(i)*7,107,4,11,colors[index]);
-    DrawText(names[index],x+43,106,14,colors[index]);
-    if (debug) DrawText(TextFormat("Active security units: %u",static_cast<unsigned>(active)),x,130,12,text);
+    DrawRectangle(x,124,164,25,ink);
+    for (unsigned i=0;i<=index;++i) DrawRectangle(x+8+static_cast<int>(i)*7,131,4,11,colors[index]);
+    DrawText(names[index],x+43,130,14,colors[index]);
+    if (debug) DrawText(TextFormat("Active security units: %u",static_cast<unsigned>(active)),x,154,12,text);
 }
 
 void draw_weather(double time,Quality quality) {

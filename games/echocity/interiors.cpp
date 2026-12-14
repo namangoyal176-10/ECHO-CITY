@@ -56,7 +56,7 @@ bool Expedition::visit(InteriorLocation place) {
 }
 
 bool collectible(Use kind) {
-    return kind==Use::Health || kind==Use::Energy || kind==Use::Card || kind==Use::Data || kind==Use::Cache || kind==Use::Nexus;
+    return kind==Use::Health || kind==Use::Energy || kind==Use::Card || kind==Use::Data || kind==Use::Cache || kind==Use::Nexus || kind==Use::SignalCard || kind==Use::Fragment;
 }
 
 bool Expedition::consume(Use kind,OperatorState &state) {
@@ -81,18 +81,33 @@ bool Expedition::enter_relay(Vec3 p) {
     return true;
 }
 
+bool Expedition::reveal_route() {
+    if (signal!=SignalStage::ScanRoute) return false;
+    signal=SignalStage::FindCard;
+    return true;
+}
+
 Reply Expedition::apply(const Action &action,OperatorState &state,bool quiet) {
     if (action.kind==Use::Checkpoint) {
         const bool aster=mission==Mission::ReturnData, relay=quiet && nexus==NexusStage::ReturnModule;
-        if (!aster && !relay) return nexus==NexusStage::ReturnModule ? Reply::Denied:Reply::Checkpoint;
+        const bool forgotten=quiet && signal==SignalStage::ReturnFragment;
+        if (!aster && !relay && !forgotten)
+            return nexus==NexusStage::ReturnModule || signal==SignalStage::ReturnFragment ? Reply::Denied:Reply::Checkpoint;
         if (aster) { mission=Mission::Complete; ++recovered; }
         if (relay) { nexus=NexusStage::Complete; ++recovered; }
+        if (forgotten) { signal=SignalStage::Complete; ++recovered; }
         state.health=state.energy=100;
         state.exhausted=false;
         return Reply::Complete;
     }
+    if (action.kind==Use::SignalRelay) {
+        if (signal==SignalStage::Trace) { signal=SignalStage::ScanRoute; return Reply::Granted; }
+        return Reply::Terminal;
+    }
     if (action.kind==Use::Terminal) return Reply::Terminal;
     if (!collectible(action.kind) || action.token>=64u || taken(action.token)) return Reply::None;
+    if (action.kind==Use::SignalCard && signal!=SignalStage::FindCard) return Reply::Denied;
+    if (action.kind==Use::Fragment && signal!=SignalStage::RecoverFragment) return Reply::Denied;
     if (action.kind==Use::Nexus && (nexus!=NexusStage::RecoverModule || !quiet)) return Reply::Denied;
     if (action.kind==Use::Data && mission!=Mission::RecoverData) return Reply::Denied;
     if (action.kind==Use::Card && mission!=Mission::FindCard) return Reply::None;
@@ -102,6 +117,8 @@ Reply Expedition::apply(const Action &action,OperatorState &state,bool quiet) {
         case Use::Card: mission=Mission::RecoverData; return Reply::Granted;
         case Use::Data: mission=Mission::ReturnData; return Reply::Granted;
         case Use::Nexus: nexus=NexusStage::ReturnModule; return Reply::Granted;
+        case Use::SignalCard: signal=SignalStage::RecoverFragment; return Reply::Granted;
+        case Use::Fragment: signal=SignalStage::ReturnFragment; return Reply::Granted;
         case Use::Cache: ++recovered; break;
         case Use::Health: ++health_supplies; break;
         case Use::Energy: ++energy_supplies; break;
@@ -118,6 +135,17 @@ std::string_view mission_text(Mission stage) {
         case Mission::Complete: return "ASTER RECOVERY COMPLETE  /  Data delivered";
     }
     return {};
+}
+
+std::string_view signal_text(SignalStage stage) {
+    constexpr std::array<std::string_view,6> text{
+        "THE FORGOTTEN SIGNAL / Trace Rainline transmission",
+        "THE FORGOTTEN SIGNAL / Use Q near the tunnel relay",
+        "THE FORGOTTEN SIGNAL / Recover a concealed access card",
+        "THE FORGOTTEN SIGNAL / Unlock chamber and recover NEXUS fragment",
+        "THE FORGOTTEN SIGNAL / Deliver the fragment to a checkpoint",
+        "THE FORGOTTEN SIGNAL COMPLETE / Fragment delivered"};
+    return text[static_cast<unsigned>(stage)];
 }
 
 std::string_view nexus_text(NexusStage stage) {
@@ -139,6 +167,9 @@ std::optional<std::size_t> select_action(std::span<const Action> actions,const E
     for (std::size_t i=0;i<actions.size();++i) {
         const auto &action=actions[i];
         if (collectible(action.kind) && state.taken(action.token)) continue;
+        if ((action.signal_gate==1 && state.signal<SignalStage::FindCard) ||
+            (action.kind==Use::SignalCard && state.signal<SignalStage::FindCard) ||
+            (action.kind==Use::Fragment && state.signal<SignalStage::RecoverFragment)) continue;
         const Vec3 offset=action.point-head;
         float distance=lam::three::dot(offset,offset);
         if (std::abs(offset.y)>1.25f || distance>6.76f) continue;
@@ -204,11 +235,11 @@ Bounds Lift::car_gate() const {
 
 std::string serialize_progress(const Progress &p) {
     std::ostringstream stream;
-    stream << "ECHO_PROGRESS_2 " << p.expedition.collected << ' ' << p.expedition.buildings << ' '
+    stream << "ECHO_PROGRESS_3 " << p.expedition.collected << ' ' << p.expedition.buildings << ' '
            << static_cast<unsigned>(p.expedition.mission) << ' ' << p.expedition.recovered << ' '
            << p.expedition.health_supplies << ' ' << p.expedition.energy_supplies << ' '
            << p.exploration.discovered << ' ' << p.exploration.checkpoint_index << ' '
-           << static_cast<unsigned>(p.expedition.nexus) << '\n';
+           << static_cast<unsigned>(p.expedition.nexus) << ' ' << static_cast<unsigned>(p.expedition.signal) << '\n';
     return stream.str();
 }
 
@@ -216,16 +247,18 @@ std::optional<Progress> parse_progress(std::string_view text) {
     std::istringstream stream{std::string(text)};
     std::string version,extra;
     Progress p;
-    unsigned state=0, nexus=0;
+    unsigned state=0, nexus=0, signal=0;
     if (!(stream >> version >> p.expedition.collected >> p.expedition.buildings >> state >>
           p.expedition.recovered >> p.expedition.health_supplies >> p.expedition.energy_supplies >>
           p.exploration.discovered >> p.exploration.checkpoint_index) ||
-        (version!="ECHO_PROGRESS_1" && version!="ECHO_PROGRESS_2") || state>static_cast<unsigned>(Mission::Complete) ||
+        (version!="ECHO_PROGRESS_1" && version!="ECHO_PROGRESS_2" && version!="ECHO_PROGRESS_3") || state>static_cast<unsigned>(Mission::Complete) ||
         p.exploration.checkpoint_index>=landmarks.size() || !landmarks[p.exploration.checkpoint_index].checkpoint ||
         p.expedition.buildings>=(1u<<building_plans.size()) || p.exploration.discovered>=(1u<<landmarks.size()) ||
         p.expedition.health_supplies>64u || p.expedition.energy_supplies>64u || p.expedition.recovered>64u ||
-        (version=="ECHO_PROGRESS_2" && (!(stream >> nexus) || nexus>static_cast<unsigned>(NexusStage::Complete))) ||
+        (version!="ECHO_PROGRESS_1" && (!(stream >> nexus) || nexus>static_cast<unsigned>(NexusStage::Complete))) ||
+        (version=="ECHO_PROGRESS_3" && (!(stream >> signal) || signal>static_cast<unsigned>(SignalStage::Complete))) ||
         (stream >> extra)) return std::nullopt;
+    p.expedition.signal=static_cast<SignalStage>(signal);
     p.expedition.nexus=static_cast<NexusStage>(nexus);
     p.expedition.mission=static_cast<Mission>(state);
     return p;

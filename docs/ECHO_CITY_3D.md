@@ -33,6 +33,12 @@ procedural robot rigs use the existing 3D mesh instances during presentation. Se
 use the same city collision data as movement. The rules and authored roster live in the game
 target alongside the mission code. See the [Step 1G architecture and playtest guide](ECHO_CITY_STEP_1G.md).
 
+### Echo Vision surface pass
+
+A game-provided surface pulse adds a GLSL shell to the opaque native 3D pass during scanning.
+The game draws bounded geometry edges and typed markers independently of shader support.
+See the [Step 1H shader and scan architecture](ECHO_CITY_STEP_1H.md).
+
 ## What is in the district
 
 The prototype has 15 procedural towers, two intersecting roads, lit curbs and lamps, cyan and violet architectural accents, barriers, a low overhead obstacle, and a placeholder humanoid. Fog and directional shading evoke a night scene. F1 shows position, tick number, stance, grounding, mesh counts, triangle counts, and the world origin axes. The FPS counter stays visible.

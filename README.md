@@ -7,7 +7,8 @@ Explore an expanded Meridian as Raven, from the downtown towers to the Rainline 
 Relay Works, Glass Exchange, and the Skydeck. Discover five landmarks to complete the survey.
 There are eight outdoor and metro discoveries, including concealed spaces. Step 1F also opens
 five interiors and adds the Aster Recovery mission, room interactions, and persistent exploration.
-Step 1G adds seven security robots and Silent Infiltration, a weapon-free mission at Relay Freight.
+Step 1G adds robotic patrols and Silent Infiltration at Relay Freight. Step 1H adds Echo Vision,
+an energy-powered sonar scan, and The Forgotten Signal beneath Rainline.
 
 ## Launch ECHO CITY on macOS
 
@@ -44,8 +45,13 @@ Start with `--low` or `--high` to choose a graphics preset, `--rain` for wet wea
 or `--mute` to skip audio device initialization. Volume and graphics changes last for the session.
 Hard falls and robot strikes deplete health. Discovered checkpoints determine where Raven returns.
 Walk or crouch to reduce noise, use solid cover to break sight, and watch the detection meter.
-Use `--yard-drill` to start just south of Relay Freight without loading or changing saved progress.
+Press **Q** to scan a 25-unit radius for robots, equipment, controls, hidden routes and objectives.
+Echo Vision spends 20% suit energy, holds highlights for five seconds after the sweep and has a
+10-second cooldown. Scanning can give nearby robots a location to investigate.
+Use `--yard-drill` to start south of Relay Freight or `--signal-drill` to begin inside Rainline
+without loading or changing saved progress.
 
+The [Step 1H guide](docs/ECHO_CITY_STEP_1H.md) covers Echo Vision, The Forgotten Signal and manual testing.
 The [Step 1G guide](docs/ECHO_CITY_STEP_1G.md) covers patrols, stealth, Silent Infiltration and benchmarks.
 The [Step 1F guide](docs/ECHO_CITY_STEP_1F.md) covers interiors, Aster Recovery and persistence.
 The [Step 1E guide](docs/ECHO_CITY_STEP_1E.md) covers the wider world.

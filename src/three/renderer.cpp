@@ -77,6 +77,49 @@ void draw_axes() {
 } // namespace
 
 struct Renderer::Resources {
+    Shader pulse_shader{};
+    int pulse_center=-1, pulse_strength=-1;
+
+    void init_pulse() {
+        if (pulse_shader.id || rlGetVersion()!=RL_OPENGL_33) return;
+        constexpr auto vertex=R"(#version 330
+            in vec3 vertexPosition;
+            in vec2 vertexTexCoord;
+            in vec4 vertexColor;
+            uniform mat4 mvp;
+            out vec2 uv;
+            out vec4 shadeColor;
+            out vec3 worldPosition;
+            void main() {
+                uv=vertexTexCoord;
+                shadeColor=vertexColor;
+                worldPosition=vertexPosition;
+                gl_Position=mvp*vec4(vertexPosition,1.0);
+            })";
+        constexpr auto fragment=R"(#version 330
+            in vec2 uv;
+            in vec4 shadeColor;
+            in vec3 worldPosition;
+            uniform sampler2D texture0;
+            uniform vec4 pulseCenter;
+            uniform float pulseStrength;
+            out vec4 finalColor;
+            void main() {
+                vec4 base=texture(texture0,uv)*shadeColor;
+                float d=length(worldPosition-pulseCenter.xyz);
+                float shell=1.0-smoothstep(0.04,1.1,abs(d-pulseCenter.w));
+                float inside=1.0-smoothstep(pulseCenter.w-1.1,pulseCenter.w+0.15,d);
+                float stripe=0.5+0.5*sin(20.0*worldPosition.y+sin(d*0.7)*0.6);
+                vec3 cyan=vec3(0.14,0.87,0.94);
+                finalColor=vec4(mix(base.rgb,cyan,pulseStrength*(0.42*shell+0.09*inside*stripe)),base.a);
+            })";
+        pulse_shader=LoadShaderFromMemory(vertex,fragment);
+        if (pulse_shader.id!=rlGetShaderIdDefault()) {
+            pulse_center=GetShaderLocation(pulse_shader,"pulseCenter");
+            pulse_strength=GetShaderLocation(pulse_shader,"pulseStrength");
+        }
+    }
+
     struct TextureEntry {
         std::string name;
         Texture2D texture;
@@ -144,8 +187,12 @@ TextureId Renderer::load_texture(std::string_view path) {
 
 void Renderer::release_textures() {
     if (IsWindowReady()) {
+        if (resources_->pulse_shader.id && resources_->pulse_shader.id!=rlGetShaderIdDefault())
+            UnloadShader(resources_->pulse_shader);
         for (const auto &entry : resources_->textures) UnloadTexture(entry.texture);
     }
+    resources_->pulse_shader={};
+    resources_->pulse_center=-1;
     resources_->textures.clear();
 }
 
@@ -199,7 +246,12 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
             const Basis basis{rotate({1, 0, 0}, transform.rotation), rotate({0, 1, 0}, transform.rotation),
                               rotate({0, 0, 1}, transform.rotation)};
             const Vec3 inv_scale{1.0f / transform.scale.x, 1.0f / transform.scale.y, 1.0f / transform.scale.z};
-            const float emission = std::clamp(material.emission, 0.0f, 1.0f);
+            const float echo=std::clamp(instance.echo_enemy,0.f,1.f);
+            const float emission = std::max(echo,std::clamp(material.emission, 0.0f, 1.0f));
+            const auto mix=[echo](std::uint8_t original,float red) {
+                return static_cast<std::uint8_t>(std::lerp(static_cast<float>(original),red,echo));
+            };
+            const auto tint=echo>0 ? Rgb{mix(material.tint.r,241),mix(material.tint.g,50),mix(material.tint.b,75)}:material.tint;
 
             constexpr std::size_t batch_size = 768; // multiple of three, below raylib's default batch capacity
             for (std::size_t start = 0; start < vertices.size(); start += batch_size) {
@@ -215,7 +267,7 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
                                                  0.0f, 1.0f);
                     const float diffuse = std::max(0.0f, dot(normal, light));
                     const float intensity = std::lerp(std::lerp(ambient, 1.0f, diffuse), 1.0f, emission);
-                    const Rgb lit = shade(material.tint, intensity, atmosphere.fog, fog);
+                    const Rgb lit = shade(tint,intensity,atmosphere.fog,fog);
                     rlColor4ub(lit.r, lit.g, lit.b, 255);
                     rlTexCoord2f(vertex.u * material.uv_repeat, vertex.v * material.uv_repeat);
                     rlVertex3f(position.x, position.y, position.z);
@@ -226,7 +278,20 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
             stats.triangles += vertices.size() / 3;
         }
     };
+    bool use_pulse=false;
+    if (atmosphere.pulse.strength>0 && !atmosphere.low_detail) {
+        resources_->init_pulse();
+        use_pulse=resources_->pulse_center>=0;
+    }
+    if (use_pulse) {
+        const auto &pulse=atmosphere.pulse;
+        const float center[]{pulse.origin.x,pulse.origin.y,pulse.origin.z,pulse.radius};
+        BeginShaderMode(resources_->pulse_shader);
+        SetShaderValue(resources_->pulse_shader,resources_->pulse_center,center,SHADER_UNIFORM_VEC4);
+        SetShaderValue(resources_->pulse_shader,resources_->pulse_strength,&pulse.strength,SHADER_UNIFORM_FLOAT);
+    }
     pass(false);
+    if (use_pulse) EndShaderMode();
     if (!atmosphere.low_detail) {
         rlDrawRenderBatchActive();
         rlDisableDepthMask();

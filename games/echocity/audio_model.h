@@ -8,7 +8,7 @@ enum class SoundCue {
     ConcreteWalk, ConcreteRun, MetalWalk, MetalRun, Jump, Land, Drip, Thunder, Machinery,
     Robot, Radio, Door, Heartbeat, Menu, DoorClose, LiftMotor, LiftArrive,
     Pickup, Denied, Granted, Terminal, Switch, IndoorWalk, IndoorRun, RobotStep, Drone, HeavyStep, Scan, Suspicion, Detection,
-    Alert, Pursuit, EnemyWarn, EnemyStrike, DamageHit, Escape, Count
+    Alert, Pursuit, EnemyWarn, EnemyStrike, DamageHit, Escape, EchoStart, EchoWave, EchoEnemy, EchoResource, EchoSecret, EchoLow, EchoReady, EchoEnd, Count
 };
 
 struct SoundEvent {

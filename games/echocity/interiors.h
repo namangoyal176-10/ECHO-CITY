@@ -8,7 +8,8 @@
 
 namespace echo {
 
-enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus };
+enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus, SignalRelay, SignalCard, Fragment };
+enum class SignalStage : std::uint8_t { Trace, ScanRoute, FindCard, RecoverFragment, ReturnFragment, Complete };
 enum class NexusStage : std::uint8_t { ReachRelay, RecoverModule, ReturnModule, Complete };
 enum class Mission : std::uint8_t { FindCard, RecoverData, ReturnData, Complete };
 enum class Reply : std::uint8_t { None, DoorOpen, DoorClose, Lift, Denied, Granted, Pickup, Terminal, Switch, Checkpoint, Complete };
@@ -47,6 +48,7 @@ struct Action {
     unsigned token=0;
     bool restricted=false;
     bool nexus_access=false;
+    unsigned signal_gate=0; // 1 concealed route, 2 card reader
 };
 
 struct Expedition {
@@ -54,6 +56,7 @@ struct Expedition {
     std::uint32_t buildings=0;
     Mission mission=Mission::FindCard;
     NexusStage nexus=NexusStage::ReachRelay;
+    SignalStage signal=SignalStage::Trace;
     unsigned recovered=0, health_supplies=0, energy_supplies=0;
     bool visited(std::size_t building) const;
     bool taken(unsigned token) const;
@@ -61,7 +64,10 @@ struct Expedition {
     bool has_card() const { return mission!=Mission::FindCard; }
     bool has_data() const { return mission==Mission::ReturnData; }
     bool enter_relay(Vec3 feet);
+    bool reveal_route();
     bool allowed(const Action &action) const {
+        if (action.signal_gate==1) return signal>=SignalStage::FindCard;
+        if (action.signal_gate==2) return signal>=SignalStage::RecoverFragment;
         return action.nexus_access ? nexus!=NexusStage::ReachRelay:(!action.restricted || has_card());
     }
     bool consume(Use kind,OperatorState &operator_state);
@@ -70,6 +76,8 @@ struct Expedition {
 
 bool collectible(Use kind);
 std::string_view mission_text(Mission stage);
+inline constexpr Vec3 signal_relay{38.5f,-2.85f,67.85f};
+std::string_view signal_text(SignalStage stage);
 std::string_view nexus_text(NexusStage stage);
 std::optional<std::size_t> select_action(std::span<const Action> actions,const Expedition &state,Vec3 feet,
                                          float yaw,std::span<const Bounds> occluders);

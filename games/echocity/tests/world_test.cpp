@@ -1,6 +1,7 @@
 #include "audio_model.h"
 #include "city.h"
 #include "crew.h"
+#include "echo_vision.h"
 #include "gameplay.h"
 
 #include <algorithm>
@@ -294,7 +295,7 @@ TEST_CASE("the live roster spawns on supported patrol geometry and the NEXUS roo
         CHECK(travel_clear(robot.position,robot.position,profile(robot.kind),world.city.solids));
         CHECK(std::hypot(robot.patrol[1].x-robot.home.x,robot.patrol[1].z-robot.home.z) > .5f);
     }
-    CHECK(count[0]==4);
+    CHECK(count[0]==5);
     CHECK(count[1]==2);
     CHECK(count[2]==1);
     std::array<std::size_t,SecurityCrew::population> ids{};
@@ -318,4 +319,65 @@ TEST_CASE("the live roster spawns on supported patrol geometry and the NEXUS roo
     solid.pop_back();
     REQUIRE(walk(raven,{gate->point.x+1.08f,ground_level,gate->point.z},solid));
     REQUIRE(walk(raven,{module->point.x,ground_level,module->point.z+.6f},solid));
+}
+
+TEST_CASE("Rainline branch is physically gated and its scan unlocks a complete underground route") {
+    Fixture world;
+    Expedition expedition;
+    OperatorState player;
+    const auto find=[&](Use use) -> const Action & {
+        const auto action=std::ranges::find(world.city.actions,use,&Action::kind);
+        REQUIRE(action!=world.city.actions.end());
+        return *action;
+    };
+    const auto gate=[&](unsigned level) -> const Action & {
+        const auto action=std::ranges::find(world.city.actions,level,&Action::signal_gate);
+        REQUIRE(action!=world.city.actions.end());
+        return *action;
+    };
+    const auto &relay=find(Use::SignalRelay);
+    const auto &card=find(Use::SignalCard);
+    const auto &fragment=find(Use::Fragment);
+    const auto &route=gate(1);
+    const auto &archive=gate(2);
+    CharacterBody raven{{35.5f,-4.f,65.2f}};
+    const auto &ground=world.city.solids;
+    REQUIRE(walk(raven,{38.5f,-4,66.6f},ground));
+    CHECK(expedition.apply(relay,player)==Reply::Granted);
+    ScanIndex index;
+    index.build(world.city.actions);
+    EchoVision vision;
+    REQUIRE(vision.activate(player,raven.feet+Vec3{0,.91f,0})==EchoResult::Activated);
+    index.reveal(vision,world.city.actions,expedition,25);
+    vision.step(EchoVision::sweep_seconds);
+    CHECK(std::ranges::any_of(vision.hits(),[&](const ScanHit &hit) {
+        return hit.kind==ScanKind::Secret && vision.reached(hit);
+    }));
+    REQUIRE(expedition.reveal_route());
+    REQUIRE(expedition.allowed(route));
+    auto solids=ground;
+    solids.push_back(world.city.doors[route.target].motion.collider());
+    REQUIRE(walk(raven,{43.8f,-4,67.8f},solids));
+    for (int i=0;i<100;++i) step_character(raven,{}, {.forward=-1},0,1.f/60,solids);
+    CHECK(raven.feet.z<68.3f);
+    solids.pop_back();
+    solids.push_back(world.city.doors[archive.target].motion.collider());
+    REQUIRE(walk(raven,{43.8f,-4,72.5f},solids));
+    REQUIRE(walk(raven,{42.2f,-4,74.6f},solids));
+    const auto chosen=select_action(world.city.actions,expedition,raven.feet,3.14159f,solids);
+    REQUIRE(chosen);
+    CHECK(world.city.actions[*chosen].kind==Use::SignalCard);
+    CHECK(expedition.apply(card,player)==Reply::Granted);
+    REQUIRE(expedition.allowed(archive));
+    solids.pop_back();
+    REQUIRE(walk(raven,{44.5f,-4,73.1f},solids));
+    REQUIRE(walk(raven,{52.f,-4,73.1f},solids));
+    REQUIRE(walk(raven,{54.1f,-4,74.45f},solids));
+    CHECK(expedition.apply(fragment,player)==Reply::Granted);
+    REQUIRE(walk(raven,{50.1f,-4,73.1f},solids));
+    REQUIRE(walk(raven,{44.f,-4,73.1f},solids));
+    REQUIRE(walk(raven,{43.8f,-4,66.1f},solids));
+    const Action delivery{Use::Checkpoint,landmarks[4].respawn,"Metro concourse"};
+    CHECK(expedition.apply(delivery,player)==Reply::Complete);
+    CHECK(expedition.signal==SignalStage::Complete);
 }

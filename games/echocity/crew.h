@@ -8,17 +8,19 @@ namespace echo {
 
 class SecurityCrew {
 public:
-    static constexpr std::size_t population=7;
+    static constexpr std::size_t population=8;
     void create(lam::World &world,const City &city,const Art &art,bool models);
     float step(const City &city,PlayerContact player,float seconds,Soundscape &audio);
     void pose(lam::World &world,Vec3 player,double time);
     void reset();
     void noise(Vec3 position,NoiseKind kind) { noises_.emit(position,kind); }
+    void echo_noise(Vec3 position,float radius) { noises_.emit(position,NoiseKind::Echo,radius); }
     Detection threat() const { return threat_; }
     std::size_t active() const { return active_; }
     std::span<const Robot> roster() const { return robots_; }
     std::size_t nearby(Vec3 point,float radius,std::span<std::size_t> indices) const;
     void highlight(std::size_t id,float seconds);
+    void clear_highlights();
 private:
     struct Model {
         std::array<lam::Entity,22> parts{};
@@ -32,6 +34,7 @@ private:
     std::array<int,2> player_cell_{9999,9999};
     std::uint32_t active_regions_=0;
     std::array<Model,population> models_{};
+    std::array<std::vector<std::size_t>,population> regional_doors_;
     std::vector<Bounds> moving_solids_;
     NoiseField noises_;
     Detection threat_=Detection::Hidden;

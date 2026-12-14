@@ -7,7 +7,7 @@ namespace echo {
 enum class RobotKind { Sentinel, Watcher, Hunter };
 enum class Behavior { Idle, Patrol, Suspicious, Investigate, Alert, Chase, Attack, Search, Return };
 enum class Detection { Hidden, Suspicious, Detected, Pursued };
-enum class NoiseKind { Walk, Sprint, Crouch, Jump, Land };
+enum class NoiseKind { Walk, Sprint, Crouch, Jump, Land, Echo };
 
 struct NoisePulse {
     Vec3 position;
@@ -18,14 +18,15 @@ struct NoisePulse {
 
 class NoiseField {
 public:
-    void emit(Vec3 position, NoiseKind kind);
+    void emit(Vec3 position, NoiseKind kind,float custom_radius=0);
     void step(float dt);
     bool recent() const;
-    std::optional<Vec3> hear(Vec3 listener,std::span<const Bounds> blockers) const;
+    bool echo_recent() const { return echo_time_>0; }
+    std::optional<Vec3> hear(Vec3 listener,std::span<const Bounds> blockers,RobotKind kind=RobotKind::Sentinel) const;
 private:
     std::array<NoisePulse,12> events_{};
     unsigned next_=0;
-    float active_time_=0;
+    float active_time_=0,echo_time_=0;
 };
 
 struct RobotProfile {

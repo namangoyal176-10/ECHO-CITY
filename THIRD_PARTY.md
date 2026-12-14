@@ -55,3 +55,7 @@ Step 1G's Sentinel, Watcher and Hunter models use shared procedural meshes posed
 `games/echocity/crew.cpp`. Robot steps, motors, scanning, alerts, strikes, hit feedback and the
 suspense cue are original synthesis in `games/echocity/soundscape.cpp`. No external models,
 soundtracks or samples are required.
+
+Step 1H's sonar sweeps, alert response, resource and hidden-route discoveries, low-energy,
+ready and shutdown cues are original synthesis in `games/echocity/soundscape.cpp`.
+The Rainline extension uses the project's procedural geometry and existing generated textures.

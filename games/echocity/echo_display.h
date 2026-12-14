@@ -1,0 +1,27 @@
+#pragma once
+
+#include "crew.h"
+#include "echo_vision.h"
+
+#include <raylib.h>
+
+namespace echo {
+
+class EchoDistortion {
+public:
+    bool begin(const EchoVision &vision,Quality quality);
+    void end(const EchoVision &vision);
+    void release();
+private:
+    RenderTexture2D target_{};
+    Shader shader_{};
+    int sweep_=-1;
+    bool tried_=false;
+};
+
+void draw_echo_world(const EchoVision &vision,const lam::three::PerspectiveView &view,
+                     std::span<const Bounds> edges,Quality quality);
+void draw_echo_hud(const EchoVision &vision,const SecurityCrew &crew,const Expedition &expedition,
+                   const lam::three::PerspectiveView &view,const OperatorState &player,float energy_cost,std::string_view notice);
+
+} // namespace echo

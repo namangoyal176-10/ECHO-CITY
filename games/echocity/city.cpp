@@ -172,12 +172,13 @@ public:
         box((b.min+b.max)*.5f,{right-left,.018f,south-north},{road,art_.asphalt,0,15});
     }
 
-    void door(Vec3 center,float width,bool east_west=false) {
+    void door(Vec3 center,float width,bool east_west=false,unsigned gate=0) {
         const Vec3 size=east_west ? Vec3{.25f,2.30f,width}:Vec3{width,2.30f,.25f};
-        const auto entity=mesh(art_.box,center,size,{{76,115,132},art_.industrial_facade,.33f});
+        const auto entity=mesh(art_.box,center,size,{gate==1 ? concrete:Rgb{76,115,132},art_.industrial_facade,gate==1 ? .08f:.33f});
         const auto index=city.doors.size();
         city.doors.push_back({Door{Bounds{center-size*.5f,center+size*.5f}},entity});
-        attach_action(city,{Use::Door,center,"Access door",{},index});
+        attach_action(city,{Use::Door,center,gate==1 ? "Concealed maintenance door":
+                           gate==2 ? "NEXUS archive bulkhead":"Access door",{},index,0,false,false,gate});
     }
 
     void stairway(float x,float z,float width,int steps,float first_top,float rise,float tread) {
@@ -317,7 +318,10 @@ public:
         box({18,-.23f,61.3f},{7.8f,.41f,12},{gunmetal},true);
         slab(21.9f,48,61.3f,68.7f,-4.0f,gunmetal);
         box({35,-2.02f,61.35f},{26.2f,4.0f,.25f},{concrete},true);
-        box({35,-2.02f,68.65f},{26.2f,4.0f,.25f},{concrete},true);
+        box({32.25f,-2.02f,68.65f},{20.7f,4.0f,.25f},{concrete},true);
+        box({46.5f,-2.02f,68.65f},{3.2f,4.0f,.25f},{concrete},true);
+        box({43.8f,-.58f,68.65f},{2.2f,1.20f,.3f},{concrete},true);
+        door({43.8f,-2.85f,68.65f},2.20f,false,1);
         box({47.9f,-2.02f,65},{.29f,4.0f,7.6f},{gunmetal},true);
         door({32,-2.85f,65.1f},3.8f,true);
         // Partition leaves one closable doorway in the tunnel.
@@ -328,6 +332,31 @@ public:
             box({x,-.88f,65},{.18f,.095f,4.6f},{i%3==0 ? violet:cyan,{},.93f});
             box({x,-3.975f,65},{.12f,.04f,5.9f},{gunmetal},false,true);
         }
+        slab(40.7f,57.3f,68.7f,80.f,-4.f,gunmetal);
+        for (float x:{40.7f,57.3f}) box({x,-2.f,74.4f},{.28f,4.f,11.4f},{concrete},true);
+        box({52.5f,-2.f,68.55f},{9.6f,4.f,.28f},{concrete},true);
+        box({49,-2.f,79.8f},{16.6f,4.f,.28f},{concrete},true);
+        box({49,-2.f,70.3f},{.25f,4.f,3.6f},{gunmetal},true);
+        box({49,-2.f,77.f},{.25f,4.f,5.6f},{gunmetal},true);
+        box({49,-.58f,73.15f},{.29f,1.2f,2.1f},{gunmetal},true);
+        door({49,-2.85f,73.15f},2.10f,true,2);
+        box({46.8f,-3.41f,75.8f},{1.2f,1.18f,2.6f},{gunmetal,art_.industrial_facade},true);
+        box({42.2f,-3.28f,75.8f},{1.6f,1.44f,.88f},{concrete,art_.industrial_facade},true);
+        box({55.2f,-3.46f,74.8f},{1.2f,1.08f,2.3f},{gunmetal},true);
+        for (float x:{42.f,47.f,52.f,56.f})
+            box({x,-.92f,74.7f},{.18f,.12f,3.2f},{violet,{},.92f});
+        for (float z:{70.5f,74.8f,77.8f}) {
+            box({40.88f,-1.53f,z},{.075f,.07f,1.0f},{cyan,{},.9f});
+            box({57.11f,-1.53f,z},{.075f,.07f,1.0f},{violet,{},.9f});
+        }
+        const auto relay=mesh(art_.armor,signal_relay,{.66f,.63f,.28f},{violet,{},.79f});
+        attach_action(city,{Use::SignalRelay,signal_relay,"Decode Rainline relay",
+                            "The wall panel answers the pulse. Use Echo Vision nearby."},relay);
+        const Vec3 card{42.2f,-2.47f,75.57f}, fragment{55.2f,-2.72f,74.6f};
+        const auto chip=mesh(art_.armor,card,{.28f,.15f,.24f},{amber,{},.92f});
+        const auto core=mesh(art_.armor,fragment,{.49f,.36f,.46f},{violet,{},1});
+        attach_action(city,{Use::SignalCard,card,"Take Rainline access card",{},0,24},chip);
+        attach_action(city,{Use::Fragment,fragment,"Recover NEXUS signal fragment",{},0,25},core);
         signal({11,0,43},cyan);
         for (float x : {-42.f,-23.f,34.f,53.f}) {
             tower({x,0,77},10,8,x>0 ? 8:13,2,x>0 ? cyan:violet);
