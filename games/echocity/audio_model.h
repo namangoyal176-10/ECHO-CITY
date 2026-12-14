@@ -6,7 +6,8 @@ namespace echo {
 enum class AudioBus { Master, Music, Effects };
 enum class SoundCue {
     ConcreteWalk, ConcreteRun, MetalWalk, MetalRun, Jump, Land, Drip, Thunder, Machinery,
-    Robot, Radio, Door, Heartbeat, Menu, Count
+    Robot, Radio, Door, Heartbeat, Menu, DoorClose, LiftMotor, LiftArrive,
+    Pickup, Denied, Granted, Terminal, Switch, IndoorWalk, IndoorRun, Count
 };
 
 struct SoundEvent {
@@ -35,6 +36,8 @@ Stereo spatial_gain(Vec3 source,Vec3 listener,float yaw,float max_distance);
 struct ZoneBlend {
     std::array<float,4> weights{1,0,0,0};
     void step(Zone zone,float seconds);
+    float indoor = 0;
+    void shelter(bool inside,float seconds);
 };
 
 } // namespace echo

@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include <lam/core/app.h>
+#include <lam/core/fs.h>
 #include <lam/core/platform.h>
 #include <lam/core/raylib_platform.h>
 #include <raylib.h>
@@ -32,8 +33,17 @@ struct Session {
     AudioSettings audio_settings;
     AudioBus audio_bus=AudioBus::Master;
     Exploration exploration;
+    Expedition expedition;
+    std::string progress_path;
+    std::string_view notification;
+    float notice_until=0;
+    bool inventory=false;
+    bool use_health=false,use_energy=false;
+    bool progress_dirty=false;
     CollisionGrid::Query collision_cache, camera_cache;
     std::vector<Bounds> dynamic_solids;
+    std::vector<std::size_t> moving_doors,local_doors,local_lifts;
+    std::array<int,2> dynamic_cell{999,999};
     CharacterSettings movement{.gravity = 22.f, .jump_speed = 7.8f, .acceleration = 25.f, .braking = 31.f, .step_height = .31f};
     CharacterInput input;
     CameraRig camera{.pitch = -.13f};
@@ -78,10 +88,33 @@ void setup(lam::Ctx &ctx) {
     session.collision_cache.nearby.reserve(64);
     session.camera_cache.nearby.reserve(64);
     session.dynamic_solids.reserve(64);
+    session.local_doors.reserve(12);
+    session.local_lifts.reserve(3);
+    session.moving_doors.reserve(8);
     if (graphics || session.include_pose) session.raven.create(world, art);
     session.player = world.create();
     world.add<Player>(session.player);
     session.exploration.visit(checkpoint);
+    if (graphics && !options.scripted()) {
+        const auto folder=ctx.app().data_dir();
+        if (!folder.empty()) session.progress_path=lam::join_path(folder,"exploration-v1.txt");
+        if (!session.progress_path.empty() && lam::file_exists(session.progress_path)) {
+            if (auto data=lam::read_file(session.progress_path);data) {
+                if (const auto progress=parse_progress(*data)) {
+                    session.expedition=progress->expedition;
+                    session.exploration=progress->exploration;
+                    auto &player=world.get<Player>(session.player);
+                    player.body.feet=player.previous=session.exploration.respawn();
+                    for (std::size_t i=0;i<session.city.actions.size();++i) {
+                        const auto &action=session.city.actions[i];
+                        const auto entity=session.city.action_models[i];
+                        if (entity && collectible(action.kind) && session.expedition.taken(action.token))
+                            world.get<MeshInstance>(entity).visible=false;
+                    }
+                }
+            }
+        }
+    }
     if (session.sound_enabled) session.audio.start();
 }
 
@@ -108,6 +141,11 @@ void desktop_input(lam::Ctx &ctx) {
             if (IsKeyPressed(KEY_M) && session.sound_enabled)
                 session.audio_settings.muted=!session.audio_settings.muted;
             if (IsKeyPressed(KEY_R)) session.rain=!session.rain;
+            if (IsKeyPressed(KEY_I)) session.inventory=!session.inventory;
+            if (!app.paused()) {
+                session.use_health|=IsKeyPressed(KEY_H);
+                session.use_energy|=IsKeyPressed(KEY_J);
+            }
             if (IsKeyPressed(KEY_N)) session.expanded_map=!session.expanded_map;
             if (IsKeyPressed(KEY_ONE)) session.audio_bus=AudioBus::Master;
             if (IsKeyPressed(KEY_TWO)) session.audio_bus=AudioBus::Music;
@@ -165,7 +203,7 @@ void desktop_input(lam::Ctx &ctx) {
     }
 
     const auto &player=ctx.world().get<Player>(session.player);
-    session.audio.set_listener(player.body.feet,session.camera.yaw);
+    session.audio.set_listener(player.body.feet,session.camera.yaw,locate_interior(player.body.feet).indoors);
     session.audio.update(session.audio_settings,app.paused(),session.rain,ctx.time().frame_dt,
                          player.operator_state.health);
 }
@@ -181,19 +219,140 @@ void smoke_input(Session &session, std::uint64_t tick) {
     if (tick == 145) session.camera.mode = ViewMode::ThirdPerson;
 }
 
+void refresh_dynamic_cell(Session &session,Vec3 feet) {
+    constexpr float size=12.f;
+    const std::array cell{static_cast<int>(std::floor(feet.x/size)),static_cast<int>(std::floor(feet.z/size))};
+    if (cell==session.dynamic_cell) return;
+    session.dynamic_cell=cell;
+    session.local_doors.clear();
+    session.local_lifts.clear();
+    const float x=(static_cast<float>(cell[0])+.5f)*size,z=(static_cast<float>(cell[1])+.5f)*size;
+    const auto near=[&](Vec3 origin){return std::abs(origin.x-x)<17.f && std::abs(origin.z-z)<17.f;};
+    for (std::size_t i=0;i<session.city.doors.size();++i)
+        if (near(session.city.doors[i].motion.closed.min)) session.local_doors.push_back(i);
+    for (std::size_t i=0;i<session.city.lifts.size();++i)
+        if (near(session.city.lifts[i].motion.shaft.min)) session.local_lifts.push_back(i);
+}
+
 std::span<const Bounds> near_solids(Session &session,Vec3 feet,float radius=5.4f) {
+    refresh_dynamic_cell(session,feet);
     const auto nearby=session.city.collision.query(feet,radius,radius>2.f ? session.camera_cache:session.collision_cache);
-    bool dynamic=false;
-    for (const auto &fixture:session.city.doors)
-        if (dot(fixture.motion.closed.min-feet,fixture.motion.closed.min-feet)<64.f) dynamic=true;
-    if (!dynamic) return nearby;
-    session.dynamic_solids.assign(nearby.begin(),nearby.end());
-    for (const auto &fixture:session.city.doors) {
-        if (fixture.motion.opening>=1.f ||
-            dot(fixture.motion.closed.min-feet,fixture.motion.closed.min-feet)>=64.f) continue;
-        session.dynamic_solids.push_back(fixture.motion.collider());
+    bool copied=false;
+    const auto append=[&](Bounds b) {
+        if (!copied) {
+            session.dynamic_solids.assign(nearby.begin(),nearby.end());
+            copied=true;
+        }
+        session.dynamic_solids.push_back(b);
+    };
+    for (const auto i:session.local_doors) {
+        const auto &fixture=session.city.doors[i];
+        const auto offset=fixture.motion.closed.min-feet;
+        if (fixture.motion.opening<1.f && lam::three::dot(offset,offset)<64.f) append(fixture.motion.collider());
     }
-    return session.dynamic_solids;
+    for (const auto i:session.local_lifts) {
+        const auto &lift=session.city.lifts[i].motion;
+        const auto offset=lift.shaft.min-feet;
+        if (std::hypot(offset.x,offset.z)>radius+4.f) continue;
+        append(lift.deck());
+        for (unsigned level=0;level<2;++level)
+            if (!lift.at(level)) append(lift.landing_gate(level));
+        if (lift.moving()) append(lift.car_gate());
+    }
+    return copied ? std::span<const Bounds>(session.dynamic_solids):nearby;
+}
+
+void save_progress(Session &session) {
+    if (!session.progress_dirty || session.progress_path.empty()) return;
+    if (lam::write_file_atomic(session.progress_path,serialize_progress({session.expedition,session.exploration})))
+        session.progress_dirty=false;
+}
+
+void notify(Session &session,std::string_view message) {
+    session.notification=message;
+    session.notice_until=5.f;
+}
+
+void feedback(Session &session,Reply reply,Vec3 point) {
+    auto cue=SoundCue::Menu;
+    bool emit=true,spatial=false;
+    switch (reply) {
+        case Reply::None: emit=false; break;
+        case Reply::Denied: cue=SoundCue::Denied; break;
+        case Reply::Granted: case Reply::Complete: cue=SoundCue::Granted; break;
+        case Reply::Pickup: cue=SoundCue::Pickup; break;
+        case Reply::Terminal: cue=SoundCue::Terminal; break;
+        case Reply::Switch: cue=SoundCue::Switch; spatial=true; break;
+        case Reply::Checkpoint: cue=SoundCue::Granted; break;
+        case Reply::DoorOpen: cue=SoundCue::Door; spatial=true; break;
+        case Reply::DoorClose: cue=SoundCue::DoorClose; spatial=true; break;
+        case Reply::Lift: cue=SoundCue::LiftMotor; spatial=true; break;
+    }
+    if (emit) session.audio.emit({cue,point,.72f,spatial});
+}
+
+void use_action(lam::World &world,Session &session,Player &player,std::size_t index) {
+    const Action &action=session.city.actions[index];
+    Reply reply=Reply::None;
+    switch(action.kind) {
+        case Use::Door: {
+            if (!session.expedition.allowed(action)) {
+                reply=Reply::Denied;
+                notify(session,"Restricted archive. Aster clearance card required.");
+            } else {
+                auto &door=session.city.doors[action.target].motion;
+                door.open=!door.open;
+                if (std::find(session.moving_doors.begin(),session.moving_doors.end(),action.target)==session.moving_doors.end())
+                    session.moving_doors.push_back(action.target);
+                reply=door.open ? Reply::DoorOpen:Reply::DoorClose;
+            }
+            break;
+        }
+        case Use::CallLift: case Use::RideLift: {
+            auto &lift=session.city.lifts[action.target].motion;
+            const bool changed=action.kind==Use::CallLift ? lift.request(action.token):lift.depart(player.body.feet);
+            if (changed) { reply=Reply::Lift; notify(session,"Elevator in transit"); }
+            else if (lift.moving()) notify(session,"Wait for the elevator to arrive");
+            else if (action.kind==Use::CallLift) notify(session,"Elevator is at this landing");
+            else notify(session,"Stand fully inside the elevator");
+            break;
+        }
+        case Use::Lights: {
+            auto &group=session.city.interior_lights[action.target];
+            group.on=!group.on;
+            for (const auto panel:group.panels) {
+                auto &light=world.get<MeshInstance>(panel);
+                light.material.emission=group.on ? .92f:.06f;
+                const Rgb accent=action.target%2u==0 ? Rgb{73,229,243}:Rgb{175,108,240};
+                light.material.tint=group.on ? accent:Rgb{41,49,65};
+            }
+            reply=Reply::Switch;
+            notify(session,group.on ? "Work lights on":"Work lights off");
+            break;
+        }
+        default:
+            reply=session.expedition.apply(action,player.operator_state);
+            if (collectible(action.kind) && session.expedition.taken(action.token)) {
+                const auto marker=session.city.action_models[index];
+                if (marker) world.get<MeshInstance>(marker).visible=false;
+                session.progress_dirty=true;
+            }
+            if (action.kind==Use::Checkpoint) {
+                session.exploration.checkpoint_index=action.target;
+                session.exploration.discovered|=1u<<action.target;
+                session.progress_dirty=true;
+            }
+            if (reply==Reply::Complete) notify(session,"Data delivered. Survey reward earned and suit restored.");
+            else if (reply==Reply::Checkpoint) notify(session,"Checkpoint activated");
+            else if (reply==Reply::Denied) notify(session,"Archive clearance required");
+            else if (reply==Reply::Granted) notify(session,session.expedition.has_data() ?
+                   "Data module secured. Return to a checkpoint.":"Aster clearance card added to inventory.");
+            else if (reply==Reply::Pickup || reply==Reply::Terminal)
+                notify(session,action.message.empty() ? action.label:action.message);
+            break;
+    }
+    feedback(session,reply,action.point);
+    save_progress(session);
 }
 
 void physics(lam::Ctx &ctx) {
@@ -205,20 +364,45 @@ void physics(lam::Ctx &ctx) {
     const auto input = session.input;
     session.input.jump = false;
     const float dt=ctx.time().tick_dt;
-    for (auto &fixture:session.city.doors) {
+    if (session.notice_until>0) session.notice_until-=dt;
+    if (session.use_health && session.expedition.consume(Use::Health,player.operator_state)) {
+        session.progress_dirty=true;
+        notify(session,"Medkit applied");
+        feedback(session,Reply::Pickup,player.body.feet);
+    }
+    if (session.use_energy && session.expedition.consume(Use::Energy,player.operator_state)) {
+        session.progress_dirty=true;
+        notify(session,"Energy cell installed");
+        feedback(session,Reply::Pickup,player.body.feet);
+    }
+    if (session.use_health || session.use_energy) save_progress(session);
+    session.use_health=session.use_energy=false;
+    if (session.interact) {
+        const auto visible=near_solids(session,player.body.feet,2.8f);
+        if (const auto action=select_action(session.city.actions,session.expedition,player.body.feet,session.camera.yaw,visible))
+            use_action(ctx.world(),session,player,*action);
+    }
+    for (auto &fixture:session.city.lifts) {
+        auto &lift=fixture.motion;
+        const bool was_moving=lift.moving();
+        if (!was_moving) continue;
+        lift.step(dt,player.body);
+        ctx.world().get<Transform3D>(fixture.platform).position.y=lift.platform-.095f;
+        for (unsigned level=0;level<2;++level)
+            ctx.world().get<MeshInstance>(fixture.gates[level]).visible=!lift.at(level);
+        if (!lift.moving()) session.audio.emit({SoundCue::LiftArrive,{lift.shaft.max.x,lift.platform+1,lift.shaft.min.z},.65f});
+    }
+    std::erase_if(session.moving_doors,[&](std::size_t index) {
+        auto &fixture=session.city.doors[index];
         auto &door=fixture.motion;
-        if (!door.near(player.body.feet) && door.opening==(door.open ? 1.f:0.f)) continue;
-        if (session.interact && door.toggle(player.body.feet)) {
-            session.audio.emit({SoundCue::Door,(door.closed.min+door.closed.max)*.5f,.82f});
-            session.interact=false;
-        }
         door.step(dt,player.body.feet);
         const auto bounds=door.collider();
         auto &panel=ctx.world().get<Transform3D>(fixture.model);
         panel.position=(bounds.min+bounds.max)*.5f;
         panel.scale.y=std::max(.001f,bounds.max.y-bounds.min.y);
         ctx.world().get<MeshInstance>(fixture.model).visible=door.opening<1.f;
-    }
+        return door.opening==(door.open ? 1.f:0.f);
+    });
     session.interact=false;
     const auto events = update_operator(player.operator_state,player.body,session.movement,input,
         session.camera.yaw,dt,near_solids(session,player.body.feet,1.5f),session.exploration.respawn());
@@ -226,11 +410,24 @@ void physics(lam::Ctx &ctx) {
         player.previous = player.body.feet;
         session.follow = {};
     }
-    if (session.sound_enabled)
-        session.audio.movement(events,surface_at(player.body.feet),player.operator_state.sprinting,player.body.feet);
-    if (dot(player.body.feet-player.previous,player.body.feet-player.previous)>0.000001f &&
-        session.exploration.visit(player.body.feet))
-        session.audio.emit({SoundCue::Radio,{},.34f,false});
+    if (session.sound_enabled && (events.footstep || events.jumped || events.landed)) {
+        const auto place=locate_interior(player.body.feet);
+        const auto finish=place.indoors && (place.building==3 || place.floor<0) ? Surface::Metal:
+                          surface_at(player.body.feet);
+        session.audio.movement(events,finish,player.operator_state.sprinting,player.body.feet);
+    }
+    if (dot(player.body.feet-player.previous,player.body.feet-player.previous)>0.000001f) {
+        const auto old_checkpoint=session.exploration.checkpoint_index;
+        const bool landmark=session.exploration.visit(player.body.feet);
+        const auto place=locate_interior(player.body.feet);
+        const bool discovered_building=session.expedition.visit(place);
+        if (discovered_building) notify(session,building_plans[static_cast<std::size_t>(place.building)].name);
+        if (landmark) session.audio.emit({SoundCue::Radio,{},.34f,false});
+        if (landmark || discovered_building || old_checkpoint!=session.exploration.checkpoint_index) {
+            session.progress_dirty=true;
+            save_progress(session);
+        }
+    }
 
     if (session.smoke) {
         session.stopped_at_barrier |= tick > 77 && tick < 90 && std::abs(player.body.velocity.z) < .01f
@@ -256,7 +453,9 @@ void update_view(lam::Ctx &ctx) {
     const float dt = paused ? 0.f : ctx.time().frame_dt;
     session.pose_time += static_cast<double>(dt);
     const auto near=near_solids(session,feet);
-    session.view=follow_camera(session.camera,feet,height-.10f,near,session.follow,dt);
+    auto camera=session.camera;
+    if (locate_interior(feet).indoors) camera.boom=2.10f;
+    session.view=follow_camera(camera,feet,height-.10f,near,session.follow,dt);
     const bool body_visible=!first_person && session.follow.fraction>=.20f;
     float ground=feet.y-10.f;
     if (ctx.app().platform().has_gpu()) {
@@ -286,26 +485,35 @@ void render(lam::Ctx &ctx) {
     auto &session = ctx.res<Session>();
     const bool underground=session.view.eye.y < -.35f;
     const float fog_distance=session.quality==Quality::Low ? 64.f:session.quality==Quality::High ? 140.f:103.f;
-    const Atmosphere air{.fog = underground ? Rgb{22,28,37}:Rgb{44,56,80},
-                         .toward_light = {-.44f,.81f,-.35f}, .ambient = underground ? .68f:.62f,
-                         .fog_start = underground ? 8.f:23.f, .fog_end = underground ? 39.f:fog_distance,
-                         .night_sky = !underground, .low_detail = session.quality==Quality::Low};
-    session.stats = session.renderer.draw(ctx.world(), session.view, air, session.debug);
     const auto p=ctx.world().get<Player>(session.player).body.feet;
+    const auto place=locate_interior(p);
+    const bool power=!place.indoors || session.city.interior_lights[static_cast<std::size_t>(place.building)].on;
+    const float ambient=place.indoors ? (power ? .70f:.42f):(underground ? .68f:.62f);
+    const Atmosphere air{.fog = underground ? Rgb{22,28,37}:Rgb{44,56,80},
+                         .toward_light = {-.44f,.81f,-.35f}, .ambient = ambient,
+                         .fog_start = underground ? 8.f:23.f, .fog_end = underground ? 39.f:fog_distance,
+                         .night_sky = !underground && !place.indoors, .low_detail = session.quality==Quality::Low,
+                         .interior_id=place.indoors ? place.building:-1,.interior_floor=place.floor};
+    session.stats = session.renderer.draw(ctx.world(), session.view, air, session.debug);
     const bool sheltered=(p.x>-76 && p.x<-56 && p.z>7 && p.z<22 && p.y<3.7f) ||
                          (p.x>50 && p.x<66 && p.z>8 && p.z<24 && p.y<4.7f);
-    if (session.rain && !underground && !sheltered) draw_weather(session.pose_time,session.quality);
+    if (session.rain && !underground && !sheltered && !place.indoors) draw_weather(session.pose_time,session.quality);
 }
 
 void overlay(lam::Ctx &ctx) {
     if (!ctx.app().platform().has_gpu()) return;
-    const auto &session = ctx.res<Session>();
+    auto &session = ctx.res<Session>();
     const auto &player = ctx.world().get<Player>(session.player);
     draw_interface(player.operator_state, player.body, session.camera.mode, session.stats,
                    static_cast<unsigned long long>(ctx.time().tick), session.debug, ctx.app().paused(),
                    session.quality,session.audio_settings,session.audio_bus,session.sensitivity,session.selected);
-    draw_exploration(session.city,session.exploration,player.body.feet,session.camera.yaw,
+    draw_exploration(session.city,session.exploration,session.expedition,player.body.feet,session.camera.yaw,
                      session.expanded_map,ctx.app().paused());
+    const auto visible=near_solids(session,player.body.feet,2.8f);
+    const auto choice=select_action(session.city.actions,session.expedition,player.body.feet,session.camera.yaw,visible);
+    const Action *action=choice ? &session.city.actions[*choice]:nullptr;
+    draw_mission(session.expedition,player.body.feet,action,session.notice_until>0 ? session.notification:std::string_view{},
+                 session.inventory,ctx.app().paused());
 }
 
 class CityGame final : public lam::Plugin {
@@ -327,6 +535,7 @@ public:
     void shutdown(lam::App &app) override {
         auto &session = app.res<Session>();
         if (session.capturing && app.platform().has_gpu()) EnableCursor();
+        save_progress(session);
         session.audio.stop();
         session.renderer.release_textures();
     }
@@ -348,6 +557,9 @@ int smoke_result(lam::App &app) {
     const bool rendered = !app.platform().has_gpu() || session.stats.meshes > 15;
     std::printf("World: %.0f square metres, %zu colliders, %u discovered\n",
                 surface_area,session.city.solids.size(),session.exploration.count());
+    std::printf("Interiors: %zu rooms, %zu floors, %zu stair flights, %zu elevators, %zu interactions\n",
+                session.city.interior_rooms,session.city.interior_floors,session.city.interior_stairs,
+                session.city.lifts.size(),session.city.actions.size());
     return present && motion && cameras && rendered && session.exploration.known(0) && app.tick() >= 180 ? 0 : 2;
 }
 

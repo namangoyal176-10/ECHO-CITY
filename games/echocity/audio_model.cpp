@@ -33,4 +33,9 @@ void ZoneBlend::step(Zone zone,float seconds) {
         weights[i]=std::lerp(weights[i],i==static_cast<std::size_t>(zone) ? 1.f:0.f,blend);
 }
 
+void ZoneBlend::shelter(bool inside,float seconds) {
+    if (seconds<=0) return;
+    indoor=std::lerp(indoor,inside ? 1.f:0.f,1.f-std::exp(-2.1f*seconds));
+}
+
 } // namespace echo

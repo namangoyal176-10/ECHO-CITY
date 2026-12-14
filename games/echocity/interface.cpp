@@ -101,12 +101,17 @@ void draw_interface(const OperatorState &state, const lam::three::CharacterBody 
 }
 
 
-void draw_exploration(const City &city,const Exploration &exploration,Vec3 feet,float yaw,bool expanded,bool paused) {
+void draw_exploration(const City &city,const Exploration &exploration,const Expedition &expedition,Vec3 feet,
+                      float yaw,bool expanded,bool paused) {
     if (paused) return;
     const int width=GetScreenWidth(),height=GetScreenHeight();
-    const auto name=location_name(feet);
+    const auto place=locate_interior(feet);
+    const auto name=place.building>=0 ? building_plans[static_cast<std::size_t>(place.building)].name:location_name(feet);
     const auto direction=compass(yaw);
-    const char *location=TextFormat("%s    %s",direction.data(),name.data());
+    constexpr std::array<const char *,4> floors{"B1","G","1","ROOF"};
+    const char *location=place.building>=0 ?
+        TextFormat("%s    %s  /  %s",direction.data(),name.data(),floors[static_cast<std::size_t>(place.floor+1)]) :
+        TextFormat("%s    %s",direction.data(),name.data());
     const int text_width=MeasureText(location,16);
     DrawRectangle((width-text_width)/2-12,17,text_width+24,28,ink);
     DrawText(location,(width-text_width)/2,24,16,cyan);
@@ -148,6 +153,33 @@ void draw_exploration(const City &city,const Exploration &exploration,Vec3 feet,
         DrawCircleV(p,i==exploration.checkpoint_index ? 4.5f:3.f,known ? cyan:target);
         if (expanded) DrawText(landmark.name.data(),static_cast<int>(p.x)+6,static_cast<int>(p.y)-4,10,text);
     }
+    if (!underground) {
+        const auto marker=[&](Vec3 world,Color tint,const char *label) {
+            const auto p=point(world);
+            DrawCircleV(p,expanded ? 3.7f:2.4f,tint);
+            if (expanded) DrawText(label,static_cast<int>(p.x)+5,static_cast<int>(p.y)-4,10,text);
+        };
+        for (std::size_t i=0;i<building_plans.size();++i) {
+            const auto &b=building_plans[i];
+            const Vec3 d{b.width*.5f,0,b.depth*.5f};
+            stamp({b.center-d,b.center+d},mass);
+            marker({b.center.x,0,b.center.z-d.z},expedition.visited(i) ? cyan:trail,b.name.data());
+        }
+        if (expanded || place.building>=0) {
+            const float level=place.floor<0 ? basement_level:place.floor==0 ? ground_level:
+                              place.floor==1 ? upper_level:roof_level;
+            for (const auto stairs:city.stair_markers)
+                if (std::abs(stairs.y-level)<.38f) marker(stairs,{165,185,232,255},"Stairs");
+            for (const auto &lift:city.lifts)
+                marker(lift.motion.shaft.min,{166,130,235,255},"Lift");
+        }
+        for (const auto &action:city.actions) {
+            const bool active=(expedition.mission==Mission::FindCard && action.kind==Use::Card) ||
+                (expedition.mission==Mission::RecoverData && action.kind==Use::Data) ||
+                (expedition.mission==Mission::ReturnData && action.kind==Use::Checkpoint && action.target==0);
+            if (active) marker(action.point,target,"Objective");
+        }
+    }
     const auto p=point(feet);
     DrawCircleV(p,3,WHITE);
     DrawLineV(p,{p.x-std::sin(yaw)*9.f,p.y-std::cos(yaw)*9.f},WHITE);
@@ -155,14 +187,43 @@ void draw_exploration(const City &city,const Exploration &exploration,Vec3 feet,
     const char *progress=exploration.complete() ? "SURVEY COMPLETE" :
         TextFormat("SURVEY  %u/%u",exploration.count(),required_discoveries);
     DrawText(progress,static_cast<int>(x)+10,static_cast<int>(y+size)+5,12,cyan);
-    for (const auto &entry:city.doors) {
-        if (!entry.motion.near(feet)) continue;
-        const char *hint=entry.motion.open ? "[E] CLOSE ACCESS":"[E] OPEN ACCESS";
-        const int w=MeasureText(hint,15);
-        DrawRectangle((width-w)/2-12,height-114,w+24,27,ink);
-        DrawText(hint,(width-w)/2,height-108,15,cyan);
-        break;
+}
+
+void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,std::string_view notice,
+                  bool inventory,bool paused) {
+    if (paused) return;
+    const int width=GetScreenWidth(),height=GetScreenHeight();
+    const auto mission=mission_text(expedition.mission);
+    const int mission_width=std::min(width-16,MeasureText(mission.data(),14)+22);
+    DrawRectangle((width-mission_width)/2,49,mission_width,23,ink);
+    DrawText(mission.data(),(width-mission_width)/2+11,54,14,cyan);
+    if (action) {
+        const bool locked=action->restricted && !expedition.has_card();
+        const bool cabin=action->kind!=Use::RideLift || std::abs(feet.y-action->point.y+1.24f)<.37f;
+        if (cabin) {
+            const char *hint=TextFormat("[E]  %s%s",action->label.data(),locked ? " / clearance needed":"");
+            const int w=MeasureText(hint,15);
+            DrawRectangle((width-w)/2-10,height-106,w+20,26,ink);
+            DrawText(hint,(width-w)/2,height-101,15,locked ? coral:cyan);
+        }
     }
+    if (!notice.empty()) {
+        const int w=MeasureText(notice.data(),14);
+        DrawRectangle((width-w)/2-10,height-145,w+20,24,ink);
+        DrawText(notice.data(),(width-w)/2,height-140,14,text);
+    }
+    if (!inventory) return;
+    const float x=static_cast<float>(width)*.5f-142.f;
+    const float y=static_cast<float>(height)*.5f-78.f;
+    framed({x,y,284,156});
+    const int left=static_cast<int>(x)+14, top=static_cast<int>(y)+12;
+    DrawText("RAVEN  /  INVENTORY",left,top,17,cyan);
+    DrawText(TextFormat("Medkits  %u   [H] Use",expedition.health_supplies),left,top+28,14,text);
+    DrawText(TextFormat("Energy cells  %u   [J] Use",expedition.energy_supplies),left,top+49,14,text);
+    DrawText(TextFormat("Aster access card  %s",expedition.has_card() ? "ACQUIRED":"MISSING"),left,top+70,14,text);
+    DrawText(TextFormat("Data module  %s",expedition.has_data() ? "CARRIED":
+                       expedition.mission==Mission::Complete ? "DELIVERED":"MISSING"),left,top+91,14,text);
+    DrawText(TextFormat("Recovery rewards  %u",expedition.recovered),left,top+112,14,text);
 }
 
 void draw_weather(double time,Quality quality) {

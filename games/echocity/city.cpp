@@ -175,7 +175,9 @@ public:
     void door(Vec3 center,float width,bool east_west=false) {
         const Vec3 size=east_west ? Vec3{.25f,2.30f,width}:Vec3{width,2.30f,.25f};
         const auto entity=mesh(art_.box,center,size,{{76,115,132},art_.industrial_facade,.33f});
+        const auto index=city.doors.size();
         city.doors.push_back({Door{Bounds{center-size*.5f,center+size*.5f}},entity});
+        attach_action(city,{Use::Door,center,"Access door",{},index});
     }
 
     void stairway(float x,float z,float width,int steps,float first_top,float rise,float tread) {
@@ -353,7 +355,10 @@ private:
 City build_city(lam::World &world, const Art &art) {
     District district(world, art);
     // Split the surface around the metro excavation. The walkable perimeter is 162 by 172 metres.
-    district.slab(-82,82,-88,44,-.01f,{76,82,97});
+    district.slab(-82,82,-88,-59.85f,-.01f,{76,82,97});
+    district.slab(-82,82,-40.15f,44,-.01f,{76,82,97});
+    district.slab(-82,-42.85f,-59.85f,-40.15f,-.01f,{76,82,97});
+    district.slab(-19.15f,82,-59.85f,-40.15f,-.01f,{76,82,97});
     district.slab(-82,14,44,69,-.01f,{76,82,97});
     district.slab(22,82,44,69,-.01f,{76,82,97});
     district.slab(-82,82,69,86,-.01f,{76,82,97});
@@ -424,6 +429,7 @@ City build_city(lam::World &world, const Art &art) {
     district.box({0,2.5f,-87.5f},{164,5,1},{gunmetal},true);
     district.box({-81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
     district.box({81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
+    install_interiors(world,art,district.city);
     district.city.collision.build(district.city.solids);
     return std::move(district.city);
 }

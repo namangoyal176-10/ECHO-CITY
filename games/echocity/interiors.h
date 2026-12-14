@@ -1,0 +1,95 @@
+#pragma once
+
+#include "gameplay.h"
+#include "exploration.h"
+
+#include <optional>
+#include <string>
+
+namespace echo {
+
+enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint };
+enum class Mission : std::uint8_t { FindCard, RecoverData, ReturnData, Complete };
+enum class Reply : std::uint8_t { None, DoorOpen, DoorClose, Lift, Denied, Granted, Pickup, Terminal, Switch, Checkpoint, Complete };
+
+inline constexpr float ground_level=.08f, upper_level=3.32f, roof_level=6.56f, basement_level=-3.32f;
+
+struct BuildingPlan {
+    std::string_view name;
+    Vec3 center;
+    float width,depth;
+    bool lift,basement;
+};
+
+inline constexpr std::array building_plans{
+    BuildingPlan{"Palewater Apartments",{-31,0,45},18,18,false,false},
+    BuildingPlan{"Helix Corporate", {34,0,41},18,18,true,false},
+    BuildingPlan{"Aster Research",{ -31,0,-50},24,20,false,true},
+    BuildingPlan{"Relay Freight",{51,0,-47},17,18,false,false},
+    BuildingPlan{"Afterlight Galleria",{-48,0,-25},18,18,true,false},
+};
+
+struct InteriorLocation {
+    int building=-1;
+    int floor=0; // -1 basement, 0 ground, 1 upper, 2 roof
+    bool indoors=false;
+};
+
+InteriorLocation locate_interior(Vec3 feet);
+
+struct Action {
+    Use kind;
+    Vec3 point;
+    std::string_view label;
+    std::string_view message{};
+    std::size_t target=0;
+    unsigned token=0;
+    bool restricted=false;
+};
+
+struct Expedition {
+    std::uint64_t collected=0;
+    std::uint32_t buildings=0;
+    Mission mission=Mission::FindCard;
+    unsigned recovered=0, health_supplies=0, energy_supplies=0;
+    bool visited(std::size_t building) const;
+    bool taken(unsigned token) const;
+    bool visit(InteriorLocation place);
+    bool has_card() const { return mission!=Mission::FindCard; }
+    bool has_data() const { return mission==Mission::ReturnData; }
+    bool allowed(const Action &action) const { return !action.restricted || has_card(); }
+    bool consume(Use kind,OperatorState &operator_state);
+    Reply apply(const Action &action,OperatorState &operator_state);
+};
+
+bool collectible(Use kind);
+std::string_view mission_text(Mission stage);
+std::optional<std::size_t> select_action(std::span<const Action> actions,const Expedition &state,Vec3 feet,
+                                         float yaw,std::span<const Bounds> occluders);
+
+struct Lift {
+    // The shaft sits west of the building, alongside the ground and upper landings.
+    Bounds shaft;
+    float platform=ground_level;
+    unsigned target=0;
+
+    bool at(unsigned floor) const;
+    bool moving() const;
+    bool on_car(Vec3 feet) const;
+    bool request(unsigned floor);
+    bool depart(Vec3 feet);
+    float step(float seconds,lam::three::CharacterBody &body);
+    Bounds deck() const;
+    Bounds landing_gate(unsigned floor) const;
+    Bounds car_gate() const;
+};
+
+struct Progress {
+    Expedition expedition;
+    Exploration exploration;
+};
+
+std::string serialize_progress(const Progress &progress);
+std::optional<Progress> parse_progress(std::string_view text);
+
+} // namespace echo

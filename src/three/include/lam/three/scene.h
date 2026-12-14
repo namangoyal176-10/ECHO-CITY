@@ -80,6 +80,7 @@ struct CameraRig {
     ViewMode mode = ViewMode::ThirdPerson;
     float yaw = 0;
     float pitch = -0.18f;
+    float boom = 4.25f;
     void look(float delta_yaw, float delta_pitch);
 };
 

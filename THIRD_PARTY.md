@@ -45,3 +45,8 @@ shadow masks in `games/echocity/art.cpp` and the adjoining scene code. The backg
 area loops, weather, foley, machinery, and interface effects are original procedural synthesis
 in `games/echocity/soundscape.cpp`, covered by this repository's MIT license. Its HUD uses raylib's
 built-in font. No asset packs, recordings, or additional audio libraries are required.
+
+Step 1F interiors, furniture, laboratory props, signage, and pickups use original procedural
+geometry in `games/echocity/interior_city.cpp` and the existing generated textures. The lift,
+terminal, collection, clearance, footsteps, and indoor ventilation effects are synthesized in
+`games/echocity/soundscape.cpp`. They introduce no new third-party assets or licenses.

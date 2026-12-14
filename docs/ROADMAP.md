@@ -7,6 +7,7 @@
 | Step 1D — Prototype refinement | Build the Meridian district, procedural Raven rig, tuned locomotion, suit health and energy, pause menu, lighting, and environmental audio. See the [Step 1D guide](ECHO_CITY_STEP_1D.md). |
 | Step 1E — World expansion and immersive audio | Expand Meridian into interconnected surface and underground districts with checkpoints, discovery, and original zone audio. Verify the reference routes and compare headless workloads. See the [Step 1E guide](ECHO_CITY_STEP_1E.md). |
 | Step 1E review | Playtest full desktop rendering, positional audio, navigation, and environmental performance. Review the expanded foundation before Step 2. |
+| Step 1F — Interactive interiors | Add five enterable buildings, lift and stair navigation, original indoor cues, persistent exploration, and the Aster Recovery mission. See the [Step 1F guide](ECHO_CITY_STEP_1F.md). |
 | Desktop gameplay foundation | Add data-driven district loading and a level transition contract after the Step 1E review. |
 | Rendering and characters | Add an explicit material/shader pass for Echo Vision, resource import and lifetime policies for animated meshes, and presentation hooks for animated characters. |
 | Offline gameplay | Build navigation and enemy AI on fixed-tick ECS systems. Introduce combat and futuristic equipment only after movement, character and level architecture are verified. |

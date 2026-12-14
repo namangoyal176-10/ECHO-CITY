@@ -2,6 +2,7 @@
 #include "city.h"
 #include "gameplay.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <doctest/doctest.h>
@@ -37,7 +38,7 @@ TEST_CASE("district grid retains boundary walls without duplicating spanning col
     Fixture world;
     CHECK(surface_area==4.f*step1d_area);
     CHECK(world.city.vehicles>=7);
-    CHECK(world.city.doors.size()==3);
+    CHECK(world.city.doors.size()>3);
     CollisionGrid::Query cache;
     const auto clipped=world.city.collision.query({80,0,-40},4,cache);
     REQUIRE(clipped.size()<world.city.solids.size()/3);
@@ -133,4 +134,150 @@ TEST_CASE("stereo attenuation, volume controls and environmental crossfade are b
     CHECK(rooms.weights[0]+rooms.weights[1]==doctest::Approx(1.f));
     CHECK(compass(0)=="N");
 }
+}
+
+TEST_CASE("all five facilities have connected entry, exit and upper floors") {
+    Fixture world;
+    CHECK(world.city.interior_rooms==22);
+    CHECK(world.city.interior_floors==11);
+    CHECK(world.city.interior_stairs==11);
+    REQUIRE(world.city.lifts.size()==2);
+    for (std::size_t i=0;i<building_plans.size();++i) {
+        const auto &plan=building_plans[i];
+        const float f=plan.center.z-plan.depth*.5f;
+        const float r=plan.center.x+plan.width*.5f;
+        CAPTURE(plan.name);
+        CharacterBody visitor{{plan.center.x,-.01f,f-.95f}};
+        REQUIRE(walk(visitor,{plan.center.x,ground_level,f+2.3f},world.city.solids));
+        CHECK(locate_interior(visitor.feet).building==static_cast<int>(i));
+        REQUIRE(walk(visitor,{plan.center.x,-.01f,f-1.0f},world.city.solids));
+        CharacterBody climber{{r+2.12f,-.01f,f-2.7f}};
+        REQUIRE(walk(climber,{r+2.12f,upper_level,f+7.15f},world.city.solids));
+        REQUIRE(walk(climber,{r-.80f,upper_level,f+7.15f},world.city.solids));
+        CHECK(locate_interior(climber.feet).floor==1);
+        REQUIRE(walk(climber,{r+2.12f,upper_level,f+7.15f},world.city.solids));
+        REQUIRE(walk(climber,{r+2.12f,roof_level,f+16.90f},world.city.solids));
+        REQUIRE(walk(climber,{r-.80f,roof_level,f+16.90f},world.city.solids));
+        CHECK(locate_interior(climber.feet).floor==2);
+        CharacterBody exit{{plan.center.x,ground_level,plan.center.z+plan.depth*.5f-.89f}};
+        REQUIRE(walk(exit,{plan.center.x,-.01f,plan.center.z+plan.depth*.5f+1.2f},world.city.solids));
+    }
+}
+
+TEST_CASE("Aster mission uses actual card, locked archive, data and checkpoint objects") {
+    Fixture world;
+    auto &city=world.city;
+    const auto find=[&](Use use,bool restricted=false)->const Action & {
+        const auto it=std::ranges::find_if(city.actions,[&](const Action &action) {
+            return action.kind==use && (use!=Use::Door || action.restricted==restricted);
+        });
+        REQUIRE(it!=city.actions.end());
+        return *it;
+    };
+    const auto &card=find(Use::Card);
+    const auto &archive=find(Use::Door,true);
+    const auto &data=find(Use::Data);
+    const auto &checkpoint_action=find(Use::Checkpoint);
+    Expedition mission;
+    OperatorState state;
+    const auto barrier=city.doors[archive.target].motion.collider();
+    auto locked=city.solids;
+    locked.push_back(barrier);
+    const Vec3 approach{archive.point.x-.85f,ground_level,archive.point.z};
+    CharacterBody body{approach};
+    for (int i=0;i<110;++i) step_character(body,{}, {.right=1},0,1.f/60,locked);
+    CHECK(body.feet.x<archive.point.x-.30f);
+    CHECK_FALSE(mission.allowed(archive));
+    CHECK(mission.apply(data,state)==Reply::Denied);
+    CHECK(select_action(std::span(&card,1),mission,card.point+Vec3{.5f,-card.point.y+.08f,0},0,city.solids)==0);
+    CHECK(mission.apply(card,state)==Reply::Granted);
+    CHECK(mission.allowed(archive));
+    CHECK(mission.apply(card,state)==Reply::None);
+    REQUIRE(walk(body,{archive.point.x+.87f,ground_level,archive.point.z},city.solids));
+    CHECK(mission.apply(data,state)==Reply::Granted);
+    CHECK(mission.has_data());
+    CHECK(mission.apply(checkpoint_action,state)==Reply::Complete);
+    CHECK(mission.mission==Mission::Complete);
+    CHECK(mission.recovered==1);
+    CHECK(mission.apply(checkpoint_action,state)==Reply::Checkpoint);
+}
+
+TEST_CASE("lift carries a rider between actual floor heights and locks moving landing gates") {
+    Fixture world;
+    for (auto &fixture:world.city.lifts) {
+        auto &lift=fixture.motion;
+        CHECK(lift.at(0));
+        CHECK_FALSE(lift.depart({0,0,0}));
+        const auto mid=(lift.shaft.min+lift.shaft.max)*.5f;
+        CharacterBody rider{{mid.x,ground_level,mid.z},{},true};
+        REQUIRE(lift.depart(rider.feet));
+        CHECK(lift.moving());
+        CHECK_FALSE(lift.request(0));
+        CHECK(lift.landing_gate(0).max.y>ground_level+2);
+        for (int i=0;i<150;++i) {
+            lift.step(1.f/60,rider);
+            const std::array floor{lift.deck()};
+            step_character(rider,{}, {},0,1.f/60,floor);
+        }
+        REQUIRE(lift.at(1));
+        CHECK(rider.feet.y==doctest::Approx(upper_level));
+        CHECK(rider.grounded);
+        auto landing_solids=world.city.solids;
+        landing_solids.push_back(lift.deck());
+        CharacterBody passenger=rider;
+        REQUIRE(walk(passenger,{lift.shaft.max.x+1.0f,upper_level,mid.z},landing_solids));
+        CHECK(locate_interior(passenger.feet).floor==1);
+        REQUIRE(lift.depart(rider.feet));
+        for (int i=0;i<150;++i) lift.step(1.f/60,rider);
+        CHECK(lift.at(0));
+        CHECK(rider.feet.y==doctest::Approx(ground_level));
+    }
+}
+
+TEST_CASE("Aster basement can be entered and left via the maintenance stairs") {
+    Fixture world;
+    CharacterBody traveler{{-39.95f,ground_level,-58.75f}};
+    REQUIRE(walk(traveler,{-39.95f,basement_level,-47.0f},world.city.solids));
+    CHECK(locate_interior(traveler.feet).floor==-1);
+    REQUIRE(walk(traveler,{-39.95f,ground_level,-58.75f},world.city.solids));
+}
+
+TEST_CASE("inventory, checkpoint and discovery persist through a validated round trip") {
+    Progress progress;
+    OperatorState body;
+    const Action health{Use::Health,{},"Medkit",{},0,9};
+    const Action energy{Use::Energy,{},"Cell",{},0,10};
+    CHECK(progress.expedition.apply(health,body)==Reply::Pickup);
+    CHECK(progress.expedition.apply(energy,body)==Reply::Pickup);
+    CHECK_FALSE(progress.expedition.consume(Use::Health,body));
+    body.health=20;
+    CHECK(progress.expedition.consume(Use::Health,body));
+    CHECK(body.health==65);
+    body.energy=4;
+    body.exhausted=true;
+    CHECK(progress.expedition.consume(Use::Energy,body));
+    CHECK(body.energy==69);
+    CHECK_FALSE(body.exhausted);
+    progress.expedition.visit({2,0,true});
+    CHECK(progress.exploration.visit(landmarks[4].location));
+    const auto restored=parse_progress(serialize_progress(progress));
+    REQUIRE(restored.has_value());
+    CHECK(restored->expedition.taken(9));
+    CHECK(restored->expedition.visited(2));
+    CHECK(restored->exploration.known(4));
+    CHECK(restored->exploration.checkpoint_index==4);
+    CHECK_FALSE(parse_progress("ECHO_PROGRESS_1 0 0 99 0 0 0 0 0"));
+}
+
+TEST_CASE("indoor bed attenuation transitions smoothly and restores outdoors") {
+    ZoneBlend blend;
+    blend.shelter(true,.1f);
+    CHECK(blend.indoor>0);
+    CHECK(blend.indoor<.30f);
+    blend.shelter(true,2.f);
+    CHECK(blend.indoor>.95f);
+    blend.shelter(false,.1f);
+    CHECK(blend.indoor>.70f);
+    blend.shelter(false,2.f);
+    CHECK(blend.indoor<.03f);
 }

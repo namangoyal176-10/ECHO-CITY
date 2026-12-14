@@ -24,6 +24,11 @@ constexpr std::array recipes{
     Recipe{.78f,114,.30f,.04f,.41f}, Recipe{.69f,322,.20f,-.53f,.46f},
     Recipe{.62f,540,1.1f,.21f,.13f}, Recipe{.66f,71,.56f,.32f,.38f},
     Recipe{.29f,49,.17f,.33f,0}, Recipe{.13f,584,.06f,-.23f,.32f},
+    Recipe{.43f,88,.76f,.61f,.28f}, Recipe{2.18f,74,.28f,-.38f,.37f},
+    Recipe{.36f,401,.08f,-.39f,.66f}, Recipe{.29f,610,.16f,-.45f,.73f},
+    Recipe{.33f,179,.22f,.21f,.41f}, Recipe{.44f,488,.04f,-.62f,.55f},
+    Recipe{.20f,891,.12f,-.22f,.69f}, Recipe{.16f,207,.56f,.29f,.17f},
+    Recipe{.24f,123,.62f,.52f,.21f}, Recipe{.29f,99,.72f,.46f,.27f},
 };
 
 std::vector<float> effect(Recipe r,std::uint32_t seed,bool tunnel_echo) {
@@ -67,7 +72,8 @@ std::vector<float> bed(unsigned type) {
             case 1: color=.19f*filtered+.035f*sine(58,t)+.013f*sine(174,t)*swell; break;
             case 2: color=.22f*filtered+.043f*sine(63,t)+.021f*sine(126,t)+.014f*sine(231,t)*swell; break;
             case 3: color=.46f*filtered*swell+.014f*sine(46,t); break;
-            default: color=.29f*wash+.22f*filtered; break;
+            case 4: color=.29f*wash+.22f*filtered; break;
+            default: color=.31f*filtered+.034f*sine(59.f,t)+.013f*sine(118.f,t)*swell; break;
         }
         clip[i]=color*seam;
     }
@@ -96,18 +102,21 @@ std::vector<float> score() {
 
 void Soundscape::start() {
     if (!IsAudioDeviceReady()) return;
-    for (std::size_t i=0;i<effects_.size();++i) effects_[i]=effect(recipes[i],123u+static_cast<unsigned>(i)*41u,i==static_cast<std::size_t>(SoundCue::Drip));
+    for (std::size_t i=0;i<effects_.size();++i) effects_[i]=effect(recipes[i],123u+static_cast<unsigned>(i)*41u,i==static_cast<std::size_t>(SoundCue::Drip) || i==static_cast<std::size_t>(SoundCue::IndoorWalk) ||
+        i==static_cast<std::size_t>(SoundCue::IndoorRun) || i==static_cast<std::size_t>(SoundCue::LiftArrive));
     for (unsigned i=0;i<ambience_.size();++i) ambience_[i]=bed(i);
     rain_=bed(4);
+    ventilation_=bed(5);
     music_=score();
     SetAudioStreamBufferSizeDefault(chunk_size);
     stream_=LoadAudioStream(rate,32,2);
     if (IsAudioStreamValid(stream_)) PlayAudioStream(stream_);
 }
 
-void Soundscape::set_listener(Vec3 feet,float yaw) {
+void Soundscape::set_listener(Vec3 feet,float yaw,bool indoors) {
     listener_=feet+Vec3{0,1.50f,0};
     yaw_=yaw;
+    indoors_=indoors;
 }
 
 void Soundscape::emit(SoundEvent event) {
@@ -127,7 +136,8 @@ void Soundscape::emit(SoundEvent event) {
 void Soundscape::movement(MovementEvents events,Surface surface,bool sprinting,Vec3 feet) {
     if (events.footstep) {
         const auto cue=surface==Surface::Metal ? (sprinting ? SoundCue::MetalRun:SoundCue::MetalWalk)
-                                              : (sprinting ? SoundCue::ConcreteRun:SoundCue::ConcreteWalk);
+                                              : indoors_ ? (sprinting ? SoundCue::IndoorRun:SoundCue::IndoorWalk)
+                                                         : (sprinting ? SoundCue::ConcreteRun:SoundCue::ConcreteWalk);
         emit({cue,feet,sprinting ? .75f:.48f,false});
     }
     if (events.jumped) emit({SoundCue::Jump,feet,.40f,false});
@@ -139,11 +149,12 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
     dt=std::clamp(dt,0.f,.1f);
     const Zone zone=audio_zone(listener_-Vec3{0,1.5f,0});
     zone_.step(zone,dt);
+    zone_.shelter(indoors_,dt);
     const float change=1.f-std::exp(-8.f*dt);
     master_=std::lerp(master_,settings.muted ? 0.f:settings.master,change);
     music_gain_=std::lerp(music_gain_,settings.music*(paused?.45f:1.f),change);
     effects_gain_=std::lerp(effects_gain_,settings.effects*(paused?.40f:1.f),change);
-    rain_gain_=std::lerp(rain_gain_,rain && zone!=Zone::Metro ? .42f:0.f,change);
+    rain_gain_=std::lerp(rain_gain_,rain && zone!=Zone::Metro && !indoors_ ? .42f:0.f,change);
 
     if (!paused) {
         environment_clock_-=dt;
@@ -155,7 +166,9 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
         if (environment_clock_<=0) {
             ++cycle_;
             environment_clock_=3.f+static_cast<float>(cycle_%6);
-            if (zone==Zone::Metro) emit({SoundCue::Drip,{20,-2.8f,60},.65f});
+            if (indoors_) emit({cycle_%3==0 ? SoundCue::Drip:SoundCue::Machinery,
+                                listener_+Vec3{4,-.4f,-3.f},.31f});
+            else if (zone==Zone::Metro) emit({SoundCue::Drip,{20,-2.8f,60},.65f});
             else if (zone==Zone::Works) emit({SoundCue::Machinery,{61,1,17},.69f});
             else if (rain && cycle_%4==0) emit({SoundCue::Thunder,listener_+Vec3{11,6,13},.89f});
             else emit({cycle_%3==0 ? SoundCue::Radio:SoundCue::Robot,
@@ -177,6 +190,7 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
             float bed_sample=rain_[loop]*rain_gain_;
             for (std::size_t z=0;z<ambience_.size();++z)
                 bed_sample+=zone_.weights[z]*ambience_[z][loop];
+            bed_sample=bed_sample*(1.f-.83f*zone_.indoor)+ventilation_[loop]*zone_.indoor*.65f;
             const float base=music_[frame_%music_.size()]*music_gain_+bed_sample*effects_gain_;
             Stereo signal{base,base};
             for (auto &voice:voices_) {

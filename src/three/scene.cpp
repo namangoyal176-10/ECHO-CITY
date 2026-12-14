@@ -185,7 +185,8 @@ PerspectiveView follow_camera(const CameraRig &rig, Vec3 feet, float eye_height,
     follow.pitch = std::lerp(follow.pitch, rig.pitch, rotation_smoothing);
     const Vec3 forward = rotate({0, 0, -1}, {follow.pitch, follow.yaw, 0});
     const Vec3 right = rotate({1, 0, 0}, {0, follow.yaw, 0});
-    const Vec3 offset = forward * -4.25f + Vec3{0, 0.85f, 0} + right * 0.78f;
+    const float clearance=std::clamp(rig.boom/4.25f,.35f,1.f);
+    const Vec3 offset=forward*-std::max(.45f,rig.boom)+Vec3{0,.85f*clearance,0}+right*(.78f*clearance);
     float allowed = 1;
     for (const auto solid : solids) allowed = std::min(allowed, camera_fraction(eye, offset, solid));
     const float desired = allowed < 1.0f ? std::max(0.0f, allowed - 0.025f) : 1.0f;

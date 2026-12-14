@@ -5,7 +5,8 @@
 ECHO CITY is a native C++20 3D prototype built on the LambdaEngine2D app loop, ECS, and raylib 6.0.
 Explore an expanded Meridian as Raven, from the downtown towers to the Rainline Metro,
 Relay Works, Glass Exchange, and the Skydeck. Discover five landmarks to complete the survey.
-There are eight discoveries, including concealed spaces.
+There are eight outdoor and metro discoveries, including concealed spaces. Step 1F also opens
+five interiors and adds the Aster Recovery mission, room interactions, and persistent exploration.
 
 ## Launch ECHO CITY on macOS
 
@@ -27,7 +28,9 @@ cmake --build --preset release --parallel 2
 | V | Switch first-person and third-person views |
 | F1 | Toggle debug diagnostics, render counts, and world axes |
 | F2 | Cycle Low, Medium, and High graphics |
-| E | Open or close a nearby access door |
+| E | Use the highlighted door, elevator, light switch, pickup, terminal, or checkpoint |
+| I | Show or hide inventory |
+| H, J | Use a carried medkit or energy cell |
 | N | Expand or collapse the navigation map |
 | R | Toggle rain |
 | M | Toggle audio |
@@ -40,8 +43,8 @@ Start with `--low` or `--high` to choose a graphics preset, `--rain` for wet wea
 or `--mute` to skip audio device initialization. Volume and graphics changes last for the session.
 Hard falls deplete health, and discovered checkpoints determine where Raven returns.
 
-The [Step 1E guide](docs/ECHO_CITY_STEP_1E.md) covers the world, audio mixer, desktop playtest, and
-benchmarks. See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](docs/ROADMAP.md)
+The [Step 1F guide](docs/ECHO_CITY_STEP_1F.md) covers the mission, interiors, desktop playtest, and
+benchmarks. The [Step 1E guide](docs/ECHO_CITY_STEP_1E.md) covers the wider district and audio mixer. See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](docs/ROADMAP.md)
 for future milestones.
 
 ## Upstream LambdaEngine2D

@@ -35,6 +35,8 @@ struct MeshInstance {
     bool visible = true;
     bool detail = false;
     bool shadow = false;
+    int interior_id = -1;
+    int interior_floor = 0;
 };
 
 struct Atmosphere {
@@ -45,6 +47,8 @@ struct Atmosphere {
     float fog_end = 88;
     bool night_sky = false;
     bool low_detail = false;
+    int interior_id = -1;
+    int interior_floor = 0;
 };
 
 struct RenderStats {

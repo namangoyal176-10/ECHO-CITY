@@ -2,6 +2,7 @@
 
 #include "art.h"
 #include "exploration.h"
+#include "interiors.h"
 
 #include <cstddef>
 #include <vector>
@@ -13,7 +14,26 @@ struct DoorFixture {
     lam::Entity model;
 };
 
+struct LiftFixture {
+    Lift motion;
+    lam::Entity platform;
+    std::array<lam::Entity,2> gates;
+};
+
+struct LightFixture {
+    bool on=true;
+    std::vector<lam::Entity> panels;
+};
+
 struct City {
+    std::vector<Action> actions;
+    std::vector<lam::Entity> action_models;
+    std::vector<LiftFixture> lifts;
+    std::array<LightFixture,building_plans.size()> interior_lights;
+    std::size_t interior_rooms=0;
+    std::size_t interior_floors=0;
+    std::size_t interior_stairs=0;
+    std::vector<Vec3> stair_markers;
     CollisionGrid collision;
     std::vector<Bounds> roads;
     std::vector<DoorFixture> doors;
@@ -25,6 +45,8 @@ struct City {
     std::size_t meshes = 0;
 };
 
+void attach_action(City &city,Action action,lam::Entity model={});
+void install_interiors(lam::World &world,const Art &art,City &city);
 City build_city(lam::World &world, const Art &art);
 
 } // namespace echo

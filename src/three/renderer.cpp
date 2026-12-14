@@ -179,7 +179,11 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
             const float radius = mesh.radius * std::max({transform.scale.x, transform.scale.y, transform.scale.z});
             const Vec3 offset = transform.position - view.eye;
             const float depth = dot(offset, forward);
-            if ((atmosphere.low_detail && instance.detail) || depth + radius < 0.01f ||
+            const bool hidden_room = instance.detail && instance.interior_id >= 0 &&
+                (atmosphere.interior_id == instance.interior_id ?
+                   atmosphere.interior_floor != instance.interior_floor :
+                   atmosphere.interior_id >= 0 || depth-radius > 34.f);
+            if (hidden_room || (atmosphere.low_detail && instance.detail) || depth + radius < 0.01f ||
                 depth - radius > atmosphere.fog_end + 28.0f ||
                 std::abs(dot(offset, right)) > depth * horizontal + radius * side_padding ||
                 std::abs(dot(offset, up)) > depth * vertical + radius * vertical_padding) {

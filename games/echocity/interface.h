@@ -21,7 +21,10 @@ void draw_interface(const OperatorState &state, const lam::three::CharacterBody 
                     lam::three::ViewMode camera, lam::three::RenderStats stats, unsigned long long ticks,
                     bool debug,bool paused,Quality quality,const AudioSettings &audio,AudioBus bus,
                     float sensitivity,MenuItem selected);
-void draw_exploration(const City &city,const Exploration &exploration,Vec3 feet,float yaw,bool expanded,bool paused);
+void draw_exploration(const City &city,const Exploration &exploration,const Expedition &expedition,
+                      Vec3 feet,float yaw,bool expanded,bool paused);
+void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,std::string_view notice,
+                  bool inventory,bool paused);
 void draw_weather(double time,Quality quality);
 
 } // namespace echo
