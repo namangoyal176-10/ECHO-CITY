@@ -1,0 +1,5 @@
+lam_add_game(NAME EchoCity SOURCES main.cpp city.cpp DEPS lam_three_rl lam_platform raylib)
+if(LAM_BUILD_TESTS)
+  add_test(NAME echocity_headless COMMAND EchoCity --headless --smoke --frames 180)
+  set_tests_properties(echocity_headless PROPERTIES LABELS "three;smoke" TIMEOUT 15)
+endif()

@@ -6,7 +6,7 @@ tag fails the configure.
 
 | Library | Version | Licence | Used for | Linked into |
 |---|---|---|---|---|
-| [raylib](https://www.raylib.com) | 6.0 (commit `dbc56a87`), with `cmake/patches/raylib-6.0.patch` | zlib/libpng | window, input devices, OpenGL drawing, audio device | the backend targets only (`lam_platform`, `lam_render_rl`, `lam_input_rl`, `lam_audio_rl`), PRIVATE |
+| [raylib](https://www.raylib.com) | 6.0 (commit `dbc56a87`), with `cmake/patches/raylib-6.0.patch` | zlib/libpng | window, input devices, OpenGL drawing, audio device | private linkage in `lam_platform`, `lam_render_rl`, `lam_input_rl`, `lam_audio_rl`, `lam_three_rl`, and the `EchoCity` desktop adapter |
 | [nlohmann/json](https://github.com/nlohmann/json) | 3.12.0 | MIT | reading and writing JSON | `lam_core` only, PRIVATE (`src/core/data.cpp`) |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | MIT | unit tests | test executables only (`LAM_BUILD_TESTS`) |
 
@@ -39,3 +39,6 @@ The example games, demos and templates generate their art, maps and sounds with 
 scripts (standard library only), in `tools/` or next to a demo's `main.cpp`. The sprites, levels,
 sounds and music of Pathar, Lantern Run and Apple Trail were made by the engine's author. No
 third-party asset packs or fonts are used; text uses the engine's built-in 6x8 pixel font.
+
+The EchoCity prototype generates its city geometry and pavement texture in code. Its HUD uses
+raylib's built-in font.

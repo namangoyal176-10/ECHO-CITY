@@ -1,0 +1,147 @@
+#include <lam/three/scene.h>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace lam::three {
+namespace {
+
+Bounds body_bounds(Vec3 feet, float radius, float height) {
+    return {feet + Vec3{-radius, 0, -radius}, feet + Vec3{radius, height, radius}};
+}
+
+std::array<float, 3> coordinates(Vec3 v) { return {v.x, v.y, v.z}; }
+
+float sweep(Bounds body, int axis, float distance, std::span<const Bounds> solids) {
+    if (distance == 0) return 0;
+    const auto from = coordinates(body.min);
+    const auto to = coordinates(body.max);
+    const int transverse_a = (axis + 1) % 3;
+    const int transverse_b = (axis + 2) % 3;
+    for (const Bounds solid : solids) {
+        const auto low = coordinates(solid.min);
+        const auto high = coordinates(solid.max);
+        if (to[transverse_a] <= low[transverse_a] || from[transverse_a] >= high[transverse_a] ||
+            to[transverse_b] <= low[transverse_b] || from[transverse_b] >= high[transverse_b]) continue;
+        constexpr float slop = 0.0001f;
+        if (distance > 0 && to[axis] <= low[axis] + slop)
+            distance = std::min(distance, std::max(0.0f, low[axis] - to[axis]));
+        if (distance < 0 && from[axis] >= high[axis] - slop)
+            distance = std::max(distance, std::min(0.0f, high[axis] - from[axis]));
+    }
+    return distance;
+}
+
+// Segment/slab intersection. A value of 1 means no obstruction before the endpoint.
+float camera_fraction(Vec3 start, Vec3 offset, Bounds bounds) {
+    const auto origin = coordinates(start);
+    const auto direction = coordinates(offset);
+    const auto low = coordinates(bounds.min - Vec3{0.12f, 0.12f, 0.12f});
+    const auto high = coordinates(bounds.max + Vec3{0.12f, 0.12f, 0.12f});
+    float near = 0;
+    float far = 1;
+    for (int axis = 0; axis < 3; ++axis) {
+        if (std::abs(direction[axis]) < 0.00001f) {
+            if (origin[axis] < low[axis] || origin[axis] > high[axis]) return 1;
+            continue;
+        }
+        const float a = (low[axis] - origin[axis]) / direction[axis];
+        const float b = (high[axis] - origin[axis]) / direction[axis];
+        near = std::max(near, std::min(a, b));
+        far = std::min(far, std::max(a, b));
+        if (near > far) return 1;
+    }
+    return near;
+}
+
+} // namespace
+
+Vec3 normalized(Vec3 vector) {
+    const float length_squared = dot(vector, vector);
+    return length_squared > 0 ? vector * (1.0f / std::sqrt(length_squared)) : Vec3{};
+}
+
+Vec3 rotate(Vec3 v, Vec3 radians) {
+    const float sx = std::sin(radians.x), cx = std::cos(radians.x);
+    const float sy = std::sin(radians.y), cy = std::cos(radians.y);
+    const float sz = std::sin(radians.z), cz = std::cos(radians.z);
+    const Vec3 x{v.x, cx * v.y - sx * v.z, sx * v.y + cx * v.z};
+    const Vec3 y{cy * x.x + sy * x.z, x.y, -sy * x.x + cy * x.z};
+    return {cz * y.x - sz * y.y, sz * y.x + cz * y.y, y.z};
+}
+
+std::array<Vertex, 36> unit_box() {
+    struct Face { Vec3 normal, right, up; };
+    constexpr Face faces[] = {
+        {{ 1, 0, 0}, {0, 0,-1}, {0, 1, 0}}, {{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}},
+        {{ 0, 1, 0}, {1, 0, 0}, {0, 0,-1}}, {{ 0,-1, 0}, {1, 0, 0}, {0, 0, 1}},
+        {{ 0, 0, 1}, {1, 0, 0}, {0, 1, 0}}, {{ 0, 0,-1}, {-1,0, 0}, {0, 1, 0}},
+    };
+    constexpr int corners[] = {0, 1, 2, 0, 2, 3};
+    constexpr float u[] = {0, 1, 1, 0}, v[] = {1, 1, 0, 0};
+    std::array<Vertex, 36> result{};
+    auto it = result.begin();
+    for (const auto &face : faces) {
+        for (const int corner : corners) {
+            const Vec3 point = face.normal * 0.5f + face.right * (u[corner] - 0.5f)
+                               + face.up * (0.5f - v[corner]);
+            *it++ = {point, face.normal, u[corner], v[corner]};
+        }
+    }
+    return result;
+}
+
+float body_height(const CharacterBody &body, const CharacterSettings &settings) {
+    return body.crouched ? settings.crouch_height : settings.standing_height;
+}
+
+bool overlaps(Bounds a, Bounds b) {
+    return a.min.x < b.max.x && a.max.x > b.min.x && a.min.y < b.max.y && a.max.y > b.min.y &&
+           a.min.z < b.max.z && a.max.z > b.min.z;
+}
+
+void step_character(CharacterBody &body, const CharacterSettings &settings, CharacterInput input,
+                    float yaw, float seconds, std::span<const Bounds> solids) {
+    if (seconds <= 0) return;
+    const Bounds standing = body_bounds(body.feet, settings.radius, settings.standing_height);
+    body.crouched = input.crouch || (body.crouched && std::any_of(solids.begin(), solids.end(),
+                                      [standing](Bounds solid) { return overlaps(standing, solid); }));
+    const float height = body_height(body, settings);
+    const Vec3 wish{input.right, 0, -input.forward};
+    const Vec3 direction = rotate(dot(wish, wish) > 1.0f ? normalized(wish) : wish, {0, yaw, 0});
+    float speed = settings.walk_speed;
+    if (body.crouched) speed = settings.crouch_speed;
+    else if (input.sprint) speed = settings.sprint_speed;
+    const Vec3 lateral = direction * speed;
+    if (input.jump && body.grounded && !body.crouched) body.velocity.y = settings.jump_speed;
+    body.velocity.y -= settings.gravity * seconds;
+
+    const float x = sweep(body_bounds(body.feet, settings.radius, height), 0, lateral.x * seconds, solids);
+    body.feet.x += x;
+    const float z = sweep(body_bounds(body.feet, settings.radius, height), 2, lateral.z * seconds, solids);
+    body.feet.z += z;
+    const float goal_y = body.velocity.y * seconds;
+    const float y = sweep(body_bounds(body.feet, settings.radius, height), 1, goal_y, solids);
+    body.feet.y += y;
+    body.grounded = goal_y < 0 && y > goal_y;
+    body.velocity = {x / seconds, y == goal_y ? body.velocity.y : 0.0f, z / seconds};
+}
+
+void CameraRig::look(float delta_yaw, float delta_pitch) {
+    yaw = std::remainder(yaw + delta_yaw, 2.0f * std::numbers::pi_v<float>);
+    pitch = std::clamp(pitch + delta_pitch, -1.40f, 1.40f);
+}
+
+PerspectiveView camera_view(const CameraRig &rig, Vec3 eye, std::span<const Bounds> solids) {
+    const Vec3 forward = rotate({0, 0, -1}, {rig.pitch, rig.yaw, 0});
+    if (rig.mode == ViewMode::FirstPerson) return {eye, eye + forward, 72};
+    const Vec3 right = rotate({1, 0, 0}, {0, rig.yaw, 0});
+    const Vec3 offset = forward * -4.4f + Vec3{0, 0.8f, 0} + right * 0.9f;
+    float fraction = 1;
+    for (const auto solid : solids) fraction = std::min(fraction, camera_fraction(eye, offset, solid));
+    if (fraction < 0.08f) return {eye, eye + forward, 65};
+    return {eye + offset * fraction, eye + forward * 4.0f, 65};
+}
+
+} // namespace lam::three

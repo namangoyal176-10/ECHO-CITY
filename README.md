@@ -1,8 +1,38 @@
-# LambdaEngine2D
+# ECHO CITY: The Silent Apocalypse
 
-[![CI](https://github.com/devesh95official/LambdaEngine2D/actions/workflows/ci.yml/badge.svg)](https://github.com/devesh95official/LambdaEngine2D/actions)
+[![CI](https://github.com/namangoyal176-10/ECHO-CITY/actions/workflows/ci.yml/badge.svg)](https://github.com/namangoyal176-10/ECHO-CITY/actions)
 
-A 2D engine for pixel-art games, written in C++20 on [raylib](https://www.raylib.com) 6.0. Game
+ECHO CITY is a native C++20 3D prototype built on the LambdaEngine2D app loop, ECS, and raylib 6.0.
+Explore a procedural night district with a shoulder camera or from the player's viewpoint.
+
+## Launch ECHO CITY on macOS
+
+Run these commands from the repository root in the macOS Terminal app.
+
+```sh
+cmake --preset release
+cmake --build --preset release --parallel 2
+./build/release/games/echocity/EchoCity
+```
+
+| Control | Action |
+| --- | --- |
+| W, A, S, D | Move relative to the current view |
+| Mouse | Look around or orbit |
+| Space | Jump |
+| Shift (hold) | Sprint |
+| C (hold) | Crouch |
+| V | Switch first-person and third-person views |
+| F1 | Toggle debug diagnostics and world axes |
+| Escape | Pause and release the mouse, or resume and recapture |
+| Left click while paused | Resume and capture the mouse |
+
+For the smoke test, graphical diagnostics, and implementation details, see
+[3D foundation](docs/ECHO_CITY_3D.md). Planned milestones are in the [roadmap](docs/ROADMAP.md).
+
+## Upstream LambdaEngine2D
+
+LambdaEngine2D is a 2D engine for pixel-art games, written in C++20 on [raylib](https://www.raylib.com) 6.0. Game
 state lives in an ECS world; game code is plain functions (systems) run in fixed stages of a
 fixed-timestep loop. The simulation is deterministic: same binary, seed and input give the same
 state hash, so games can record and replay input, run bots headless and check saves bit for bit.
@@ -30,6 +60,7 @@ raylib is confined to a few backend files; the rest is plain C++ and runs in tes
 | ecs | generational entities, sparse-set pools, views, deferred commands, reflection, JSON prefabs, snapshots and undo, state hashing, hierarchy, turn scheduler |
 | app | the `App` with twelve stages, plugins, multiple worlds, launch options (`--headless`, `--replay`, ...) |
 | assets | typed `AssetServer` with scopes, dependencies, a worker thread and hot reload |
+| three | transforms, triangle meshes, perspective camera rigs, and swept character collision |
 | render | sprites, y-sorting, cameras, pixel-perfect virtual screen, sort-keyed batching, atlases, text, shaders, 2D lights |
 | physics | tile collision (slopes, one-way, ladders), colliders, rigid bodies, projectiles, platformer and top-down motors, queries, steering |
 | input | named actions with saved bindings, latched per-tick input, key repeat, intents, record/replay, bot drivers |
