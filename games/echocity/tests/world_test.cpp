@@ -1,5 +1,6 @@
 #include "audio_model.h"
 #include "city.h"
+#include "crew.h"
 #include "gameplay.h"
 
 #include <algorithm>
@@ -280,4 +281,41 @@ TEST_CASE("indoor bed attenuation transitions smoothly and restores outdoors") {
     CHECK(blend.indoor>.70f);
     blend.shelter(false,2.f);
     CHECK(blend.indoor<.03f);
+}
+
+TEST_CASE("the live roster spawns on supported patrol geometry and the NEXUS room connects to Relay Freight") {
+    Fixture world;
+    SecurityCrew crew;
+    crew.create(world.app.main_world(),world.city,make_art(world.renderer,false),false);
+    std::array<unsigned,3> count{};
+    for (const auto &robot:crew.roster()) {
+        ++count[static_cast<unsigned>(robot.kind)];
+        INFO(static_cast<int>(robot.kind),robot.position.x,robot.position.z);
+        CHECK(travel_clear(robot.position,robot.position,profile(robot.kind),world.city.solids));
+        CHECK(std::hypot(robot.patrol[1].x-robot.home.x,robot.patrol[1].z-robot.home.z) > .5f);
+    }
+    CHECK(count[0]==4);
+    CHECK(count[1]==2);
+    CHECK(count[2]==1);
+    std::array<std::size_t,SecurityCrew::population> ids{};
+    CHECK(crew.nearby({62,0,-39},27,ids)>=4);
+    Soundscape silent;
+    const auto &hunter=*std::ranges::find_if(crew.roster(),[](const Robot &r){return r.kind==RobotKind::Hunter;});
+    const auto start=hunter.position;
+    for (int i=0;i<300;++i) crew.step(world.city,{{61,6,-41}},1.f/60.f,silent);
+    CHECK(std::hypot(hunter.position.x-start.x,hunter.position.z-start.z)>.60f);
+    CHECK(hunter.position.y==doctest::Approx(ground_level));
+    const auto module=std::ranges::find_if(world.city.actions,[](const Action &a){return a.kind==Use::Nexus;});
+    const auto gate=std::ranges::find_if(world.city.actions,[](const Action &a){return a.nexus_access;});
+    REQUIRE(module!=world.city.actions.end());
+    REQUIRE(gate!=world.city.actions.end());
+    CHECK(locate_interior(module->point).building==3);
+    auto solid=world.city.solids;
+    solid.push_back(world.city.doors[gate->target].motion.collider());
+    CharacterBody raven{{gate->point.x-.83f,ground_level,gate->point.z}};
+    for (int i=0;i<95;++i) step_character(raven,{}, {.right=1},0,1.f/60,solid);
+    CHECK(raven.feet.x<gate->point.x-.3f);
+    solid.pop_back();
+    REQUIRE(walk(raven,{gate->point.x+1.08f,ground_level,gate->point.z},solid));
+    REQUIRE(walk(raven,{module->point.x,ground_level,module->point.z+.6f},solid));
 }

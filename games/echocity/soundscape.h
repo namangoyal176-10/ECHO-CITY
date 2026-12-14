@@ -15,7 +15,7 @@ class Soundscape {
 public:
     void start();
     void set_listener(Vec3 feet,float yaw,bool indoors);
-    void update(const AudioSettings &settings,bool paused,bool rain,float dt,float health);
+    void update(const AudioSettings &settings,bool paused,bool rain,float dt,float health,float danger=0);
     void emit(SoundEvent event);
     void movement(MovementEvents events,Surface surface,bool sprinting,Vec3 feet);
     void stop();
@@ -31,7 +31,8 @@ private:
     AudioStream stream_{};
     std::array<std::vector<float>,static_cast<std::size_t>(SoundCue::Count)> effects_;
     std::array<std::vector<float>,4> ambience_;
-    std::vector<float> music_;
+    std::vector<float> music_, suspense_;
+    float tension_=0;
     std::vector<float> rain_;
     std::vector<float> ventilation_;
     bool indoors_=false;

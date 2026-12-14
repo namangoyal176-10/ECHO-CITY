@@ -29,7 +29,15 @@ constexpr std::array recipes{
     Recipe{.33f,179,.22f,.21f,.41f}, Recipe{.44f,488,.04f,-.62f,.55f},
     Recipe{.20f,891,.12f,-.22f,.69f}, Recipe{.16f,207,.56f,.29f,.17f},
     Recipe{.24f,123,.62f,.52f,.21f}, Recipe{.29f,99,.72f,.46f,.27f},
+    Recipe{.17f,107,.53f,.43f,.39f}, Recipe{.58f,158,.29f,-.11f,.33f},
+    Recipe{.25f,64,.90f,.46f,.35f}, Recipe{.34f,610,.24f,-.76f,.54f},
+    Recipe{.43f,339,.22f,-.19f,.40f}, Recipe{.54f,493,.55f,-.61f,.63f},
+    Recipe{.66f,402,.47f,.32f,.60f}, Recipe{.43f,216,.29f,-.39f,.61f},
+    Recipe{.64f,92,.35f,-.77f,.50f}, Recipe{.34f,71,.99f,.58f,.49f},
+    Recipe{.26f,132,.61f,.65f,.10f}, Recipe{.48f,429,.08f,-.41f,.68f},
 };
+
+static_assert(recipes.size()==static_cast<std::size_t>(SoundCue::Count));
 
 std::vector<float> effect(Recipe r,std::uint32_t seed,bool tunnel_echo) {
     std::vector<float> clip(static_cast<std::size_t>(r.seconds*rate));
@@ -80,7 +88,7 @@ std::vector<float> bed(unsigned type) {
     return clip;
 }
 
-std::vector<float> score() {
+std::vector<float> score(bool danger) {
     constexpr std::array<std::array<float,3>,4> chords{{
         {{55.f,130.81f,164.81f}},{{43.65f,130.81f,174.61f}},
         {{65.41f,130.81f,207.65f}},{{49.f,123.47f,146.83f}}}};
@@ -92,8 +100,10 @@ std::vector<float> score() {
         const auto &chord=chords[static_cast<std::size_t>(t/4.f)];
         const float fade=std::min({1.f,measure/.40f,(4.f-measure)/.60f});
         const float pulse=.78f+.22f*sine(.5f,t);
-        clip[i]=fade*(.045f*sine(chord[0],t)*pulse + .024f*sine(chord[1],t)
-                        +.019f*sine(chord[2],t)+.006f*sine(2.f*chord[1],t));
+        clip[i]=danger ? fade*(.066f*sine(chord[0],t)*(.52f+.48f*sine(3.f,t))+
+                               .013f*sine(chord[0]*1.416f,t)+.024f*sine(2.01f*chord[0],t)*pulse):
+                         fade*(.045f*sine(chord[0],t)*pulse+.024f*sine(chord[1],t)
+                              +.019f*sine(chord[2],t)+.006f*sine(2.f*chord[1],t));
     }
     return clip;
 }
@@ -107,7 +117,8 @@ void Soundscape::start() {
     for (unsigned i=0;i<ambience_.size();++i) ambience_[i]=bed(i);
     rain_=bed(4);
     ventilation_=bed(5);
-    music_=score();
+    music_=score(false);
+    suspense_=score(true);
     SetAudioStreamBufferSizeDefault(chunk_size);
     stream_=LoadAudioStream(rate,32,2);
     if (IsAudioStreamValid(stream_)) PlayAudioStream(stream_);
@@ -144,12 +155,13 @@ void Soundscape::movement(MovementEvents events,Surface surface,bool sprinting,V
     if (events.landed) emit({SoundCue::Land,feet,std::min(.85f,.27f+.045f*events.impact),false});
 }
 
-void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,float dt,float health) {
+void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,float dt,float health,float danger) {
     if (!IsAudioStreamValid(stream_)) return;
     dt=std::clamp(dt,0.f,.1f);
     const Zone zone=audio_zone(listener_-Vec3{0,1.5f,0});
     zone_.step(zone,dt);
     zone_.shelter(indoors_,dt);
+    tension_=std::lerp(tension_,std::clamp(danger,0.f,1.f),1.f-std::exp(-1.35f*dt));
     const float change=1.f-std::exp(-8.f*dt);
     master_=std::lerp(master_,settings.muted ? 0.f:settings.master,change);
     music_gain_=std::lerp(music_gain_,settings.music*(paused?.45f:1.f),change);
@@ -191,7 +203,7 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
             for (std::size_t z=0;z<ambience_.size();++z)
                 bed_sample+=zone_.weights[z]*ambience_[z][loop];
             bed_sample=bed_sample*(1.f-.83f*zone_.indoor)+ventilation_[loop]*zone_.indoor*.65f;
-            const float base=music_[frame_%music_.size()]*music_gain_+bed_sample*effects_gain_;
+            const float base=std::lerp(music_[frame_%music_.size()],suspense_[frame_%suspense_.size()],tension_)*music_gain_+bed_sample*effects_gain_;
             Stereo signal{base,base};
             for (auto &voice:voices_) {
                 if (!voice.active) continue;

@@ -1,4 +1,5 @@
 #include "city.h"
+#include "crew.h"
 #include "gameplay.h"
 #include "interface.h"
 #include "raven.h"
@@ -34,6 +35,10 @@ struct Session {
     AudioBus audio_bus=AudioBus::Master;
     Exploration exploration;
     Expedition expedition;
+    SecurityCrew security;
+    float hit_flash=0;
+    float hit_cooldown=0;
+    bool yard_drill=false;
     std::string progress_path;
     std::string_view notification;
     float notice_until=0;
@@ -77,6 +82,7 @@ void setup(lam::Ctx &ctx) {
     session.smoke = options.has("--smoke");
     session.quality=options.has("--low") ? Quality::Low : options.has("--high") ? Quality::High : Quality::Medium;
     session.rain=options.has("--rain");
+    session.yard_drill=options.has("--yard-drill");
     session.include_pose=options.has("--include-pose");
     const bool graphics = ctx.app().platform().has_gpu();
     if (graphics) SetWindowMinSize(640, 400);
@@ -85,6 +91,7 @@ void setup(lam::Ctx &ctx) {
     auto &world = ctx.world();
     const auto art = make_art(session.renderer, graphics);
     session.city = build_city(world, art);
+    session.security.create(world,session.city,art,graphics || session.include_pose);
     session.collision_cache.nearby.reserve(64);
     session.camera_cache.nearby.reserve(64);
     session.dynamic_solids.reserve(64);
@@ -93,9 +100,11 @@ void setup(lam::Ctx &ctx) {
     session.moving_doors.reserve(8);
     if (graphics || session.include_pose) session.raven.create(world, art);
     session.player = world.create();
-    world.add<Player>(session.player);
+    auto &raven=world.add<Player>(session.player);
+    if (session.yard_drill) raven.body.feet=raven.previous={43,0,-26};
+
     session.exploration.visit(checkpoint);
-    if (graphics && !options.scripted()) {
+    if (graphics && !options.scripted() && !session.yard_drill) {
         const auto folder=ctx.app().data_dir();
         if (!folder.empty()) session.progress_path=lam::join_path(folder,"exploration-v1.txt");
         if (!session.progress_path.empty() && lam::file_exists(session.progress_path)) {
@@ -204,8 +213,9 @@ void desktop_input(lam::Ctx &ctx) {
 
     const auto &player=ctx.world().get<Player>(session.player);
     session.audio.set_listener(player.body.feet,session.camera.yaw,locate_interior(player.body.feet).indoors);
+    constexpr std::array suspense{0.f,.41f,.76f,1.f};
     session.audio.update(session.audio_settings,app.paused(),session.rain,ctx.time().frame_dt,
-                         player.operator_state.health);
+                         player.operator_state.health,suspense[static_cast<unsigned>(session.security.threat())]);
 }
 
 void smoke_input(Session &session, std::uint64_t tick) {
@@ -294,11 +304,15 @@ void feedback(Session &session,Reply reply,Vec3 point) {
 void use_action(lam::World &world,Session &session,Player &player,std::size_t index) {
     const Action &action=session.city.actions[index];
     Reply reply=Reply::None;
+    const bool quiet=session.security.threat()<Detection::Detected;
     switch(action.kind) {
         case Use::Door: {
-            if (!session.expedition.allowed(action)) {
+            const bool occupied=locate_interior(player.body.feet).building==3 &&
+                player.body.feet.x>building_plans[3].center.x+2.f;
+            if (!session.expedition.allowed(action) || (action.nexus_access && !quiet && !occupied)) {
                 reply=Reply::Denied;
-                notify(session,"Restricted archive. Aster clearance card required.");
+                notify(session,action.nexus_access ? "NEXUS interlock engaged. Break surveillance.":
+                                                     "Restricted archive. Aster clearance card required.");
             } else {
                 auto &door=session.city.doors[action.target].motion;
                 door.open=!door.open;
@@ -331,7 +345,9 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
             break;
         }
         default:
-            reply=session.expedition.apply(action,player.operator_state);
+            {
+            const auto previous_nexus=session.expedition.nexus;
+            reply=session.expedition.apply(action,player.operator_state,quiet);
             if (collectible(action.kind) && session.expedition.taken(action.token)) {
                 const auto marker=session.city.action_models[index];
                 if (marker) world.get<MeshInstance>(marker).visible=false;
@@ -342,13 +358,18 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                 session.exploration.discovered|=1u<<action.target;
                 session.progress_dirty=true;
             }
-            if (reply==Reply::Complete) notify(session,"Data delivered. Survey reward earned and suit restored.");
+            if (reply==Reply::Complete) notify(session,previous_nexus==NexusStage::ReturnModule &&
+                 session.expedition.nexus==NexusStage::Complete ? "Silent Infiltration complete. NEXUS has been delivered.":
+                 "Aster Recovery complete. Data delivered and suit restored.");
             else if (reply==Reply::Checkpoint) notify(session,"Checkpoint activated");
-            else if (reply==Reply::Denied) notify(session,"Archive clearance required");
-            else if (reply==Reply::Granted) notify(session,session.expedition.has_data() ?
-                   "Data module secured. Return to a checkpoint.":"Aster clearance card added to inventory.");
+            else if (reply==Reply::Denied) notify(session,action.kind==Use::Data ? "Archive clearance required":
+                                                   "Break enemy contact before handling NEXUS");
+            else if (reply==Reply::Granted) notify(session,action.kind==Use::Nexus ? "NEXUS recovered. Reach a checkpoint undetected.":
+                   session.expedition.has_data() ? "Data module secured. Return to a checkpoint.":
+                   "Aster clearance card added to inventory.");
             else if (reply==Reply::Pickup || reply==Reply::Terminal)
                 notify(session,action.message.empty() ? action.label:action.message);
+            }
             break;
     }
     feedback(session,reply,action.point);
@@ -365,6 +386,8 @@ void physics(lam::Ctx &ctx) {
     session.input.jump = false;
     const float dt=ctx.time().tick_dt;
     if (session.notice_until>0) session.notice_until-=dt;
+    if (session.hit_flash>0) session.hit_flash=std::max(0.f,session.hit_flash-dt);
+    if (session.hit_cooldown>0) session.hit_cooldown-=dt;
     if (session.use_health && session.expedition.consume(Use::Health,player.operator_state)) {
         session.progress_dirty=true;
         notify(session,"Medkit applied");
@@ -409,6 +432,26 @@ void physics(lam::Ctx &ctx) {
     if (events.respawned) {
         player.previous = player.body.feet;
         session.follow = {};
+        if (session.hit_cooldown>0) notify(session,"Raven defeated. Recovered at the active checkpoint.");
+        session.security.reset();
+        session.hit_cooldown=0;
+    }
+    if (events.footstep)
+        session.security.noise(player.body.feet,player.body.crouched ? NoiseKind::Crouch:
+            player.operator_state.sprinting ? NoiseKind::Sprint:NoiseKind::Walk);
+    if (events.jumped) session.security.noise(player.body.feet,NoiseKind::Jump);
+    if (events.landed) session.security.noise(player.body.feet,NoiseKind::Land);
+    const float damage=session.security.step(session.city,{player.body.feet,player.body.crouched,
+                                              player.operator_state.sprinting},dt,session.audio);
+    if (session.hit_cooldown<=0 && apply_damage(player.operator_state,{damage})) {
+        session.hit_cooldown=.55f;
+        session.hit_flash=.48f;
+        session.audio.emit({SoundCue::DamageHit,{},.92f,false});
+    }
+    if (session.expedition.enter_relay(player.body.feet)) {
+        session.progress_dirty=true;
+        notify(session,"Relay perimeter reached. Evade patrols and enter the NEXUS bay.");
+        save_progress(session);
     }
     if (session.sound_enabled && (events.footstep || events.jumped || events.landed)) {
         const auto place=locate_interior(player.body.feet);
@@ -465,6 +508,7 @@ void update_view(lam::Ctx &ctx) {
     }
     session.raven.pose(world,feet,session.camera.yaw,height,player.body,player.operator_state,
                        session.pose_time,body_visible,ground);
+    session.security.pose(world,feet,session.pose_time);
     if (ctx.app().platform().has_gpu()) {
         const auto pulse=static_cast<unsigned>(session.pose_time*24.0);
         for (std::size_t i=0;i<session.city.damaged_lights.size();++i) {
@@ -514,6 +558,8 @@ void overlay(lam::Ctx &ctx) {
     const Action *action=choice ? &session.city.actions[*choice]:nullptr;
     draw_mission(session.expedition,player.body.feet,action,session.notice_until>0 ? session.notification:std::string_view{},
                  session.inventory,ctx.app().paused());
+    if (!ctx.app().paused()) draw_security(session.security.threat(),session.hit_flash,session.debug,
+                                          session.security.active());
 }
 
 class CityGame final : public lam::Plugin {
@@ -560,6 +606,8 @@ int smoke_result(lam::App &app) {
     std::printf("Interiors: %zu rooms, %zu floors, %zu stair flights, %zu elevators, %zu interactions\n",
                 session.city.interior_rooms,session.city.interior_floors,session.city.interior_stairs,
                 session.city.lifts.size(),session.city.actions.size());
+    std::printf("Security: %zu robots, %zu active, threat=%u\n",SecurityCrew::population,session.security.active(),
+                static_cast<unsigned>(session.security.threat()));
     return present && motion && cameras && rendered && session.exploration.known(0) && app.tick() >= 180 ? 0 : 2;
 }
 

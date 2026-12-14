@@ -3,6 +3,7 @@
 #include "gameplay.h"
 #include "audio_model.h"
 #include "city.h"
+#include "security.h"
 
 #include <lam/three/renderer.h>
 #include <raylib.h>
@@ -25,6 +26,7 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
                       Vec3 feet,float yaw,bool expanded,bool paused);
 void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,std::string_view notice,
                   bool inventory,bool paused);
+void draw_security(Detection alert,float flash,bool debug,std::size_t active);
 void draw_weather(double time,Quality quality);
 
 } // namespace echo

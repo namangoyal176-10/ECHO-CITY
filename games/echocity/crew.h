@@ -1,0 +1,42 @@
+#pragma once
+
+#include "city.h"
+#include "security.h"
+#include "soundscape.h"
+
+namespace echo {
+
+class SecurityCrew {
+public:
+    static constexpr std::size_t population=7;
+    void create(lam::World &world,const City &city,const Art &art,bool models);
+    float step(const City &city,PlayerContact player,float seconds,Soundscape &audio);
+    void pose(lam::World &world,Vec3 player,double time);
+    void reset();
+    void noise(Vec3 position,NoiseKind kind) { noises_.emit(position,kind); }
+    Detection threat() const { return threat_; }
+    std::size_t active() const { return active_; }
+    std::span<const Robot> roster() const { return robots_; }
+    std::size_t nearby(Vec3 point,float radius,std::span<std::size_t> indices) const;
+    void highlight(std::size_t id,float seconds);
+private:
+    struct Model {
+        std::array<lam::Entity,22> parts{};
+        std::size_t count=0;
+        int last_distant_pose=-1;
+        bool visible=false;
+    };
+    std::array<Robot,population> robots_{};
+    std::array<Navigation,population> nav_{};
+    std::array<CollisionGrid::Query,population> travel_queries_{},sensor_queries_{};
+    std::array<int,2> player_cell_{9999,9999};
+    std::uint32_t active_regions_=0;
+    std::array<Model,population> models_{};
+    std::vector<Bounds> moving_solids_;
+    NoiseField noises_;
+    Detection threat_=Detection::Hidden;
+    std::size_t active_=0;
+    bool have_models_=false,contact_=false;
+};
+
+} // namespace echo

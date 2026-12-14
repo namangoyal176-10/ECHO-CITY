@@ -7,6 +7,7 @@ Explore an expanded Meridian as Raven, from the downtown towers to the Rainline 
 Relay Works, Glass Exchange, and the Skydeck. Discover five landmarks to complete the survey.
 There are eight outdoor and metro discoveries, including concealed spaces. Step 1F also opens
 five interiors and adds the Aster Recovery mission, room interactions, and persistent exploration.
+Step 1G adds seven security robots and Silent Infiltration, a weapon-free mission at Relay Freight.
 
 ## Launch ECHO CITY on macOS
 
@@ -41,11 +42,14 @@ cmake --build --preset release --parallel 2
 
 Start with `--low` or `--high` to choose a graphics preset, `--rain` for wet weather,
 or `--mute` to skip audio device initialization. Volume and graphics changes last for the session.
-Hard falls deplete health, and discovered checkpoints determine where Raven returns.
+Hard falls and robot strikes deplete health. Discovered checkpoints determine where Raven returns.
+Walk or crouch to reduce noise, use solid cover to break sight, and watch the detection meter.
+Use `--yard-drill` to start just south of Relay Freight without loading or changing saved progress.
 
-The [Step 1F guide](docs/ECHO_CITY_STEP_1F.md) covers the mission, interiors, desktop playtest, and
-benchmarks. The [Step 1E guide](docs/ECHO_CITY_STEP_1E.md) covers the wider district and audio mixer. See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](docs/ROADMAP.md)
-for future milestones.
+The [Step 1G guide](docs/ECHO_CITY_STEP_1G.md) covers patrols, stealth, Silent Infiltration and benchmarks.
+The [Step 1F guide](docs/ECHO_CITY_STEP_1F.md) covers interiors, Aster Recovery and persistence.
+The [Step 1E guide](docs/ECHO_CITY_STEP_1E.md) covers the wider world.
+See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](docs/ROADMAP.md) for future milestones.
 
 ## Upstream LambdaEngine2D
 

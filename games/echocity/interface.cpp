@@ -176,9 +176,12 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
         for (const auto &action:city.actions) {
             const bool active=(expedition.mission==Mission::FindCard && action.kind==Use::Card) ||
                 (expedition.mission==Mission::RecoverData && action.kind==Use::Data) ||
-                (expedition.mission==Mission::ReturnData && action.kind==Use::Checkpoint && action.target==0);
-            if (active) marker(action.point,target,"Objective");
+                (expedition.mission==Mission::ReturnData && action.kind==Use::Checkpoint && action.target==0) ||
+                (expedition.nexus==NexusStage::RecoverModule && action.kind==Use::Nexus) ||
+                (expedition.nexus==NexusStage::ReturnModule && action.kind==Use::Checkpoint && action.target==0);
+            if (active) marker(action.point,target,action.kind==Use::Nexus ? "NEXUS":"Objective");
         }
+        if (expedition.nexus==NexusStage::ReachRelay) marker({53,0,-30},target,"Relay perimeter");
     }
     const auto p=point(feet);
     DrawCircleV(p,3,WHITE);
@@ -197,8 +200,12 @@ void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,st
     const int mission_width=std::min(width-16,MeasureText(mission.data(),14)+22);
     DrawRectangle((width-mission_width)/2,49,mission_width,23,ink);
     DrawText(mission.data(),(width-mission_width)/2+11,54,14,cyan);
+    const auto nexus=nexus_text(expedition.nexus);
+    const int nexus_width=std::min(width-16,MeasureText(nexus.data(),13)+22);
+    DrawRectangle((width-nexus_width)/2,73,nexus_width,21,ink);
+    DrawText(nexus.data(),(width-nexus_width)/2+11,77,13,{244,165,151,255});
     if (action) {
-        const bool locked=action->restricted && !expedition.has_card();
+        const bool locked=!expedition.allowed(*action);
         const bool cabin=action->kind!=Use::RideLift || std::abs(feet.y-action->point.y+1.24f)<.37f;
         if (cabin) {
             const char *hint=TextFormat("[E]  %s%s",action->label.data(),locked ? " / clearance needed":"");
@@ -223,7 +230,25 @@ void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,st
     DrawText(TextFormat("Aster access card  %s",expedition.has_card() ? "ACQUIRED":"MISSING"),left,top+70,14,text);
     DrawText(TextFormat("Data module  %s",expedition.has_data() ? "CARRIED":
                        expedition.mission==Mission::Complete ? "DELIVERED":"MISSING"),left,top+91,14,text);
-    DrawText(TextFormat("Recovery rewards  %u",expedition.recovered),left,top+112,14,text);
+    DrawText(TextFormat("Rewards %u   NEXUS %s",expedition.recovered,
+             expedition.nexus==NexusStage::ReturnModule ? "CARRIED":
+             expedition.nexus==NexusStage::Complete ? "DELIVERED":"MISSING"),left,top+112,14,text);
+}
+
+void draw_security(Detection alert,float flash,bool debug,std::size_t active) {
+    constexpr std::array<const char *,4> names{"HIDDEN","SUSPICIOUS","DETECTED","PURSUED"};
+    constexpr std::array<Color,4> colors{{{118,222,207,255},{249,202,107,255},{255,134,102,255},{255,75,94,255}}};
+    const int width=GetScreenWidth(),height=GetScreenHeight();
+    if (flash>0) {
+        const auto alpha=static_cast<unsigned char>(std::min(1.f,flash/.48f)*145.f);
+        DrawRectangleLinesEx({2,2,static_cast<float>(width)-4.f,static_cast<float>(height)-4.f},8,{255,54,77,alpha});
+    }
+    const auto index=static_cast<unsigned>(alert);
+    const int x=width/2-82;
+    DrawRectangle(x,100,164,25,ink);
+    for (unsigned i=0;i<=index;++i) DrawRectangle(x+8+static_cast<int>(i)*7,107,4,11,colors[index]);
+    DrawText(names[index],x+43,106,14,colors[index]);
+    if (debug) DrawText(TextFormat("Active security units: %u",static_cast<unsigned>(active)),x,130,12,text);
 }
 
 void draw_weather(double time,Quality quality) {

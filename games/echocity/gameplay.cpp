@@ -7,6 +7,12 @@
 namespace echo {
 using namespace lam::three;
 
+bool apply_damage(OperatorState &state,Damage damage) {
+    if (!std::isfinite(damage.amount) || damage.amount<=0 || state.health<=0) return false;
+    state.health=std::max(0.f,state.health-damage.amount);
+    return true;
+}
+
 MovementEvents update_operator(OperatorState &raven, CharacterBody &body, const CharacterSettings &settings,
                                CharacterInput input, float yaw, float dt, std::span<const Bounds> solids, Vec3 respawn) {
     if (dt <= 0) return {};

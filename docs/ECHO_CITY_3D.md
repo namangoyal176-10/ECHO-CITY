@@ -26,6 +26,13 @@ The city and placeholder character are built from original procedural geometry. 
 
 The `CharacterInput` and yaw parameters are the boundary for future touch, bots, and network inputs. Character simulation and static geometry can run without raylib. A later authoritative server can take tick-stamped input and own the canonical world state. This milestone does not establish cross-platform float determinism or provide network serialization.
 
+### Game-side security
+
+EchoCity runs security perception, navigation, and damage on the fixed simulation tick. Its
+procedural robot rigs use the existing 3D mesh instances during presentation. Sensor queries
+use the same city collision data as movement. The rules and authored roster live in the game
+target alongside the mission code. See the [Step 1G architecture and playtest guide](ECHO_CITY_STEP_1G.md).
+
 ## What is in the district
 
 The prototype has 15 procedural towers, two intersecting roads, lit curbs and lamps, cyan and violet architectural accents, barriers, a low overhead obstacle, and a placeholder humanoid. Fog and directional shading evoke a night scene. F1 shows position, tick number, stance, grounding, mesh counts, triangle counts, and the world origin axes. The FPS counter stays visible.

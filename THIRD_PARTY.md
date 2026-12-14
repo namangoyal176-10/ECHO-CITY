@@ -50,3 +50,8 @@ Step 1F interiors, furniture, laboratory props, signage, and pickups use origina
 geometry in `games/echocity/interior_city.cpp` and the existing generated textures. The lift,
 terminal, collection, clearance, footsteps, and indoor ventilation effects are synthesized in
 `games/echocity/soundscape.cpp`. They introduce no new third-party assets or licenses.
+
+Step 1G's Sentinel, Watcher and Hunter models use shared procedural meshes posed in
+`games/echocity/crew.cpp`. Robot steps, motors, scanning, alerts, strikes, hit feedback and the
+suspense cue are original synthesis in `games/echocity/soundscape.cpp`. No external models,
+soundtracks or samples are required.

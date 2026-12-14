@@ -58,8 +58,9 @@ public:
                 partition_x(x,z+1.28f,back-.17f,y);
                 box({x,y+2.90f,z},{.24f,.42f,2.56f},{graphite},true);
                 door({x,y+1.13f,z},2.50f,true,
+                     index==3 && level==0 && side>0 ? "NEXUS security door" :
                      index==2 && level==0 && side>0 ? "Restricted archive":"Room door",
-                     index==2 && level==0 && side>0);
+                     index==2 && level==0 && side>0,index==3 && level==0 && side>0);
                 const float room_x=plan.basement && level==0 && side<0 ?
                     left+6.80f:plan.center.x+side*(plan.width*.5f-2.25f);
                 const float fixture_z=front+3.25f+(side>0 ? .35f:0);
@@ -148,12 +149,12 @@ private:
         box({x,y+.46f,(f+b)*.5f},{.2f,.92f,b-f},{concrete},true);
     }
 
-    void door(Vec3 at,float width,bool along_z,std::string_view name,bool locked=false) {
+    void door(Vec3 at,float width,bool along_z,std::string_view name,bool locked=false,bool nexus=false) {
         const Vec3 size=along_z ? Vec3{.24f,2.26f,width}:Vec3{width,2.26f,.24f};
         const auto model=box(at,size,{{86,124,143},art_.industrial_facade,.31f});
         const auto index=city_.doors.size();
         city_.doors.push_back({Door{Bounds{at-size*.5f,at+size*.5f}},model});
-        attach_action(city_,{Use::Door,at,name,{},index,0,locked});
+        attach_action(city_,{Use::Door,at,name,{},index,0,locked,nexus});
     }
 
     void stairs(float x,float start,float end,float from,float to,float width) {
@@ -258,7 +259,7 @@ private:
                 "RESIDENT LOG: We left the kettle warm. If you return, use the roof stair.",
                 "HELIX MEMO: Staff abandoned the upper offices after the lights went out.",
                 "ASTER LOG: The clearance card is beside the west bench. The archive is across the hall.",
-                "FREIGHT LOG: Bay three was sealed. Spare supplies are upstairs.",
+                "FREIGHT LOG: NEXUS is across the hall. The bay interlock releases when surveillance loses contact.",
                 "GALLERIA NOTICE: The east exit is open. Leave the shutters closed after dark."};
             const Vec3 terminal{x-side*.91f,y+1.1f,z+.14f};
             box(terminal,{.23f,.34f,.37f},{cyan,{},.94f},false,true);
@@ -269,6 +270,10 @@ private:
             const auto pickup=box(point,{.31f,.17f,.42f},{right ? violet:amber,{},.98f});
             attach_action(city_,{right ? Use::Data:Use::Card,point,right ? "Recover data module":"Take Aster access card",
                                  {},0,right ? 1u:0u},pickup);
+        } else if (index==3 && level==0 && right) {
+            const Vec3 point{x-side*1.6f,y+.43f,z+2.7f};
+            const auto pickup=box(point,{.44f,.29f,.42f},{cyan,{},.99f},false,false,art_.armor);
+            attach_action(city_,{Use::Nexus,point,"Recover classified NEXUS module",{},0,2u},pickup);
         } else if (level==1 && right) {
             const Vec3 point{x-side*1.17f,y+.38f,z+2.86f};
             const auto pickup=box(point,{.37f,.36f,.34f},{index%2==0 ? amber:cyan,{},.86f},false,false,art_.armor);

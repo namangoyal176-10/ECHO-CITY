@@ -18,6 +18,11 @@ struct OperatorState {
     bool exhausted = false;
 };
 
+struct Damage {
+    float amount=0;
+};
+bool apply_damage(OperatorState &state,Damage damage);
+
 struct MovementEvents {
     bool jumped = false;
     bool footstep = false;
