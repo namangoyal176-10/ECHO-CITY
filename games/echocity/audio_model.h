@@ -1,0 +1,40 @@
+#pragma once
+#include "exploration.h"
+
+namespace echo {
+
+enum class AudioBus { Master, Music, Effects };
+enum class SoundCue {
+    ConcreteWalk, ConcreteRun, MetalWalk, MetalRun, Jump, Land, Drip, Thunder, Machinery,
+    Robot, Radio, Door, Heartbeat, Menu, Count
+};
+
+struct SoundEvent {
+    SoundCue cue;
+    Vec3 position{};
+    float gain = 1;
+    bool spatial = true;
+};
+
+struct AudioSettings {
+    float master = .80f;
+    float music = .45f;
+    float effects = .80f;
+    bool muted = false;
+    void adjust(AudioBus bus,float delta);
+    float level(AudioBus bus) const;
+};
+
+struct Stereo {
+    float left;
+    float right;
+};
+
+Stereo spatial_gain(Vec3 source,Vec3 listener,float yaw,float max_distance);
+
+struct ZoneBlend {
+    std::array<float,4> weights{1,0,0,0};
+    void step(Zone zone,float seconds);
+};
+
+} // namespace echo

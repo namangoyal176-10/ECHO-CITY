@@ -41,12 +41,13 @@ void Raven::create(lam::World &world, const Art &art) {
 }
 
 void Raven::pose(lam::World &world, Vec3 feet, float yaw, float height, const CharacterBody &body,
-                const OperatorState &state, double time, bool visible) const {
+                const OperatorState &state,double time,bool visible,float ground) const {
     const float pace = std::hypot(body.velocity.x, body.velocity.z);
-    const float amplitude = std::clamp(pace / 3.0f, 0.f, 1.f) * (state.sprinting ? .66f : .41f);
+    const float run_blend=std::clamp((pace-3.8f)/2.8f,0.f,1.f);
+    const float amplitude=std::clamp(pace/3.0f,0.f,1.f)*std::lerp(.41f,.66f,run_blend);
     const float wave = std::sin(state.stride) * amplitude;
     const float breathing = .012f * std::sin(static_cast<float>(time) * 3.3f);
-    const float bend = body.crouched ? -.29f : state.sprinting ? -.16f : -.04f;
+    const float bend = body.crouched ? -.29f : std::lerp(-.04f,-.16f,run_blend);
     const float landing = body.grounded ? state.landing * .10f : 0;
     const Vec3 orientation{0,yaw,0};
     std::size_t cursor = 0;
@@ -98,8 +99,8 @@ void Raven::pose(lam::World &world, Vec3 feet, float yaw, float height, const Ch
         part(ankle + Vec3{0,.053f,-.172f}, {.104f,.034f,.030f});
     }
     if (shadow_) {
-        world.get<Transform3D>(shadow_) = {{feet.x,.049f,feet.z}, {}, {1.16f,1,.95f}};
-        world.get<MeshInstance>(shadow_).visible = feet.y < 1.8f;
+        world.get<Transform3D>(shadow_) = {{feet.x,ground+.052f,feet.z}, {}, {1.16f,1,.95f}};
+        world.get<MeshInstance>(shadow_).visible = feet.y-ground < 1.8f;
     }
 }
 

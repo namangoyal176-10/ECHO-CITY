@@ -8,7 +8,7 @@ namespace echo {
 using namespace lam::three;
 
 MovementEvents update_operator(OperatorState &raven, CharacterBody &body, const CharacterSettings &settings,
-                               CharacterInput input, float yaw, float dt, std::span<const Bounds> solids) {
+                               CharacterInput input, float yaw, float dt, std::span<const Bounds> solids, Vec3 respawn) {
     if (dt <= 0) return {};
     raven.jump_buffer = input.jump ? .12f : std::max(0.0f, raven.jump_buffer - dt);
     raven.recovery = std::max(0.0f, raven.recovery - dt);
@@ -24,7 +24,7 @@ MovementEvents update_operator(OperatorState &raven, CharacterBody &body, const 
     events.jumped = input.jump && body.velocity.y > 0;
     if (events.jumped) raven.jump_buffer = 0;
     const Vec3 moved = body.feet - previous;
-    const float distance = std::hypot(moved.x, moved.z);
+    const float distance=moved.x==0 && moved.z==0 ? 0.f:std::hypot(moved.x,moved.z);
     raven.sprinting = input.sprint && !body.crouched && body.grounded && distance > 0.01f;
     if (raven.sprinting) {
         raven.energy = std::max(0.0f, raven.energy - 24.f * dt);
@@ -53,7 +53,7 @@ MovementEvents update_operator(OperatorState &raven, CharacterBody &body, const 
         raven.health = std::max(0.0f, raven.health - std::max(0.0f, fall_speed - 8.8f) * 7.f);
     }
     if (body.feet.y < -12.f || raven.health == 0) {
-        body = {checkpoint};
+        body = {respawn};
         raven = {};
         events.respawned = true;
     }

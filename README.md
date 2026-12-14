@@ -3,8 +3,9 @@
 [![CI](https://github.com/namangoyal176-10/ECHO-CITY/actions/workflows/ci.yml/badge.svg)](https://github.com/namangoyal176-10/ECHO-CITY/actions)
 
 ECHO CITY is a native C++20 3D prototype built on the LambdaEngine2D app loop, ECS, and raylib 6.0.
-Explore the abandoned Meridian district as Raven, with an armored character, suit energy, and first- or third-person views.
-Step 1D adds layered towers, alleys, abandoned vehicles, procedural audio, and a native pause menu.
+Explore an expanded Meridian as Raven, from the downtown towers to the Rainline Metro,
+Relay Works, Glass Exchange, and the Skydeck. Discover five landmarks to complete the survey.
+There are eight discoveries, including concealed spaces.
 
 ## Launch ECHO CITY on macOS
 
@@ -25,17 +26,23 @@ cmake --build --preset release --parallel 2
 | C (hold) | Crouch |
 | V | Switch first-person and third-person views |
 | F1 | Toggle debug diagnostics, render counts, and world axes |
-| F2 | Switch Standard and Low graphics quality |
+| F2 | Cycle Low, Medium, and High graphics |
+| E | Open or close a nearby access door |
+| N | Expand or collapse the navigation map |
+| R | Toggle rain |
 | M | Toggle audio |
+| 1, 2, 3 then [ or ] | Select Master, Music, or Effects and adjust volume |
 | - and = | Adjust mouse sensitivity |
 | Escape | Open the pause menu or resume and recapture |
 | Click or use Up/Down and Enter while paused | Choose Resume or Quit to desktop |
 
-Start with `--low` for reduced scene detail or `--mute` to skip audio device initialization. Health reflects hard falls.
-Sprint drains suit energy, which recovers after a short rest.
+Start with `--low` or `--high` to choose a graphics preset, `--rain` for wet weather,
+or `--mute` to skip audio device initialization. Volume and graphics changes last for the session.
+Hard falls deplete health, and discovered checkpoints determine where Raven returns.
 
-The [Step 1D guide](docs/ECHO_CITY_STEP_1D.md) covers playtesting, visual and audio sources, and benchmarking.
-See the [3D foundation](docs/ECHO_CITY_3D.md) for architecture and the [roadmap](docs/ROADMAP.md) for future milestones.
+The [Step 1E guide](docs/ECHO_CITY_STEP_1E.md) covers the world, audio mixer, desktop playtest, and
+benchmarks. See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](docs/ROADMAP.md)
+for future milestones.
 
 ## Upstream LambdaEngine2D
 

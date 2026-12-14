@@ -28,6 +28,7 @@ struct MovementEvents {
 
 MovementEvents update_operator(OperatorState &raven, lam::three::CharacterBody &body,
                                const lam::three::CharacterSettings &settings, lam::three::CharacterInput input,
-                               float yaw, float seconds, std::span<const lam::three::Bounds> solids);
+                               float yaw, float seconds, std::span<const lam::three::Bounds> solids,
+                               lam::three::Vec3 respawn = checkpoint);
 
 } // namespace echo

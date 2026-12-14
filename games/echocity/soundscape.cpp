@@ -3,83 +3,201 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <vector>
 
 namespace echo {
 namespace {
+constexpr unsigned rate=22050;
+constexpr float tau=2.f*std::numbers::pi_v<float>;
 
-constexpr unsigned sample_rate = 22050;
-constexpr float tau = 2.0f * std::numbers::pi_v<float>;
+float noise(std::uint32_t &seed) {
+    seed=seed*1664525u+1013904223u;
+    return static_cast<float>(seed>>16)/32767.5f-1.f;
+}
+float sine(float hz,float time) {return std::sin(tau*hz*time);}
 
-float noise(std::uint32_t &state) {
-    state = state * 1664525u + 1013904223u;
-    return static_cast<float>(state >> 16) / 32767.5f - 1.0f;
+struct Recipe {float seconds,hz,noise,fall,ring;};
+constexpr std::array recipes{
+    Recipe{.15f,117,.90f,.55f,0}, Recipe{.19f,95,.96f,.50f,0},
+    Recipe{.18f,188,.45f,.63f,.52f}, Recipe{.22f,153,.66f,.61f,.47f},
+    Recipe{.20f,179,.59f,.44f,0}, Recipe{.24f,76,1.f,.53f,0},
+    Recipe{.50f,690,.12f,.38f,.67f}, Recipe{1.8f,39,1.8f,.77f,.17f},
+    Recipe{.78f,114,.30f,.04f,.41f}, Recipe{.69f,322,.20f,-.53f,.46f},
+    Recipe{.62f,540,1.1f,.21f,.13f}, Recipe{.66f,71,.56f,.32f,.38f},
+    Recipe{.29f,49,.17f,.33f,0}, Recipe{.13f,584,.06f,-.23f,.32f},
+};
+
+std::vector<float> effect(Recipe r,std::uint32_t seed,bool tunnel_echo) {
+    std::vector<float> clip(static_cast<std::size_t>(r.seconds*rate));
+    float filtered=0;
+    for (std::size_t i=0;i<clip.size();++i) {
+        const float t=static_cast<float>(i)/rate, f=t/r.seconds;
+        const float grit=noise(seed);
+        filtered+=.17f*(grit-filtered);
+        const float envelope=std::min(1.f,f*24.f)*std::exp(-4.f*f)*(1.f-f);
+        const float bell=std::sin(tau*r.hz*t*(1.f-r.fall*f));
+        const float overtone=sine(r.hz*2.68f,t)*std::exp(-2.4f*f);
+        clip[i]=envelope*(.57f*bell+r.noise*(.76f*filtered+.11f*grit)+r.ring*overtone);
+    }
+    if (tunnel_echo) {
+        constexpr std::size_t first=1984,second=3859;
+        const auto dry=clip;
+        clip.resize(dry.size()+second);
+        for (std::size_t i=0;i<dry.size();++i) {
+            clip[i+first]+=.41f*dry[i];
+            clip[i+second]+=.20f*dry[i];
+        }
+    }
+    return clip;
 }
 
-Sound pulse(float seconds, float frequency, float grit, std::uint32_t seed) {
-    std::vector<float> pcm(static_cast<std::size_t>(seconds * sample_rate));
-    float filter = 0;
-    for (std::size_t i = 0; i < pcm.size(); ++i) {
-        const float t = static_cast<float>(i) / sample_rate;
-        const float f = t / seconds;
-        filter += .22f * (noise(seed) - filter);
-        const float envelope = std::sin(std::numbers::pi_v<float> * f) * std::exp(-5.f*f);
-        pcm[i] = envelope * (.62f * std::sin(tau * frequency * t * (1.f - .41f*f)) + grit * filter);
+std::vector<float> bed(unsigned type) {
+    constexpr float seconds=6;
+    std::vector<float> clip(static_cast<std::size_t>(seconds*rate));
+    std::uint32_t seed=1847u+type*311u;
+    float filtered=0;
+    for (std::size_t i=0;i<clip.size();++i) {
+        const float t=static_cast<float>(i)/rate;
+        const float wash=noise(seed);
+        filtered+=(type==1 ? .030f:.075f)*(wash-filtered);
+        const float seam=std::min({1.f,t*8.f,(seconds-t)*8.f});
+        const float swell=.65f+.28f*sine(1.f/3.f,t);
+        float color=0;
+        switch(type) {
+            case 0: color=.28f*filtered*swell+.021f*sine(48,t)+.009f*sine(96,t); break;
+            case 1: color=.19f*filtered+.035f*sine(58,t)+.013f*sine(174,t)*swell; break;
+            case 2: color=.22f*filtered+.043f*sine(63,t)+.021f*sine(126,t)+.014f*sine(231,t)*swell; break;
+            case 3: color=.46f*filtered*swell+.014f*sine(46,t); break;
+            default: color=.29f*wash+.22f*filtered; break;
+        }
+        clip[i]=color*seam;
     }
-    const Wave wave{static_cast<unsigned>(pcm.size()), sample_rate, 32, 1, pcm.data()};
-    return LoadSoundFromWave(wave);
+    return clip;
+}
+
+std::vector<float> score() {
+    constexpr std::array<std::array<float,3>,4> chords{{
+        {{55.f,130.81f,164.81f}},{{43.65f,130.81f,174.61f}},
+        {{65.41f,130.81f,207.65f}},{{49.f,123.47f,146.83f}}}};
+    constexpr unsigned seconds=16;
+    std::vector<float> clip(seconds*rate);
+    for (std::size_t i=0;i<clip.size();++i) {
+        const float t=static_cast<float>(i)/rate;
+        const float measure=std::fmod(t,4.f);
+        const auto &chord=chords[static_cast<std::size_t>(t/4.f)];
+        const float fade=std::min({1.f,measure/.40f,(4.f-measure)/.60f});
+        const float pulse=.78f+.22f*sine(.5f,t);
+        clip[i]=fade*(.045f*sine(chord[0],t)*pulse + .024f*sine(chord[1],t)
+                        +.019f*sine(chord[2],t)+.006f*sine(2.f*chord[1],t));
+    }
+    return clip;
 }
 
 } // namespace
 
 void Soundscape::start() {
     if (!IsAudioDeviceReady()) return;
-    sounds_ = {pulse(.14f, 110, .88f, 91), pulse(.15f, 96, .67f, 171),
-               pulse(.20f, 176, .56f, 505), pulse(.24f, 76, .92f, 102)};
+    for (std::size_t i=0;i<effects_.size();++i) effects_[i]=effect(recipes[i],123u+static_cast<unsigned>(i)*41u,i==static_cast<std::size_t>(SoundCue::Drip));
+    for (unsigned i=0;i<ambience_.size();++i) ambience_[i]=bed(i);
+    rain_=bed(4);
+    music_=score();
     SetAudioStreamBufferSizeDefault(chunk_size);
-    wind_ = LoadAudioStream(sample_rate, 32, 1);
-    if (IsAudioStreamValid(wind_)) {
-        SetAudioStreamVolume(wind_, .44f);
-        PlayAudioStream(wind_);
-        update(false, false);
-    }
+    stream_=LoadAudioStream(rate,32,2);
+    if (IsAudioStreamValid(stream_)) PlayAudioStream(stream_);
 }
 
-void Soundscape::update(bool muted, bool paused) {
-    if (!IsAudioStreamValid(wind_)) return;
-    SetAudioStreamVolume(wind_, muted ? 0.f : paused ? .19f : .44f);
-    for (int buffer = 0; buffer < 2 && IsAudioStreamProcessed(wind_); ++buffer) {
-        for (float &sample : samples_) {
-            filter_ += .045f * (noise(rng_) - filter_);
-            const float gust = .38f + .23f * std::sin(tau * .07f * time_) + .13f * std::sin(tau * .16f * time_);
-            const float drone = .027f * std::sin(tau * 48.f * time_) + .013f * std::sin(tau * 73.f * time_);
-            sample = filter_ * gust + drone;
-            time_ += 1.f / sample_rate;
-            if (time_ >= 100.f) time_ -= 100.f; // Each oscillator makes an integer number of cycles.
+void Soundscape::set_listener(Vec3 feet,float yaw) {
+    listener_=feet+Vec3{0,1.50f,0};
+    yaw_=yaw;
+}
+
+void Soundscape::emit(SoundEvent event) {
+    if (!IsAudioStreamValid(stream_)) return;
+    if (event.spatial) {
+        const Stereo gain=spatial_gain(event.position,listener_,yaw_,36);
+        if (gain.left+gain.right<.005f) return;
+    }
+    for (auto &voice:voices_) {
+        if (voice.active) continue;
+        voice={event,0,{},true};
+        return;
+    }
+    voices_[replacement_++%voices_.size()]={event,0,{},true};
+}
+
+void Soundscape::movement(MovementEvents events,Surface surface,bool sprinting,Vec3 feet) {
+    if (events.footstep) {
+        const auto cue=surface==Surface::Metal ? (sprinting ? SoundCue::MetalRun:SoundCue::MetalWalk)
+                                              : (sprinting ? SoundCue::ConcreteRun:SoundCue::ConcreteWalk);
+        emit({cue,feet,sprinting ? .75f:.48f,false});
+    }
+    if (events.jumped) emit({SoundCue::Jump,feet,.40f,false});
+    if (events.landed) emit({SoundCue::Land,feet,std::min(.85f,.27f+.045f*events.impact),false});
+}
+
+void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,float dt,float health) {
+    if (!IsAudioStreamValid(stream_)) return;
+    dt=std::clamp(dt,0.f,.1f);
+    const Zone zone=audio_zone(listener_-Vec3{0,1.5f,0});
+    zone_.step(zone,dt);
+    const float change=1.f-std::exp(-8.f*dt);
+    master_=std::lerp(master_,settings.muted ? 0.f:settings.master,change);
+    music_gain_=std::lerp(music_gain_,settings.music*(paused?.45f:1.f),change);
+    effects_gain_=std::lerp(effects_gain_,settings.effects*(paused?.40f:1.f),change);
+    rain_gain_=std::lerp(rain_gain_,rain && zone!=Zone::Metro ? .42f:0.f,change);
+
+    if (!paused) {
+        environment_clock_-=dt;
+        low_beat_-=dt;
+        if (health<32 && low_beat_<=0) {
+            emit({SoundCue::Heartbeat,{},.72f,false});
+            low_beat_=.38f+health*.012f;
         }
-        UpdateAudioStream(wind_, samples_.data(), chunk_size);
+        if (environment_clock_<=0) {
+            ++cycle_;
+            environment_clock_=3.f+static_cast<float>(cycle_%6);
+            if (zone==Zone::Metro) emit({SoundCue::Drip,{20,-2.8f,60},.65f});
+            else if (zone==Zone::Works) emit({SoundCue::Machinery,{61,1,17},.69f});
+            else if (rain && cycle_%4==0) emit({SoundCue::Thunder,listener_+Vec3{11,6,13},.89f});
+            else emit({cycle_%3==0 ? SoundCue::Radio:SoundCue::Robot,
+                       listener_+Vec3{cycle_%2==0 ? -12.f:13.f,1,-9},.55f});
+        }
     }
-}
 
-void Soundscape::play(MovementEvents events, bool muted, bool sprinting) {
-    if (muted) return;
-    const auto trigger = [&](std::size_t index, float volume) {
-        if (!IsSoundValid(sounds_[index])) return;
-        SetSoundVolume(sounds_[index], volume);
-        PlaySound(sounds_[index]);
-    };
-    if (events.footstep) trigger(step_++ % 2u, sprinting ? .36f : .23f);
-    if (events.jumped) trigger(2, .36f);
-    if (events.landed) trigger(3, .28f + .022f * std::min(10.f, events.impact));
+    for (int buffer=0;buffer<2 && IsAudioStreamProcessed(stream_);++buffer) {
+        for (auto &voice:voices_) {
+            if (!voice.active) continue;
+            const Stereo target=voice.event.spatial ? spatial_gain(voice.event.position,listener_,yaw_,36)
+                                                   : Stereo{.707f,.707f};
+            if (voice.cursor==0) voice.current=target;
+            else voice.current={std::lerp(voice.current.left,target.left,.30f),
+                                std::lerp(voice.current.right,target.right,.30f)};
+        }
+        for (int i=0;i<chunk_size;++i,++frame_) {
+            const std::size_t loop=frame_%rain_.size();
+            float bed_sample=rain_[loop]*rain_gain_;
+            for (std::size_t z=0;z<ambience_.size();++z)
+                bed_sample+=zone_.weights[z]*ambience_[z][loop];
+            const float base=music_[frame_%music_.size()]*music_gain_+bed_sample*effects_gain_;
+            Stereo signal{base,base};
+            for (auto &voice:voices_) {
+                if (!voice.active) continue;
+                const auto &clip=effects_[static_cast<std::size_t>(voice.event.cue)];
+                const float sample=clip[voice.cursor++]*effects_gain_*voice.event.gain;
+                signal.left+=sample*voice.current.left;
+                signal.right+=sample*voice.current.right;
+                if (voice.cursor>=clip.size()) voice.active=false;
+            }
+            const auto index=static_cast<std::size_t>(i)*2;
+            pcm_[index]=std::clamp(signal.left*master_,-1.f,1.f);
+            pcm_[index+1]=std::clamp(signal.right*master_,-1.f,1.f);
+        }
+        UpdateAudioStream(stream_,pcm_.data(),chunk_size);
+    }
 }
 
 void Soundscape::stop() {
-    if (IsAudioStreamValid(wind_)) UnloadAudioStream(wind_);
-    wind_ = {};
-    for (Sound &sound : sounds_) {
-        if (IsSoundValid(sound)) UnloadSound(sound);
-        sound = {};
-    }
+    if (IsAudioStreamValid(stream_)) UnloadAudioStream(stream_);
+    stream_={};
 }
 
 } // namespace echo

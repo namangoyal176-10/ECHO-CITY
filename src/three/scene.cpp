@@ -22,9 +22,10 @@ float sweep(Bounds body, int axis, float distance, std::span<const Bounds> solid
     for (const Bounds solid : solids) {
         const auto low = coordinates(solid.min);
         const auto high = coordinates(solid.max);
-        if (to[transverse_a] <= low[transverse_a] || from[transverse_a] >= high[transverse_a] ||
-            to[transverse_b] <= low[transverse_b] || from[transverse_b] >= high[transverse_b]) continue;
         constexpr float slop = 0.0001f;
+        // Shared stair and floor edges can differ by a few floating-point units.
+        if (to[transverse_a] <= low[transverse_a]+slop || from[transverse_a] >= high[transverse_a]-slop ||
+            to[transverse_b] <= low[transverse_b]+slop || from[transverse_b] >= high[transverse_b]-slop) continue;
         if (distance > 0 && to[axis] <= low[axis] + slop)
             distance = std::min(distance, std::max(0.0f, low[axis] - to[axis]));
         if (distance < 0 && from[axis] >= high[axis] - slop)
@@ -109,24 +110,45 @@ void step_character(CharacterBody &body, const CharacterSettings &settings, Char
                                       [standing](Bounds solid) { return overlaps(standing, solid); }));
     const float height = body_height(body, settings);
     const Vec3 wish{input.right, 0, -input.forward};
-    const Vec3 direction = rotate(dot(wish, wish) > 1.0f ? normalized(wish) : wish, {0, yaw, 0});
+    const float wish_length_squared=dot(wish,wish);
+    const Vec3 direction=wish_length_squared>0 ?
+        rotate(wish_length_squared>1.f ? normalized(wish):wish,{0,yaw,0}):Vec3{};
     float speed = settings.walk_speed;
     if (body.crouched) speed = settings.crouch_speed;
     else if (input.sprint) speed = settings.sprint_speed;
     const Vec3 desired = direction * speed;
     const Vec3 current{body.velocity.x, 0, body.velocity.z};
     const Vec3 change = desired - current;
-    const float magnitude = std::sqrt(dot(change, change));
-    const float rate = dot(desired, desired) < dot(current, current) ? settings.braking : settings.acceleration;
-    const float limit = rate * seconds;
-    const Vec3 lateral = rate > 0 && magnitude > limit ? current + change * (limit / magnitude) : desired;
+    const float rate=dot(desired,desired)<dot(current,current) ? settings.braking:settings.acceleration;
+    const float limit=rate*seconds;
+    const float change_squared=dot(change,change);
+    const Vec3 lateral=rate>0 && change_squared>limit*limit ?
+        current+change*(limit/std::sqrt(change_squared)):desired;
     if (input.jump && body.grounded && !body.crouched) body.velocity.y = settings.jump_speed;
     body.velocity.y -= settings.gravity * seconds;
 
-    const float x = sweep(body_bounds(body.feet, settings.radius, height), 0, lateral.x * seconds, solids);
-    body.feet.x += x;
-    const float z = sweep(body_bounds(body.feet, settings.radius, height), 2, lateral.z * seconds, solids);
-    body.feet.z += z;
+    const Vec3 requested{lateral.x * seconds, 0, lateral.z * seconds};
+    const auto slide = [&](Vec3 feet) {
+        const float x = sweep(body_bounds(feet, settings.radius, height), 0, requested.x, solids);
+        feet.x += x;
+        return Vec3{x, 0, sweep(body_bounds(feet, settings.radius, height), 2, requested.z, solids)};
+    };
+    Vec3 horizontal = slide(body.feet);
+    const float lost = dot(requested-horizontal, requested-horizontal);
+    if (body.grounded && body.velocity.y <= 0 && settings.step_height > 0 && lost > 0.000001f) {
+        const float lift = sweep(body_bounds(body.feet, settings.radius, height), 1, settings.step_height, solids);
+        const Vec3 raised = body.feet + Vec3{0, lift, 0};
+        const Vec3 candidate = slide(raised);
+        if (lift > 0.001f && dot(requested-candidate, requested-candidate) + 0.000001f < lost) {
+            const float drop = sweep(body_bounds(raised+candidate, settings.radius, height), 1, -lift, solids);
+            if (lift + drop > 0.001f) {
+                body.feet.y += lift + drop;
+                horizontal = candidate;
+            }
+        }
+    }
+    const float x = horizontal.x, z = horizontal.z;
+    body.feet = body.feet + horizontal;
     const float goal_y = body.velocity.y * seconds;
     const float y = sweep(body_bounds(body.feet, settings.radius, height), 1, goal_y, solids);
     body.feet.y += y;

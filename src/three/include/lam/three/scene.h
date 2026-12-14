@@ -67,6 +67,7 @@ struct CharacterSettings {
     float jump_speed = 7.3f;
     float acceleration = 0; // zero preserves immediate velocity changes
     float braking = 0;
+    float step_height = 0;
 };
 
 float body_height(const CharacterBody &body, const CharacterSettings &settings);

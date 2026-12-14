@@ -1,6 +1,8 @@
 #include "city.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace echo {
@@ -14,12 +16,13 @@ class District {
 public:
     District(lam::World &world, const Art &art) : world_(world), art_(art) {}
 
-    void mesh(MeshId mesh_id, Vec3 center, Vec3 size, Material material, Vec3 angles = {},
+    lam::Entity mesh(MeshId mesh_id, Vec3 center, Vec3 size, Material material, Vec3 angles = {},
               bool detail = false, bool shadow = false) {
         const auto e = world_.create();
         world_.add<Transform3D>(e, Transform3D{center, angles, size});
         world_.add<MeshInstance>(e, MeshInstance{mesh_id, material, true, detail, shadow});
         ++city.meshes;
+        return e;
     }
 
     void box(Vec3 center, Vec3 size, Material material, bool solid = false, bool detail = false) {
@@ -158,6 +161,187 @@ public:
                 {.94f-.13f*static_cast<float>(line),.035f,.065f}, {accent,{},.90f}, false, true);
     }
 
+    void slab(float left,float right,float north,float south,float top,Rgb color) {
+        box({(left+right)*.5f,top-.3f,(north+south)*.5f},{right-left,.6f,south-north},
+            {color,art_.paving,0,16},true);
+    }
+
+    void avenue(float left,float right,float north,float south,float y=.009f) {
+        const Bounds b{{left,y,north},{right,y,south}};
+        city.roads.push_back(b);
+        box((b.min+b.max)*.5f,{right-left,.018f,south-north},{road,art_.asphalt,0,15});
+    }
+
+    void door(Vec3 center,float width,bool east_west=false) {
+        const Vec3 size=east_west ? Vec3{.25f,2.30f,width}:Vec3{width,2.30f,.25f};
+        const auto entity=mesh(art_.box,center,size,{{76,115,132},art_.industrial_facade,.33f});
+        city.doors.push_back({Door{Bounds{center-size*.5f,center+size*.5f}},entity});
+    }
+
+    void stairway(float x,float z,float width,int steps,float first_top,float rise,float tread) {
+        const float bottom=std::min(first_top,first_top+static_cast<float>(steps)*rise)-.34f;
+        for (int i=0;i<steps;++i) {
+            const float n=static_cast<float>(i);
+            const float top=first_top+n*rise;
+            box({x,(bottom+top)*.5f,z+(n+.5f)*tread},{width,top-bottom,tread},{concrete},true);
+            if (i%3==0)
+                box({x,top+.014f,z+n*tread+.048f},{width*.90f,.021f,.07f},{cyan,{},.66f},false,true);
+        }
+    }
+
+    void ramp(float x,float start,float finish,float width,float rise) {
+        const int increments=static_cast<int>(std::ceil(rise/.10f));
+        for (int i=0;i<increments;++i) {
+            const float before=static_cast<float>(i)/static_cast<float>(increments);
+            const float after=static_cast<float>(i+1)/static_cast<float>(increments);
+            const float a=std::lerp(start,finish,before),b=std::lerp(start,finish,after);
+            city.solids.push_back({{x-width*.5f,0,std::min(a,b)},
+                                  {x+width*.5f,rise*after,std::max(a,b)}});
+        }
+        const float run=finish-start;
+        const float tilt=-(run>0.f ? 1.f:-1.f)*std::atan2(rise,std::abs(run));
+        mesh(art_.box,{x,rise*.5f-.035f,(start+finish)*.5f},
+             {width,.095f,std::hypot(run,rise)},{gunmetal,art_.paving,0,4},{tilt,0,0});
+    }
+
+    void broken_lamp(Vec3 p,Rgb accent) {
+        mesh(art_.armor,p+Vec3{.17f,1.48f,0},{.18f,3.0f,.18f},{gunmetal},{0,0,-.16f},true);
+        const auto head=mesh(art_.box,p+Vec3{.43f,2.91f,0},{.52f,.10f,.30f},{accent,{},.91f});
+        city.damaged_lights.push_back(head);
+        for (int i=0;i<3;++i) {
+            const auto spark=mesh(art_.box,p+Vec3{.51f+.07f*static_cast<float>(i),2.77f,0},
+                {.027f,.17f,.027f},{amber,{},1},{.35f*static_cast<float>(i),0,.41f},true);
+            city.sparks.push_back(spark);
+        }
+    }
+
+    void expand() {
+        // Signal Heights: civic tower and a broad, readable northern approach.
+        avenue(-5.8f,5.8f,-85,-39,.011f);
+        avenue(-75,75,-69,-59,.025f);
+        for (float side : {-1.f,1.f}) {
+            box({side*4.4f,.028f,-61},{.09f,.026f,43},{side<0 ? cyan:violet,{},.72f});
+            for (int rank=0;rank<3;++rank) {
+                const float n=static_cast<float>(rank);
+                const Vec3 base{side*(21+n*18),0,-74};
+                tower(base,11+n*1.1f,8,10+rank*4,rank,side<0 ? cyan:violet);
+            }
+        }
+        box({3.4f,2.5f,-68},{1.8f,5,1.8f},{gunmetal},true);
+        for (int tier=0;tier<4;++tier) {
+            const float y=4.9f+static_cast<float>(tier)*2.75f;
+            mesh(art_.slope,{3.4f,y,-68},{3.0f-static_cast<float>(tier)*.44f,2.8f,2.3f},
+                 {tier%2==0 ? violet:gunmetal,{},.47f});
+        }
+        broken_lamp({-6.3f,0,-56},violet);
+
+        // Glass Exchange: open brokerage hall, rear airlock and a concealed maintenance vault.
+        avenue(-80,-38,6,15,.015f);
+        avenue(-70,-65,-55,6,.016f);
+        slab(-76,-56,7,22,.025f,concrete);
+        box({-76,1.88f,14.5f},{.32f,3.76f,15},{gunmetal},true);
+        box({-56,1.88f,14.5f},{.32f,3.76f,15},{gunmetal},true);
+        box({-66,1.88f,22},{20,3.76f,.34f},{gunmetal},true);
+        box({-70,1.88f,7},{12,3.76f,.32f},{concrete},true);
+        box({-57.6f,1.88f,7},{3.2f,3.76f,.32f},{concrete},true);
+        box({-66,3.98f,14.5f},{20,.44f,15},{gunmetal},true);
+        stairway(-73.45f,-2.72f,2.7f,18,4.20f/18.f,4.20f/18.f,.54f);
+        box({-75.9f,4.69f,14.5f},{.16f,.98f,15},{concrete},true);
+        box({-56.1f,4.69f,14.5f},{.16f,.98f,15},{concrete},true);
+        box({-66,4.69f,21.91f},{20,.98f,.16f},{concrete},true);
+        box({-64,4.69f,7.10f},{15.8f,.98f,.16f},{concrete},true);
+        box({-61,4.74f,16.4f},{2.1f,1.08f,1.8f},{gunmetal},true);
+        box({-61,5.30f,16.4f},{2.0f,.10f,.16f},{violet,{},.87f});
+        box({-66,3.1f,6.8f},{18,.16f,.12f},{cyan,{},.89f});
+        box({-73.65f,1.44f,15.4f},{4.7f,2.88f,.30f},{concrete},true);
+        box({-62.4f,1.44f,15.4f},{12.8f,2.88f,.30f},{concrete},true);
+        door({-70.0f,1.175f,15.4f},2.55f);
+        bench({-65.5f,.025f,11.5f});
+        crates({-72.0f,.025f,19.9f});
+        signal({-61.4f,0,5.4f},cyan);
+        vehicle({-63,0,2},true,{85,118,132},false);
+        for (float z : {-42.f,-17.f,34.f,58.f}) {
+            tower({-64,0,z},12,11,z < 0 ? 11 : 8,z < 0 ? 0 : 2,violet);
+            broken_lamp({-53,0,z+4},cyan);
+        }
+
+        // Relay Works: open workshops and a shallow service ramp to a walkable Skydeck.
+        avenue(38,80,-31,-20,.014f);
+        avenue(55,64,-58,6,.020f);
+        slab(50,66,8,24,5.04f,gunmetal);
+        box({50,2.36f,16},{.35f,4.72f,16},{concrete},true);
+        box({66,2.36f,16},{.35f,4.72f,16},{concrete},true);
+        box({58,2.36f,24},{16,4.72f,.35f},{gunmetal},true);
+        box({54.3f,2.36f,8},{8.6f,4.72f,.35f},{gunmetal},true);
+        box({64,2.36f,8},{4,4.72f,.35f},{gunmetal},true);
+        door({60.3f,1.15f,8},3.25f);
+        stairway(53.7f,-4.6f,3.5f,21,.24f,.24f,.60f);
+        for (float side : {-1.f,1.f})
+            box({58+side*7.9f,5.61f,16},{.18f,1.15f,16},{concrete},true);
+        box({54.2f,5.58f,23.9f},{8.4f,1.1f,.18f},{concrete},true);
+        box({64,5.58f,23.9f},{4,1.1f,.18f},{concrete},true);
+        ramp(60.25f,46.f,24.f,3.45f,5.04f);
+        box({60.8f,5.58f,8.15f},{10.2f,1.1f,.18f},{concrete},true);
+        box({61.1f,1.09f,17},{3.3f,2.18f,2.5f},{gunmetal},true);
+        box({61.1f,2.24f,17},{2.8f,.10f,.34f},{cyan,{},1});
+        for (float z : {-50.f,-33.f,33.f,52.f,68.f}) {
+            const float x=z<0 || z==33.f ? 73.f:61.f;
+            box({x,2.2f,z},{10.5f,4.4f,8.4f},{gunmetal,art_.industrial_facade},true);
+            mesh(art_.slope,{x,4.9f,z},{11.2f,1.25f,8.8f},{concrete});
+            box({x,5.6f,z-1},{1.1f,1.2f,2},{gunmetal});
+            broken_lamp({x-7,0,z-1},amber);
+        }
+        vehicle({49,0,-26},false,{85,102,108},true);
+        vehicle({68,0,28},false,{96,105,131},true);
+        crates({62,0,-23});
+        ramp(71,-8,-3.2f,3.4f,1.20f);
+        box({71,.60f,-1.85f},{3.4f,1.20f,2.7f},{concrete},true);
+        box({71,.86f,-.45f},{3.4f,.13f,.13f},{amber,{},.87f});
+        signal({58,0,-28},cyan);
+
+        // Rainline station: open stairs, a cut-and-cover concourse and an under-road service tunnel.
+        avenue(-6,6,36,83,.013f);
+        avenue(8,13,44,81,.014f);
+        avenue(-63,11,65,73,.015f);
+        slab(14,22,44,69,-4.0f,concrete);
+        stairway(18,44,7.6f,16,-.24f,-.24f,.58f);
+        for (float x : {14.08f,21.92f}) {
+            box({x,-1.78f,50.8f},{.25f,4.4f,13.6f},{gunmetal},true);
+            box({x,.49f,55.8f},{.18f,1.04f,23.6f},{concrete},true);
+        }
+        box({14.08f,-1.78f,63.7f},{.25f,4.4f,12.2f},{gunmetal},true);
+        box({21.92f,-1.78f,58.8f},{.25f,4.4f,2.4f},{gunmetal},true);
+        box({18,-1.9f,68.9f},{8,4.3f,.27f},{concrete},true);
+        box({18,-.23f,61.3f},{7.8f,.41f,12},{gunmetal},true);
+        slab(21.9f,48,61.3f,68.7f,-4.0f,gunmetal);
+        box({35,-2.02f,61.35f},{26.2f,4.0f,.25f},{concrete},true);
+        box({35,-2.02f,68.65f},{26.2f,4.0f,.25f},{concrete},true);
+        box({47.9f,-2.02f,65},{.29f,4.0f,7.6f},{gunmetal},true);
+        door({32,-2.85f,65.1f},3.8f,true);
+        // Partition leaves one closable doorway in the tunnel.
+        box({32,-2.05f,62.4f},{.34f,3.9f,1.85f},{gunmetal},true);
+        box({32,-2.05f,67.7f},{.34f,3.9f,1.75f},{gunmetal},true);
+        for (int i=0;i<7;++i) {
+            const float x=23.f+3.8f*static_cast<float>(i);
+            box({x,-.88f,65},{.18f,.095f,4.6f},{i%3==0 ? violet:cyan,{},.93f});
+            box({x,-3.975f,65},{.12f,.04f,5.9f},{gunmetal},false,true);
+        }
+        signal({11,0,43},cyan);
+        for (float x : {-42.f,-23.f,34.f,53.f}) {
+            tower({x,0,77},10,8,x>0 ? 8:13,2,x>0 ? cyan:violet);
+            broken_lamp({x,0,72},violet);
+        }
+        vehicle({-10,0,52},false,{94,101,123},true);
+
+        // Silhouettes beyond the walkable perimeter. These use shared meshes and fog into the sky.
+        for (int i=0;i<28;++i) {
+            const float x=-96.f+7.4f*static_cast<float>(i);
+            const float h=13.f+static_cast<float>((i*17)%31);
+            box({x,h*.5f,-98.f-static_cast<float>(i%3)*4},{5.5f,h,7.0f},
+                {{59,71,92},art_.violet_facade,.28f},false,true);
+        }
+    }
+
     City city;
 private:
     lam::World &world_;
@@ -168,7 +352,13 @@ private:
 
 City build_city(lam::World &world, const Art &art) {
     District district(world, art);
-    district.box({0,-.31f,0}, {84,.60f,92}, {{76,82,97},art.paving,0,27}, true);
+    // Split the surface around the metro excavation. The walkable perimeter is 162 by 172 metres.
+    district.slab(-82,82,-88,44,-.01f,{76,82,97});
+    district.slab(-82,14,44,69,-.01f,{76,82,97});
+    district.slab(22,82,44,69,-.01f,{76,82,97});
+    district.slab(-82,82,69,86,-.01f,{76,82,97});
+    district.city.roads.push_back({{-4.7f,0,-44},{4.7f,0,44}});
+    district.city.roads.push_back({{-39,0,-19.7f},{39,0,-12.3f}});
     district.box({0,-.008f,0}, {9.4f,.028f,88}, {road,art.asphalt,0,19});
     district.box({0,0,-16}, {78,.024f,7.4f}, {road,art.asphalt,0,17});
     for (float side : {-1.f, 1.f}) {
@@ -229,10 +419,12 @@ City build_city(lam::World &world, const Art &art) {
     district.box({-.5f,1.76f,-21}, {7.6f,.4f,1.5f}, {gunmetal}, true);
     district.box({-.5f,1.92f,-21.77f}, {7.6f,.09f,.06f}, {amber,{},.95f});
 
-    district.box({0,1,43}, {82,2,1}, {gunmetal}, true);
-    district.box({0,1,-44}, {82,2,1}, {gunmetal}, true);
-    district.box({-41,1,0}, {1,2,88}, {gunmetal}, true);
-    district.box({41,1,0}, {1,2,88}, {gunmetal}, true);
+    district.expand();
+    district.box({0,2.5f,85.5f},{164,5,1},{gunmetal},true);
+    district.box({0,2.5f,-87.5f},{164,5,1},{gunmetal},true);
+    district.box({-81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
+    district.box({81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
+    district.city.collision.build(district.city.solids);
     return std::move(district.city);
 }
 

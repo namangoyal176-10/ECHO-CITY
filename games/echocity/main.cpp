@@ -29,7 +29,12 @@ struct Session {
     City city;
     Raven raven;
     Soundscape audio;
-    CharacterSettings movement{.gravity = 22.f, .jump_speed = 7.8f, .acceleration = 25.f, .braking = 31.f};
+    AudioSettings audio_settings;
+    AudioBus audio_bus=AudioBus::Master;
+    Exploration exploration;
+    CollisionGrid::Query collision_cache, camera_cache;
+    std::vector<Bounds> dynamic_solids;
+    CharacterSettings movement{.gravity = 22.f, .jump_speed = 7.8f, .acceleration = 25.f, .braking = 31.f, .step_height = .31f};
     CharacterInput input;
     CameraRig camera{.pitch = -.13f};
     CameraFollow follow;
@@ -41,8 +46,11 @@ struct Session {
     double pose_time = 0;
     bool capturing = false;
     bool debug = false;
-    bool low_quality = false;
-    bool muted = false;
+    Quality quality=Quality::Medium;
+    bool rain=false;
+    bool expanded_map=false;
+    bool interact=false;
+    bool include_pose=false;
     bool sound_enabled = true;
     bool smoke = false;
     bool stopped_at_barrier = false;
@@ -57,23 +65,30 @@ void setup(lam::Ctx &ctx) {
     auto &session = ctx.res<Session>();
     const auto &options = ctx.app().options();
     session.smoke = options.has("--smoke");
-    session.low_quality = options.has("--low");
+    session.quality=options.has("--low") ? Quality::Low : options.has("--high") ? Quality::High : Quality::Medium;
+    session.rain=options.has("--rain");
+    session.include_pose=options.has("--include-pose");
     const bool graphics = ctx.app().platform().has_gpu();
     if (graphics) SetWindowMinSize(640, 400);
     session.sound_enabled = graphics && ctx.app().config().audio && IsAudioDeviceReady();
-    session.muted = !session.sound_enabled;
+    session.audio_settings.muted = !session.sound_enabled;
     auto &world = ctx.world();
     const auto art = make_art(session.renderer, graphics);
     session.city = build_city(world, art);
-    session.raven.create(world, art);
+    session.collision_cache.nearby.reserve(64);
+    session.camera_cache.nearby.reserve(64);
+    session.dynamic_solids.reserve(64);
+    if (graphics || session.include_pose) session.raven.create(world, art);
     session.player = world.create();
     world.add<Player>(session.player);
+    session.exploration.visit(checkpoint);
     if (session.sound_enabled) session.audio.start();
 }
 
 void toggle_pause(lam::App &app, Session &session) {
     app.set_paused(!app.paused());
     session.selected = MenuItem::Resume;
+    session.audio.emit({SoundCue::Menu,{},.48f,false});
 }
 
 void desktop_input(lam::Ctx &ctx) {
@@ -89,15 +104,25 @@ void desktop_input(lam::Ctx &ctx) {
         }
         if (focused) {
             if (IsKeyPressed(KEY_F1)) session.debug = !session.debug;
-            if (IsKeyPressed(KEY_F2)) session.low_quality = !session.low_quality;
-            if (session.sound_enabled && IsKeyPressed(KEY_M)) session.muted = !session.muted;
+            if (IsKeyPressed(KEY_F2)) session.quality=static_cast<Quality>((static_cast<unsigned>(session.quality)+1u)%3u);
+            if (IsKeyPressed(KEY_M) && session.sound_enabled)
+                session.audio_settings.muted=!session.audio_settings.muted;
+            if (IsKeyPressed(KEY_R)) session.rain=!session.rain;
+            if (IsKeyPressed(KEY_N)) session.expanded_map=!session.expanded_map;
+            if (IsKeyPressed(KEY_ONE)) session.audio_bus=AudioBus::Master;
+            if (IsKeyPressed(KEY_TWO)) session.audio_bus=AudioBus::Music;
+            if (IsKeyPressed(KEY_THREE)) session.audio_bus=AudioBus::Effects;
+            if (IsKeyPressed(KEY_LEFT_BRACKET)) session.audio_settings.adjust(session.audio_bus,-.10f);
+            if (IsKeyPressed(KEY_RIGHT_BRACKET)) session.audio_settings.adjust(session.audio_bus,.10f);
             if (IsKeyPressed(KEY_MINUS)) session.sensitivity = std::max(.40f, session.sensitivity - .15f);
             if (IsKeyPressed(KEY_EQUAL)) session.sensitivity = std::min(2.20f, session.sensitivity + .15f);
 
             if (IsKeyPressed(KEY_ESCAPE)) toggle_pause(app, session);
             else if (app.paused()) {
-                if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN))
-                    session.selected = session.selected == MenuItem::Resume ? MenuItem::Quit : MenuItem::Resume;
+                if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN)) {
+                    session.selected=session.selected==MenuItem::Resume ? MenuItem::Quit:MenuItem::Resume;
+                    session.audio.emit({SoundCue::Menu,{},.40f,false});
+                }
 
                 if (IsKeyPressed(KEY_ENTER)) {
                     if (session.selected == MenuItem::Quit) app.quit(0);
@@ -132,10 +157,17 @@ void desktop_input(lam::Ctx &ctx) {
             session.input.jump = session.input.jump || IsKeyPressed(KEY_SPACE);
             session.input.sprint = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
             session.input.crouch = IsKeyDown(KEY_C);
-        } else session.input = {};
+            session.interact |= IsKeyPressed(KEY_E);
+        } else {
+            session.input = {};
+            session.interact = false;
+        }
     }
 
-    session.audio.update(session.muted, app.paused());
+    const auto &player=ctx.world().get<Player>(session.player);
+    session.audio.set_listener(player.body.feet,session.camera.yaw);
+    session.audio.update(session.audio_settings,app.paused(),session.rain,ctx.time().frame_dt,
+                         player.operator_state.health);
 }
 
 void smoke_input(Session &session, std::uint64_t tick) {
@@ -149,6 +181,21 @@ void smoke_input(Session &session, std::uint64_t tick) {
     if (tick == 145) session.camera.mode = ViewMode::ThirdPerson;
 }
 
+std::span<const Bounds> near_solids(Session &session,Vec3 feet,float radius=5.4f) {
+    const auto nearby=session.city.collision.query(feet,radius,radius>2.f ? session.camera_cache:session.collision_cache);
+    bool dynamic=false;
+    for (const auto &fixture:session.city.doors)
+        if (dot(fixture.motion.closed.min-feet,fixture.motion.closed.min-feet)<64.f) dynamic=true;
+    if (!dynamic) return nearby;
+    session.dynamic_solids.assign(nearby.begin(),nearby.end());
+    for (const auto &fixture:session.city.doors) {
+        if (fixture.motion.opening>=1.f ||
+            dot(fixture.motion.closed.min-feet,fixture.motion.closed.min-feet)>=64.f) continue;
+        session.dynamic_solids.push_back(fixture.motion.collider());
+    }
+    return session.dynamic_solids;
+}
+
 void physics(lam::Ctx &ctx) {
     auto &session = ctx.res<Session>();
     auto &player = ctx.world().get<Player>(session.player);
@@ -157,13 +204,33 @@ void physics(lam::Ctx &ctx) {
     player.previous = player.body.feet;
     const auto input = session.input;
     session.input.jump = false;
-    const auto events = update_operator(player.operator_state, player.body, session.movement, input,
-                                        session.camera.yaw, ctx.time().tick_dt, session.city.solids);
+    const float dt=ctx.time().tick_dt;
+    for (auto &fixture:session.city.doors) {
+        auto &door=fixture.motion;
+        if (!door.near(player.body.feet) && door.opening==(door.open ? 1.f:0.f)) continue;
+        if (session.interact && door.toggle(player.body.feet)) {
+            session.audio.emit({SoundCue::Door,(door.closed.min+door.closed.max)*.5f,.82f});
+            session.interact=false;
+        }
+        door.step(dt,player.body.feet);
+        const auto bounds=door.collider();
+        auto &panel=ctx.world().get<Transform3D>(fixture.model);
+        panel.position=(bounds.min+bounds.max)*.5f;
+        panel.scale.y=std::max(.001f,bounds.max.y-bounds.min.y);
+        ctx.world().get<MeshInstance>(fixture.model).visible=door.opening<1.f;
+    }
+    session.interact=false;
+    const auto events = update_operator(player.operator_state,player.body,session.movement,input,
+        session.camera.yaw,dt,near_solids(session,player.body.feet,1.5f),session.exploration.respawn());
     if (events.respawned) {
         player.previous = player.body.feet;
         session.follow = {};
     }
-    session.audio.play(events, session.muted, player.operator_state.sprinting);
+    if (session.sound_enabled)
+        session.audio.movement(events,surface_at(player.body.feet),player.operator_state.sprinting,player.body.feet);
+    if (dot(player.body.feet-player.previous,player.body.feet-player.previous)>0.000001f &&
+        session.exploration.visit(player.body.feet))
+        session.audio.emit({SoundCue::Radio,{},.34f,false});
 
     if (session.smoke) {
         session.stopped_at_barrier |= tick > 77 && tick < 90 && std::abs(player.body.velocity.z) < .01f
@@ -178,28 +245,56 @@ void update_view(lam::Ctx &ctx) {
     auto &session = ctx.res<Session>();
     auto &world = ctx.world();
     const auto &player = world.get<Player>(session.player);
+    const bool first_person = session.camera.mode == ViewMode::FirstPerson;
+    session.first_person |= first_person;
+    session.third_person |= !first_person;
+    if (!ctx.app().platform().has_gpu() && !session.include_pose) return;
     const bool paused = ctx.app().paused();
     const float alpha = paused ? 1.f : ctx.time().alpha;
     const Vec3 feet = player.previous + (player.body.feet - player.previous) * alpha;
     const float height = body_height(player.body, session.movement);
     const float dt = paused ? 0.f : ctx.time().frame_dt;
     session.pose_time += static_cast<double>(dt);
-    session.view = follow_camera(session.camera, feet, height - .10f, session.city.solids, session.follow, dt);
-    const bool first_person = session.camera.mode == ViewMode::FirstPerson;
-    const bool body_visible = !first_person && session.follow.fraction >= .20f;
-    session.raven.pose(world, feet, session.camera.yaw, height, player.body, player.operator_state,
-                       session.pose_time, body_visible);
-    session.first_person |= first_person;
-    session.third_person |= !first_person;
+    const auto near=near_solids(session,feet);
+    session.view=follow_camera(session.camera,feet,height-.10f,near,session.follow,dt);
+    const bool body_visible=!first_person && session.follow.fraction>=.20f;
+    float ground=feet.y-10.f;
+    if (ctx.app().platform().has_gpu()) {
+        for (const Bounds b:near)
+            if (feet.x>=b.min.x && feet.x<=b.max.x && feet.z>=b.min.z && feet.z<=b.max.z &&
+                b.max.y<=feet.y+.035f) ground=std::max(ground,b.max.y);
+    }
+    session.raven.pose(world,feet,session.camera.yaw,height,player.body,player.operator_state,
+                       session.pose_time,body_visible,ground);
+    if (ctx.app().platform().has_gpu()) {
+        const auto pulse=static_cast<unsigned>(session.pose_time*24.0);
+        for (std::size_t i=0;i<session.city.damaged_lights.size();++i) {
+            auto &light=world.get<MeshInstance>(session.city.damaged_lights[i]);
+            light.material.emission=(pulse+i*3)%31u<3u ? .12f:.94f;
+        }
+        for (std::size_t i=0;i<session.city.sparks.size();++i)
+            world.get<MeshInstance>(session.city.sparks[i]).visible=(pulse+i*7)%97u<2u;
+        for (std::size_t i=0;i<session.city.sparks.size();++i) {
+            auto &spark=world.get<Transform3D>(session.city.sparks[i]);
+            spark.rotation.z=.15f*static_cast<float>((pulse+i*7)%9u);
+        }
+    }
 }
 
 void render(lam::Ctx &ctx) {
     if (!ctx.app().platform().has_gpu()) return;
     auto &session = ctx.res<Session>();
-    const Atmosphere air{.fog = {44, 56, 80}, .toward_light = {-.44f,.81f,-.35f}, .ambient = .62f,
-                         .fog_start = 22, .fog_end = session.low_quality ? 66.f : 92.f,
-                         .night_sky = true, .low_detail = session.low_quality};
+    const bool underground=session.view.eye.y < -.35f;
+    const float fog_distance=session.quality==Quality::Low ? 64.f:session.quality==Quality::High ? 140.f:103.f;
+    const Atmosphere air{.fog = underground ? Rgb{22,28,37}:Rgb{44,56,80},
+                         .toward_light = {-.44f,.81f,-.35f}, .ambient = underground ? .68f:.62f,
+                         .fog_start = underground ? 8.f:23.f, .fog_end = underground ? 39.f:fog_distance,
+                         .night_sky = !underground, .low_detail = session.quality==Quality::Low};
     session.stats = session.renderer.draw(ctx.world(), session.view, air, session.debug);
+    const auto p=ctx.world().get<Player>(session.player).body.feet;
+    const bool sheltered=(p.x>-76 && p.x<-56 && p.z>7 && p.z<22 && p.y<3.7f) ||
+                         (p.x>50 && p.x<66 && p.z>8 && p.z<24 && p.y<4.7f);
+    if (session.rain && !underground && !sheltered) draw_weather(session.pose_time,session.quality);
 }
 
 void overlay(lam::Ctx &ctx) {
@@ -208,7 +303,9 @@ void overlay(lam::Ctx &ctx) {
     const auto &player = ctx.world().get<Player>(session.player);
     draw_interface(player.operator_state, player.body, session.camera.mode, session.stats,
                    static_cast<unsigned long long>(ctx.time().tick), session.debug, ctx.app().paused(),
-                   session.low_quality, session.muted, session.sensitivity, session.selected);
+                   session.quality,session.audio_settings,session.audio_bus,session.sensitivity,session.selected);
+    draw_exploration(session.city,session.exploration,player.body.feet,session.camera.yaw,
+                     session.expanded_map,ctx.app().paused());
 }
 
 class CityGame final : public lam::Plugin {
@@ -249,7 +346,9 @@ int smoke_result(lam::App &app) {
                 player.body.grounded, cameras, session.spent_energy, session.stats.meshes,
                 session.stats.triangles, session.stats.culled);
     const bool rendered = !app.platform().has_gpu() || session.stats.meshes > 15;
-    return present && motion && cameras && rendered && app.tick() >= 180 ? 0 : 2;
+    std::printf("World: %.0f square metres, %zu colliders, %u discovered\n",
+                surface_area,session.city.solids.size(),session.exploration.count());
+    return present && motion && cameras && rendered && session.exploration.known(0) && app.tick() >= 180 ? 0 : 2;
 }
 
 } // namespace
