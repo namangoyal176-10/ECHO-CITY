@@ -76,3 +76,7 @@ From a macOS desktop session with window and audio access, the graphical checks 
 ctest --preset release -L gpu --timeout 60 --output-on-failure
 build/release/examples/basics/01_skeleton/skeleton_demo --frames 180
 ```
+
+## GitHub Actions setup
+
+GitHub canceled the first post-push workflow before any steps ran because the upstream `macos-14` runner had retired. The workflow now uses the supported `macos-26` Apple-silicon runner and retains the upstream Release configure, build, and test commands. [GitHub runner retirement notice](https://blog.github.com/changelog/2026-10-01-github-actions-macos-14-runner-image-retirement/)
