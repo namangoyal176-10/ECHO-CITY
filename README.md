@@ -3,7 +3,8 @@
 [![CI](https://github.com/namangoyal176-10/ECHO-CITY/actions/workflows/ci.yml/badge.svg)](https://github.com/namangoyal176-10/ECHO-CITY/actions)
 
 ECHO CITY is a native C++20 3D prototype built on the LambdaEngine2D app loop, ECS, and raylib 6.0.
-Explore a procedural night district with a shoulder camera or from the player's viewpoint.
+Explore the abandoned Meridian district as Raven, with an armored character, suit energy, and first- or third-person views.
+Step 1D adds layered towers, alleys, abandoned vehicles, procedural audio, and a native pause menu.
 
 ## Launch ECHO CITY on macOS
 
@@ -23,12 +24,18 @@ cmake --build --preset release --parallel 2
 | Shift (hold) | Sprint |
 | C (hold) | Crouch |
 | V | Switch first-person and third-person views |
-| F1 | Toggle debug diagnostics and world axes |
-| Escape | Pause and release the mouse, or resume and recapture |
-| Left click while paused | Resume and capture the mouse |
+| F1 | Toggle debug diagnostics, render counts, and world axes |
+| F2 | Switch Standard and Low graphics quality |
+| M | Toggle audio |
+| - and = | Adjust mouse sensitivity |
+| Escape | Open the pause menu or resume and recapture |
+| Click or use Up/Down and Enter while paused | Choose Resume or Quit to desktop |
 
-For the smoke test, graphical diagnostics, and implementation details, see
-[3D foundation](docs/ECHO_CITY_3D.md). Planned milestones are in the [roadmap](docs/ROADMAP.md).
+Start with `--low` for reduced scene detail or `--mute` to skip audio device initialization. Health reflects hard falls.
+Sprint drains suit energy, which recovers after a short rest.
+
+The [Step 1D guide](docs/ECHO_CITY_STEP_1D.md) covers playtesting, visual and audio sources, and benchmarking.
+See the [3D foundation](docs/ECHO_CITY_3D.md) for architecture and the [roadmap](docs/ROADMAP.md) for future milestones.
 
 ## Upstream LambdaEngine2D
 

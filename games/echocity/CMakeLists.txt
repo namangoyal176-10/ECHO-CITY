@@ -1,5 +1,9 @@
-lam_add_game(NAME EchoCity SOURCES main.cpp city.cpp DEPS lam_three_rl lam_platform raylib)
+lam_add_game(NAME EchoCity SOURCES main.cpp city.cpp art.cpp raven.cpp interface.cpp soundscape.cpp
+  DEPS lam_three_rl lam_platform raylib
+  SIM_LIBRARY echocity_sim SIM_SOURCES gameplay.cpp SIM_DEPS lam_three)
+target_include_directories(echocity_sim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(LAM_BUILD_TESTS)
   add_test(NAME echocity_headless COMMAND EchoCity --headless --smoke --frames 180)
   set_tests_properties(echocity_headless PROPERTIES LABELS "three;smoke" TIMEOUT 15)
+  lam_add_test(MODULE three NAME echocity_gameplay_tests SOURCES tests/gameplay_test.cpp DEPS echocity_sim)
 endif()

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,37 @@ namespace {
 
 ::Color color(Rgb value) { return {value.r, value.g, value.b, 255}; }
 Vector3 native(Vec3 v) { return {v.x, v.y, v.z}; }
+Vec3 cross(Vec3 a, Vec3 b) {
+    return {a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x};
+}
+
+void draw_sky(const Camera3D &camera, Vec3 eye, Vec3 forward, const Atmosphere &air) {
+    const int width = GetScreenWidth(), height = GetScreenHeight();
+    DrawRectangleGradientV(0, 0, width, height, {8, 12, 27, 255}, color(air.fog));
+    const Vec3 moon = normalized(Vec3{-0.36f, 0.49f, -0.89f});
+    if (dot(forward, moon) > 0.1f) {
+        const auto p = GetWorldToScreen(native(eye + moon * 100), camera);
+        DrawCircleGradient(p, 64,
+                           {138, 167, 234, 84}, {115, 147, 227, 0});
+        DrawCircleV(p, 20, {214, 224, 249, 230});
+        DrawCircleV({p.x + 5, p.y - 4}, 18, {42, 49, 83, 255});
+    }
+    std::uint32_t seed = 14959;
+    auto next = [&seed] {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 16) / 65535.0f;
+    };
+    for (int i = 0; i < (air.low_detail ? 26 : 82); ++i) {
+        const float theta = next() * 2.0f * std::numbers::pi_v<float>;
+        const float y = 0.12f + next() * 0.86f;
+        const float ring = std::sqrt(1.0f - y*y);
+        const Vec3 star{std::cos(theta) * ring, y, std::sin(theta) * ring};
+        if (dot(forward, star) < 0.35f) continue;
+        const auto p = GetWorldToScreen(native(eye + star * 100), camera);
+        DrawCircleV(p, i % 9 == 0 ? 1.6f : 0.9f, {188, 210, 249, 130});
+    }
+}
+
 Vec3 scaled(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 
 struct Basis {
@@ -50,7 +82,8 @@ struct Renderer::Resources {
         Texture2D texture;
     };
 
-    std::vector<std::vector<Vertex>> meshes;
+    struct Mesh { std::vector<Vertex> vertices; float radius = 0; };
+    std::vector<Mesh> meshes;
     std::vector<TextureEntry> textures;
 
     TextureId find(std::string_view name) const {
@@ -72,7 +105,9 @@ Renderer::~Renderer() { release_textures(); }
 
 MeshId Renderer::add_mesh(std::span<const Vertex> triangles) {
     if (triangles.empty() || triangles.size() % 3 != 0) return {};
-    resources_->meshes.emplace_back(triangles.begin(), triangles.end());
+    float squared = 0;
+    for (const auto &v : triangles) squared = std::max(squared, dot(v.position, v.position));
+    resources_->meshes.push_back({{triangles.begin(), triangles.end()}, std::sqrt(squared)});
     return {static_cast<std::uint32_t>(resources_->meshes.size())};
 }
 
@@ -83,6 +118,22 @@ TextureId Renderer::checker_texture(std::string_view name, Rgb a, Rgb b) {
     const Texture2D texture = LoadTextureFromImage(image);
     UnloadImage(image);
     return resources_->store(name, texture);
+}
+
+TextureId Renderer::upload_texture(std::string_view name, int width, int height, std::span<const Rgba> pixels) {
+    if (const auto existing = resources_->find(name); existing.value) return existing;
+    if (!IsWindowReady() || width <= 0 || height <= 0 ||
+        pixels.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return {};
+    static_assert(sizeof(Rgba) == 4);
+    // Raylib's upload function reads the supplied image pixels synchronously.
+    Image image{const_cast<Rgba *>(pixels.data()), width, height, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    const auto id = resources_->store(name, LoadTextureFromImage(image));
+    if (id.value) {
+        auto &texture = resources_->textures[id.value - 1].texture;
+        GenTextureMipmaps(&texture);
+        SetTextureFilter(texture, TEXTURE_FILTER_TRILINEAR);
+    }
+    return id;
 }
 
 TextureId Renderer::load_texture(std::string_view path) {
@@ -102,49 +153,82 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
                            bool axes) const {
     RenderStats stats;
     ClearBackground(color(atmosphere.fog));
-    BeginMode3D({native(view.eye), native(view.target), {0, 1, 0}, view.vertical_fov, CAMERA_PERSPECTIVE});
+    const Camera3D camera{native(view.eye), native(view.target), {0, 1, 0}, view.vertical_fov, CAMERA_PERSPECTIVE};
+    const Vec3 forward = normalized(view.target - view.eye);
+    const Vec3 right = normalized(cross(forward, {0, 1, 0}));
+    const Vec3 up = cross(right, forward);
+    if (atmosphere.night_sky) draw_sky(camera, view.eye, forward, atmosphere);
+    BeginMode3D(camera);
+    const float vertical = std::tan(view.vertical_fov * std::numbers::pi_v<float> / 360.0f);
+    const float horizontal = vertical * static_cast<float>(GetScreenWidth()) /
+                             static_cast<float>(std::max(1, GetScreenHeight()));
+    const float side_padding = std::sqrt(1 + horizontal * horizontal);
+    const float vertical_padding = std::sqrt(1 + vertical * vertical);
     const Vec3 light = normalized(atmosphere.toward_light);
     const float ambient = std::clamp(atmosphere.ambient, 0.0f, 1.0f);
     const float fog_range = std::max(0.001f, atmosphere.fog_end - atmosphere.fog_start);
-    for (auto [entity, transform, instance] : world.view<Transform3D, MeshInstance>()) {
-        (void)entity;
-        if (!instance.visible || instance.mesh.value == 0 || instance.mesh.value > resources_->meshes.size())
-            continue;
-        if (transform.scale.x <= 0 || transform.scale.y <= 0 || transform.scale.z <= 0) continue;
+    const auto pass = [&](bool shadows) {
+        for (auto [entity, transform, instance] : world.view<Transform3D, MeshInstance>()) {
+            (void)entity;
+            if (!instance.visible || instance.mesh.value == 0 || instance.mesh.value > resources_->meshes.size())
+                continue;
+            if (transform.scale.x <= 0 || transform.scale.y <= 0 || transform.scale.z <= 0) continue;
 
-        const Material &material = instance.material;
-        const unsigned int texture = material.texture.value > 0 && material.texture.value <= resources_->textures.size()
-                                    ? resources_->textures[material.texture.value - 1].texture.id
-                                    : rlGetTextureIdDefault();
-        const auto &vertices = resources_->meshes[instance.mesh.value - 1];
-        const Basis basis{rotate({1, 0, 0}, transform.rotation), rotate({0, 1, 0}, transform.rotation),
-                          rotate({0, 0, 1}, transform.rotation)};
-        const Vec3 inv_scale{1.0f / transform.scale.x, 1.0f / transform.scale.y, 1.0f / transform.scale.z};
-        const float emission = std::clamp(material.emission, 0.0f, 1.0f);
-
-        constexpr std::size_t batch_size = 768; // multiple of three, below raylib's default batch capacity
-        for (std::size_t start = 0; start < vertices.size(); start += batch_size) {
-            const auto count = std::min(batch_size, vertices.size() - start);
-            rlCheckRenderBatchLimit(static_cast<int>(count) + 4);
-            rlBegin(RL_TRIANGLES);
-            rlSetTexture(texture);
-            for (const Vertex &vertex : std::span(vertices).subspan(start, count)) {
-                const Vec3 position = transform.position + basis(scaled(vertex.position, transform.scale));
-                const Vec3 normal = normalized(basis(scaled(vertex.normal, inv_scale)));
-                const Vec3 distance = position - view.eye;
-                const float fog = std::clamp((std::sqrt(dot(distance, distance)) - atmosphere.fog_start) / fog_range,
-                                             0.0f, 1.0f);
-                const float diffuse = std::max(0.0f, dot(normal, light));
-                const float intensity = std::lerp(std::lerp(ambient, 1.0f, diffuse), 1.0f, emission);
-                const Rgb lit = shade(material.tint, intensity, atmosphere.fog, fog);
-                rlColor4ub(lit.r, lit.g, lit.b, 255);
-                rlTexCoord2f(vertex.u * material.uv_repeat, vertex.v * material.uv_repeat);
-                rlVertex3f(position.x, position.y, position.z);
+            if (instance.shadow != shadows) continue;
+            const auto &mesh = resources_->meshes[instance.mesh.value - 1];
+            const float radius = mesh.radius * std::max({transform.scale.x, transform.scale.y, transform.scale.z});
+            const Vec3 offset = transform.position - view.eye;
+            const float depth = dot(offset, forward);
+            if ((atmosphere.low_detail && instance.detail) || depth + radius < 0.01f ||
+                depth - radius > atmosphere.fog_end + 28.0f ||
+                std::abs(dot(offset, right)) > depth * horizontal + radius * side_padding ||
+                std::abs(dot(offset, up)) > depth * vertical + radius * vertical_padding) {
+                ++stats.culled;
+                continue;
             }
-            rlEnd();
+
+            const Material &material = instance.material;
+            const unsigned int texture = material.texture.value > 0 && material.texture.value <= resources_->textures.size()
+                                        ? resources_->textures[material.texture.value - 1].texture.id
+                                        : rlGetTextureIdDefault();
+            const auto &vertices = mesh.vertices;
+            const Basis basis{rotate({1, 0, 0}, transform.rotation), rotate({0, 1, 0}, transform.rotation),
+                              rotate({0, 0, 1}, transform.rotation)};
+            const Vec3 inv_scale{1.0f / transform.scale.x, 1.0f / transform.scale.y, 1.0f / transform.scale.z};
+            const float emission = std::clamp(material.emission, 0.0f, 1.0f);
+
+            constexpr std::size_t batch_size = 768; // multiple of three, below raylib's default batch capacity
+            for (std::size_t start = 0; start < vertices.size(); start += batch_size) {
+                const auto count = std::min(batch_size, vertices.size() - start);
+                rlCheckRenderBatchLimit(static_cast<int>(count) + 4);
+                rlBegin(RL_TRIANGLES);
+                rlSetTexture(texture);
+                for (const Vertex &vertex : std::span(vertices).subspan(start, count)) {
+                    const Vec3 position = transform.position + basis(scaled(vertex.position, transform.scale));
+                    const Vec3 normal = normalized(basis(scaled(vertex.normal, inv_scale)));
+                    const Vec3 distance = position - view.eye;
+                    const float fog = std::clamp((std::sqrt(dot(distance, distance)) - atmosphere.fog_start) / fog_range,
+                                                 0.0f, 1.0f);
+                    const float diffuse = std::max(0.0f, dot(normal, light));
+                    const float intensity = std::lerp(std::lerp(ambient, 1.0f, diffuse), 1.0f, emission);
+                    const Rgb lit = shade(material.tint, intensity, atmosphere.fog, fog);
+                    rlColor4ub(lit.r, lit.g, lit.b, 255);
+                    rlTexCoord2f(vertex.u * material.uv_repeat, vertex.v * material.uv_repeat);
+                    rlVertex3f(position.x, position.y, position.z);
+                }
+                rlEnd();
+            }
+            ++stats.meshes;
+            stats.triangles += vertices.size() / 3;
         }
-        ++stats.meshes;
-        stats.triangles += vertices.size() / 3;
+    };
+    pass(false);
+    if (!atmosphere.low_detail) {
+        rlDrawRenderBatchActive();
+        rlDisableDepthMask();
+        pass(true);
+        rlDrawRenderBatchActive();
+        rlEnableDepthMask();
     }
     if (axes) {
         rlSetTexture(rlGetTextureIdDefault());

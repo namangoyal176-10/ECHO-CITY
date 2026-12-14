@@ -1,5 +1,7 @@
 # Step 1C — Native 3D foundation
 
+This page records the Step 1C baseline. See the [Step 1D guide](ECHO_CITY_STEP_1D.md) for current controls, rendering, and audio.
+
 EchoCity is an Apple-silicon macOS prototype built as a native executable. It extends the LambdaEngine2D application and ECS with a separate 3D module. The existing 2D render, input, and physics targets retain their APIs and build settings. The project uses the pinned, patched raylib 6.0 already used by the 2D engine.
 
 ## Architecture

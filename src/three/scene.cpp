@@ -113,7 +113,13 @@ void step_character(CharacterBody &body, const CharacterSettings &settings, Char
     float speed = settings.walk_speed;
     if (body.crouched) speed = settings.crouch_speed;
     else if (input.sprint) speed = settings.sprint_speed;
-    const Vec3 lateral = direction * speed;
+    const Vec3 desired = direction * speed;
+    const Vec3 current{body.velocity.x, 0, body.velocity.z};
+    const Vec3 change = desired - current;
+    const float magnitude = std::sqrt(dot(change, change));
+    const float rate = dot(desired, desired) < dot(current, current) ? settings.braking : settings.acceleration;
+    const float limit = rate * seconds;
+    const Vec3 lateral = rate > 0 && magnitude > limit ? current + change * (limit / magnitude) : desired;
     if (input.jump && body.grounded && !body.crouched) body.velocity.y = settings.jump_speed;
     body.velocity.y -= settings.gravity * seconds;
 
@@ -133,15 +139,44 @@ void CameraRig::look(float delta_yaw, float delta_pitch) {
     pitch = std::clamp(pitch + delta_pitch, -1.40f, 1.40f);
 }
 
+PerspectiveView follow_camera(const CameraRig &rig, Vec3 feet, float eye_height, std::span<const Bounds> solids,
+                              CameraFollow &follow, float frame_seconds) {
+    if (rig.mode == ViewMode::FirstPerson) {
+        follow = {};
+        const Vec3 eye = feet + Vec3{0, eye_height, 0};
+        return {eye, eye + rotate({0,0,-1}, {rig.pitch, rig.yaw, 0}), 72};
+    }
+    const float seconds = std::clamp(frame_seconds, 0.0f, 0.1f);
+    if (!follow.initialized) {
+        follow.height = eye_height;
+        follow.yaw = rig.yaw;
+        follow.pitch = rig.pitch;
+    }
+    const float smoothing = 1.0f - std::exp(-11.0f * seconds);
+    follow.height = std::lerp(follow.height, eye_height, smoothing);
+    // Lower the pivot immediately under a ceiling. Let the standing transition ease upward.
+    follow.height = std::min(follow.height, eye_height);
+    const Vec3 eye = feet + Vec3{0, follow.height, 0};
+    constexpr float turn = 2.f * std::numbers::pi_v<float>;
+    const float rotation_smoothing = 1.0f - std::exp(-20.0f * seconds);
+    follow.yaw = std::remainder(follow.yaw + std::remainder(rig.yaw - follow.yaw, turn) * rotation_smoothing, turn);
+    follow.pitch = std::lerp(follow.pitch, rig.pitch, rotation_smoothing);
+    const Vec3 forward = rotate({0, 0, -1}, {follow.pitch, follow.yaw, 0});
+    const Vec3 right = rotate({1, 0, 0}, {0, follow.yaw, 0});
+    const Vec3 offset = forward * -4.25f + Vec3{0, 0.85f, 0} + right * 0.78f;
+    float allowed = 1;
+    for (const auto solid : solids) allowed = std::min(allowed, camera_fraction(eye, offset, solid));
+    const float desired = allowed < 1.0f ? std::max(0.0f, allowed - 0.025f) : 1.0f;
+    if (!follow.initialized || desired <= follow.fraction) follow.fraction = desired;
+    else follow.fraction = std::lerp(follow.fraction, desired, smoothing);
+    follow.initialized = true;
+    if (follow.fraction < 0.08f) return {eye, eye + forward, 65};
+    return {eye + offset * follow.fraction, eye + forward * 4.0f, 65};
+}
+
 PerspectiveView camera_view(const CameraRig &rig, Vec3 eye, std::span<const Bounds> solids) {
-    const Vec3 forward = rotate({0, 0, -1}, {rig.pitch, rig.yaw, 0});
-    if (rig.mode == ViewMode::FirstPerson) return {eye, eye + forward, 72};
-    const Vec3 right = rotate({1, 0, 0}, {0, rig.yaw, 0});
-    const Vec3 offset = forward * -4.4f + Vec3{0, 0.8f, 0} + right * 0.9f;
-    float fraction = 1;
-    for (const auto solid : solids) fraction = std::min(fraction, camera_fraction(eye, offset, solid));
-    if (fraction < 0.08f) return {eye, eye + forward, 65};
-    return {eye + offset * fraction, eye + forward * 4.0f, 65};
+    CameraFollow follow;
+    return follow_camera(rig, eye, 0, solids, follow, 0);
 }
 
 } // namespace lam::three

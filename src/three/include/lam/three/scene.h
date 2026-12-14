@@ -65,6 +65,8 @@ struct CharacterSettings {
     float crouch_speed = 2.2f;
     float gravity = 21.0f;
     float jump_speed = 7.3f;
+    float acceleration = 0; // zero preserves immediate velocity changes
+    float braking = 0;
 };
 
 float body_height(const CharacterBody &body, const CharacterSettings &settings);
@@ -85,6 +87,17 @@ struct PerspectiveView {
     Vec3 target;
     float vertical_fov = 65.0f; // degrees, as used by the native camera
 };
+
+struct CameraFollow {
+    float fraction = 1;
+    float height = 0;
+    float yaw = 0;
+    float pitch = 0;
+    bool initialized = false;
+};
+
+PerspectiveView follow_camera(const CameraRig &rig, Vec3 feet, float eye_height, std::span<const Bounds> solids,
+                              CameraFollow &follow, float frame_seconds);
 
 PerspectiveView camera_view(const CameraRig &rig, Vec3 eye, std::span<const Bounds> solids);
 

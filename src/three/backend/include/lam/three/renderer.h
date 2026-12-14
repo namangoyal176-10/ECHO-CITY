@@ -15,6 +15,10 @@ struct Rgb {
     std::uint8_t b = 255;
 };
 
+struct Rgba {
+    std::uint8_t r, g, b, a;
+};
+
 struct MeshId { std::uint32_t value = 0; };
 struct TextureId { std::uint32_t value = 0; };
 
@@ -29,6 +33,8 @@ struct MeshInstance {
     MeshId mesh;
     Material material;
     bool visible = true;
+    bool detail = false;
+    bool shadow = false;
 };
 
 struct Atmosphere {
@@ -37,11 +43,14 @@ struct Atmosphere {
     float ambient = 0.50f;
     float fog_start = 16;
     float fog_end = 88;
+    bool night_sky = false;
+    bool low_detail = false;
 };
 
 struct RenderStats {
     std::size_t meshes = 0;
     std::size_t triangles = 0;
+    std::size_t culled = 0;
 };
 
 // Main-thread renderer, scoped to one native window. Meshes are CPU-owned triangle lists.
@@ -55,6 +64,7 @@ public:
 
     MeshId add_mesh(std::span<const Vertex> triangles);
     TextureId checker_texture(std::string_view name, Rgb a, Rgb b);
+    TextureId upload_texture(std::string_view name, int width, int height, std::span<const Rgba> pixels);
     TextureId load_texture(std::string_view path);
     void release_textures();
 

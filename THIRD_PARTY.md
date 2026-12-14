@@ -40,5 +40,8 @@ scripts (standard library only), in `tools/` or next to a demo's `main.cpp`. The
 sounds and music of Pathar, Lantern Run and Apple Trail were made by the engine's author. No
 third-party asset packs or fonts are used; text uses the engine's built-in 6x8 pixel font.
 
-The EchoCity prototype generates its city geometry and pavement texture in code. Its HUD uses
-raylib's built-in font.
+EchoCity generates its city and Raven geometry, pavement and facade textures, sign glyphs, and
+shadow masks in `games/echocity/art.cpp` and the adjoining scene code. The footstep, jump,
+landing, wind, and ambient drone audio are original procedural synthesis from
+`games/echocity/soundscape.cpp`. Its HUD uses raylib's built-in font. No additional asset packs or
+audio libraries are required.
