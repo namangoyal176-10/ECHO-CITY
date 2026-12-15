@@ -41,7 +41,7 @@ const char *label(A action,const MobileSettings &settings,const Expedition &expe
         case A::Music: return TextFormat("MUSIC  %d%%",static_cast<int>(std::round(settings.audio.music*100.f)));
         case A::Effects: return TextFormat("SFX  %d%%",static_cast<int>(std::round(settings.audio.effects*100.f)));
         case A::Mute: return settings.audio.muted ? "UNMUTE":"MUTE";
-        case A::Rain: return settings.rain ? "RAIN  ON":"RAIN  OFF";
+        case A::Rain: return weather_name(settings.weather);
         case A::Help: return "CONTROLS";
         case A::Settings: return "SETTINGS";
         case A::Brightness: return TextFormat("LIGHT %d",settings.brightness+1);
@@ -69,8 +69,9 @@ void map(const City &city,const Exploration &exploration,const Expedition &exped
          Vec3 feet,float yaw,bool expanded,int font) {
     panel(box);
     const bool under=feet.y<-1.5f;
-    const float ratio=box.width/(under ? 57.f:177.f);
-    const Vec3 center=under ? Vec3{35,0,62}:Vec3{};
+    const auto focus=map_focus(feet,expanded,city.expanded,under);
+    const float ratio=box.width/focus.span;
+    const Vec3 center=focus.center;
     const auto point=[&](Vec3 p) {
         return Vector2{box.x+box.width*.5f+(p.x-center.x)*ratio,
                        box.y+box.height*.5f+(p.z-center.z)*ratio};
@@ -85,15 +86,26 @@ void map(const City &city,const Exploration &exploration,const Expedition &exped
         for (const auto &bounds:city.solids)
             if (bounds.max.y>=-4.13f && bounds.max.y<=-3.76f && bounds.min.z>43) plot(bounds);
     } else for (const auto &road:city.roads) plot(road);
-    for (std::size_t i=0;i<landmarks.size();++i) {
+    if (expanded && city.expanded && !under)
+        for (const auto &district:city_districts) {
+            const auto p=point(district.center+Vec3{0,0,-27});
+            DrawText(district.name.data(),static_cast<int>(p.x)-MeasureText(district.name.data(),font)/2,
+                     static_cast<int>(p.y),font,cyan);
+        }
+    for (std::size_t i=0;i<(city.expanded ? landmarks.size():original_landmark_count);++i) {
         if (city.practice) break;
         const auto &site=landmarks[i];
         if ((site.secret && !exploration.known(i)) || under!=(site.location.y<-1.5f)) continue;
         const auto p=point(site.location);
         DrawCircleV(p,site.checkpoint ? 3.5f:2.5f,exploration.known(i) ? cyan:purple);
-        if (expanded) text(site.name.data(),p.x+5,p.y-3,font,white);
+        if (expanded && (under || i<original_landmark_count || exploration.known(i)))
+            text(site.name.data(),p.x+5,p.y-3,font,white);
     }
-    if (under && expedition.signal!=SignalStage::Complete) {
+    if (!under && city.expanded) {
+        const auto exit=point({28,0,234});
+        DrawPolyLines(exit,3,4,0,purple);
+    }
+    if (under && expedition.signal!=SignalStage::Complete && district_at(feet)!=6) {
         const auto relay=point(signal_relay);
         DrawCircleV(relay,4,purple);
         if (expanded) text("Rainline relay",relay.x+5,relay.y-3,font,purple);
@@ -231,6 +243,8 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
             text(TextFormat("RECOVERIES  %u",expedition.recovered),cx-144*s,cy-30*s,small,white);
             text(TextFormat("ASTER CARD %s   RAINLINE CARD %s",expedition.has_card() ? "YES":"--",
                             expedition.taken(24) ? "YES":"--"),cx-144*s,cy-10*s,small,purple);
+            text(TextFormat("QUARANTINE CARD %s",expedition.taken(quarantine_card) ? "YES":"--"),
+                 cx-144*s,cy+11*s,small,purple);
         }
     }
     for (const auto &button:layout.controls()) {

@@ -56,7 +56,7 @@ void EchoVision::record(ScanHit hit) {
 }
 
 int ScanIndex::cell(float p) {
-    return std::clamp(static_cast<int>(std::floor((p+96.f)/12.f)),0,dimension-1);
+    return std::clamp(static_cast<int>(std::floor((p+288.f)/12.f)),0,dimension-1);
 }
 
 void ScanIndex::build(std::span<const Action> actions) {
@@ -74,6 +74,7 @@ void ScanIndex::reveal(EchoVision &echo,std::span<const Action> actions,const Ex
             for (auto i:cells_[static_cast<std::size_t>(z*dimension+x)]) {
                 const auto &a=actions[i];
                 if (collectible(a.kind) && expedition.taken(a.token)) continue;
+                if (a.discover_site==shelter_index && p.y>-1.4f) continue;
                 if ((a.signal_gate==1 && (expedition.signal==SignalStage::Trace || p.y>-1.4f)) ||
                     (a.signal_gate==2 && expedition.signal<SignalStage::FindCard) ||
                     (a.kind==Use::SignalCard && expedition.signal<SignalStage::FindCard) ||
@@ -82,11 +83,12 @@ void ScanIndex::reveal(EchoVision &echo,std::span<const Action> actions,const Ex
                 switch (a.kind) {
                     case Use::Door: kind=a.signal_gate==1 ? ScanKind::Secret:ScanKind::Door; break;
                     case Use::Health: case Use::Energy: case Use::Cache: kind=ScanKind::Resource; break;
-                    case Use::Card: case Use::Data: case Use::Nexus: case Use::SignalCard:
+                    case Use::Card: case Use::DistrictCard: case Use::Data: case Use::Nexus: case Use::SignalCard:
                     case Use::SignalRelay: case Use::Fragment: kind=ScanKind::Objective; break;
                     case Use::Checkpoint: kind=ScanKind::Checkpoint; break;
                     default: break;
                 }
+                if (a.discover_site) kind=ScanKind::Secret;
                 echo.record({a.point,kind,i,a.label,0,collectible(a.kind) ? a.token:64u});
             }
         }

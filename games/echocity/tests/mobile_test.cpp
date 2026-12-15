@@ -96,7 +96,7 @@ TEST_CASE("Private-directory saves and settings round trip and reject malformed 
     struct Clean { std::filesystem::path dir; ~Clean() { std::filesystem::remove_all(dir); } } clean{dir};
     const auto settings_file=lam::join_path(dir.string(),"mobile-settings-v1.txt");
     const auto progress_file=lam::join_path(dir.string(),"exploration-v1.txt");
-    MobileSettings settings{.quality=Quality::High,.fps=60,.distance=2,.audio={.40f,.65f,.20f,true},.rain=true};
+    MobileSettings settings{.quality=Quality::High,.fps=60,.distance=2,.audio={.40f,.65f,.20f,true},.weather=Weather::Storm};
     REQUIRE(lam::write_file_atomic(settings_file,serialize_mobile_settings(settings)));
     const auto raw=lam::read_file(settings_file);
     REQUIRE(raw);
@@ -104,7 +104,7 @@ TEST_CASE("Private-directory saves and settings round trip and reject malformed 
     REQUIRE(saved);
     CHECK(saved->quality==Quality::High);
     CHECK(saved->fps==60);
-    CHECK(saved->rain);
+    CHECK(saved->weather==Weather::Storm);
     CHECK(saved->audio.master==doctest::Approx(.40f));
     CHECK(saved->audio.muted);
     CHECK(saved->fog_distance()==100);
@@ -154,7 +154,7 @@ TEST_CASE("Mobile settings migration retains legacy controls and rejects invalid
     const auto legacy=echo::parse_mobile_settings("ECHO_MOBILE_1 1 60 2 .6 .4 .8 0 1");
     REQUIRE(legacy);
     CHECK(legacy->fps==60);
-    CHECK(legacy->rain);
+    CHECK(legacy->weather==Weather::Rain);
     CHECK(legacy->camera_scale()==doctest::Approx(.0048f));
     auto updated=*legacy;
     updated.scale=2;

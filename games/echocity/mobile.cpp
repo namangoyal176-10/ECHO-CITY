@@ -187,8 +187,8 @@ float MobileSettings::button_opacity() const {
 std::string serialize_mobile_settings(const MobileSettings &settings) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    out<<"ECHO_MOBILE_3 "<<static_cast<int>(settings.quality)<<' '<<settings.fps<<' '<<settings.distance<<' '
-       <<settings.audio.master<<' '<<settings.audio.music<<' '<<settings.audio.effects<<' '<<settings.audio.muted<<' '<<settings.rain<<' '<<settings.brightness<<' '<<settings.sensitivity<<' '<<settings.opacity
+    out<<"ECHO_MOBILE_4 "<<static_cast<int>(settings.quality)<<' '<<settings.fps<<' '<<settings.distance<<' '
+       <<settings.audio.master<<' '<<settings.audio.music<<' '<<settings.audio.effects<<' '<<settings.audio.muted<<' '<<static_cast<unsigned>(settings.weather)<<' '<<settings.brightness<<' '<<settings.sensitivity<<' '<<settings.opacity
        <<' '<<settings.scale<<' '<<settings.effects<<' '<<settings.vertical<<' '<<settings.smoothing
        <<' '<<settings.boom<<' '<<settings.dead_zone<<' '<<settings.invert<<'\n';
     return out.str();
@@ -201,13 +201,13 @@ std::optional<MobileSettings> parse_mobile_settings(std::string_view text) {
     int quality=0,muted=0,rain=0,invert=0;
     MobileSettings settings;
     if (!(in>>version>>quality>>settings.fps>>settings.distance>>settings.audio.master
-          >>settings.audio.music>>settings.audio.effects>>muted>>rain) || (version!="ECHO_MOBILE_1" && version!="ECHO_MOBILE_2" && version!="ECHO_MOBILE_3") ||
+          >>settings.audio.music>>settings.audio.effects>>muted>>rain) || (version!="ECHO_MOBILE_1" && version!="ECHO_MOBILE_2" && version!="ECHO_MOBILE_3" && version!="ECHO_MOBILE_4") ||
         quality<0 || quality>2 || (settings.fps!=30 && settings.fps!=60) ||
-        settings.distance<0 || settings.distance>2 || muted<0 || muted>1 || rain<0 || rain>1) return {};
+        settings.distance<0 || settings.distance>2 || muted<0 || muted>1 || rain<0 || rain>(version=="ECHO_MOBILE_4" ? 3:1)) return {};
     if (version!="ECHO_MOBILE_1" && !(in>>settings.brightness>>settings.sensitivity>>settings.opacity
                                     >>settings.scale>>settings.effects)) return {};
     settings.vertical=settings.sensitivity;
-    if (version=="ECHO_MOBILE_3" && (!(in>>settings.vertical>>settings.smoothing>>settings.boom>>settings.dead_zone>>invert)
+    if ((version=="ECHO_MOBILE_3" || version=="ECHO_MOBILE_4") && (!(in>>settings.vertical>>settings.smoothing>>settings.boom>>settings.dead_zone>>invert)
                                      || invert<0 || invert>1)) return {};
     settings.invert=invert!=0;
     if (in>>extra) return {};
@@ -217,7 +217,7 @@ std::optional<MobileSettings> parse_mobile_settings(std::string_view text) {
         if (!std::isfinite(volume) || volume<0 || volume>1) return {};
     settings.quality=static_cast<Quality>(quality);
     settings.audio.muted=muted!=0;
-    settings.rain=rain!=0;
+    settings.weather=static_cast<Weather>(rain);
     return settings;
 }
 

@@ -110,7 +110,7 @@ struct Session {
     bool capturing = false;
     bool debug = false;
     Quality quality=Quality::Medium;
-    bool rain=false;
+    Weather weather=Weather::Clear;
     bool expanded_map=false;
     bool interact=false;
     bool include_pose=false;
@@ -129,7 +129,8 @@ void setup(lam::Ctx &ctx) {
     const auto &options = ctx.app().options();
     session.smoke = options.has("--smoke");
     session.quality=options.has("--low") ? Quality::Low : options.has("--high") ? Quality::High : Quality::Medium;
-    session.rain=options.has("--rain");
+    session.weather=options.has("--storm") ? Weather::Storm:options.has("--fog") ? Weather::Fog:
+                    options.has("--rain") ? Weather::Rain:Weather::Clear;
     session.yard_drill=options.has("--yard-drill");
     session.echo_smoke=options.has("--echo-smoke");
     session.signal_drill=options.has("--signal-drill") || session.echo_smoke;
@@ -155,7 +156,7 @@ void setup(lam::Ctx &ctx) {
         else if (stored) LAM_LOG_WARN("Android settings file is invalid; using safe defaults");
     }
     session.quality=session.mobile.quality;
-    session.rain=session.mobile.rain;
+    session.weather=session.mobile.weather;
     session.audio_settings=session.mobile.audio;
     if (graphics) SetTargetFPS(session.mobile.fps);
 #else
@@ -230,6 +231,7 @@ void setup(lam::Ctx &ctx) {
             }
         }
     }
+    stream_city(world,session.city,world.get<Player>(session.player).body.feet,session.weather);
     if (session.sound_enabled) session.audio.start();
 #ifdef __ANDROID__
     session.audio.suspend(true);
@@ -278,7 +280,11 @@ void desktop_input(lam::Ctx &ctx) {
             if (IsKeyPressed(KEY_F2)) session.quality=static_cast<Quality>((static_cast<unsigned>(session.quality)+1u)%3u);
             if (IsKeyPressed(KEY_M) && session.sound_enabled)
                 session.audio_settings.muted=!session.audio_settings.muted;
-            if (IsKeyPressed(KEY_R)) session.rain=!session.rain;
+            if (IsKeyPressed(KEY_R)) {
+                session.weather=next_weather(session.weather);
+                session.notification=weather_name(session.weather);
+                session.notice_until=3;
+            };
             if (IsKeyPressed(KEY_I)) session.inventory=!session.inventory;
             if (!app.paused()) {
                 session.use_health|=IsKeyPressed(KEY_H);
@@ -480,7 +486,7 @@ void mobile_input(lam::Ctx &ctx) {
         if (input.hit(A::Music)) cycle(settings.audio.music);
         if (input.hit(A::Effects)) cycle(settings.audio.effects);
         if (input.hit(A::Mute)) settings.audio.muted=!settings.audio.muted;
-        if (input.hit(A::Rain)) settings.rain=!settings.rain;
+        if (input.hit(A::Rain)) settings.weather=next_weather(settings.weather);
         if (input.hit(A::Brightness)) settings.brightness=(settings.brightness+1)%3;
         if (input.hit(A::Sensitivity)) settings.sensitivity=(settings.sensitivity+1)%3;
         if (input.hit(A::Opacity)) settings.opacity=(settings.opacity+1)%3;
@@ -490,7 +496,7 @@ void mobile_input(lam::Ctx &ctx) {
                              action_bit(A::Master)|action_bit(A::Music)|action_bit(A::Effects)|action_bit(A::Mute)|action_bit(A::Rain)|action_bit(A::Brightness)|
                              action_bit(A::Sensitivity)|action_bit(A::Opacity)|action_bit(A::Scale)|action_bit(A::EffectsQuality))) {
             session.quality=settings.quality;
-            session.rain=settings.rain;
+            session.weather=settings.weather;
             session.audio_settings=settings.audio;
             session.mobile_settings_dirty=true;
             save_mobile_settings(session);
@@ -537,9 +543,9 @@ void game_input(lam::Ctx &ctx) {
 #endif
 
     const auto &player=ctx.world().get<Player>(session.player);
-    session.audio.set_listener(player.body.feet,session.camera.yaw,locate_interior(player.body.feet).indoors);
+    session.audio.set_listener(player.body.feet,session.camera.yaw,locate_interior(player.body.feet).indoors || expansion_shelter(player.body.feet));
     constexpr std::array suspense{0.f,.41f,.76f,1.f};
-    session.audio.update(session.audio_settings,app.paused(),session.rain,ctx.time().frame_dt,
+    session.audio.update(session.audio_settings,app.paused(),session.weather,ctx.time().frame_dt,
                          player.operator_state.health,suspense[static_cast<unsigned>(session.security.threat())]);
 }
 
@@ -644,7 +650,9 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                 player.body.feet.x>building_plans[3].center.x+2.f;
             if (!session.expedition.allowed(action) || (action.nexus_access && !quiet && !occupied)) {
                 reply=Reply::Denied;
-                notify(session,action.signal_gate ? "Rainline access card required":
+                notify(session,action.required_token==quarantine_card ? "Quarantine access card required":
+                               action.required_token==south_shelter_token ? "Use Echo Vision to decode this gate":
+                               action.signal_gate ? "Rainline access card required":
                                action.nexus_access ? "NEXUS interlock engaged. Break surveillance.":
                                                      "Restricted archive. Aster clearance card required.");
             } else {
@@ -751,7 +759,7 @@ void tick_echo(Session &session,Player &player,float dt) {
                 session.audio.emit({SoundCue::EchoWave,origin,.71f,true});
                 session.security.echo_noise(player.body.feet,tuning.noise);
                 session.scans.reveal(vision,session.city.actions,session.expedition,tuning.radius);
-                for (std::size_t i=0;i<landmarks.size();++i) {
+                for (std::size_t i=0;i<original_landmark_count;++i) {
                     if (landmarks[i].secret && !session.exploration.known(i))
                         vision.record({landmarks[i].location+Vec3{0,.75f,0},ScanKind::Secret,
                                        session.city.actions.size()+i,landmarks[i].name});
@@ -818,7 +826,15 @@ void tick_echo(Session &session,Player &player,float dt) {
             resource=true;
         }
         if (hit.kind==ScanKind::Secret) {
-            const bool route=hit.id<session.city.actions.size() && session.city.actions[hit.id].signal_gate==1;
+            const Action *action=hit.id<session.city.actions.size() ? &session.city.actions[hit.id]:nullptr;
+            const bool route=action && action->signal_gate==1;
+            if (!route && action && action->discover_site && discover_echo_site(session.expedition,session.exploration,*action)) {
+                echo_feedback(session,action->discover_site==shelter_index ? "Hidden shelter unlocked. Use the gate.":
+                    "Rooftop cache mapped.",SoundCue::EchoSecret,hit.point,true);
+                session.progress_dirty=true;
+                save_progress(session);
+                secret=true;
+            }
             if (route && vision.origin().y<-1.5f && session.expedition.reveal_route()) {
                 echo_feedback(session,"Concealed route found. USE the maintenance wall.",SoundCue::EchoSecret,hit.point,true);
                 session.progress_dirty=true;
@@ -979,6 +995,7 @@ void update_view(lam::Ctx &ctx) {
     session.first_person |= first_person;
     session.third_person |= !first_person;
     if (!ctx.app().platform().has_gpu() && !session.include_pose) return;
+    stream_city(world,session.city,player.body.feet,session.weather);
     const bool paused = ctx.app().paused();
     const float alpha = paused ? 1.f : ctx.time().alpha;
     const Vec3 feet = player.previous + (player.body.feet - player.previous) * alpha;
@@ -987,10 +1004,10 @@ void update_view(lam::Ctx &ctx) {
     session.pose_time += static_cast<double>(dt);
     const auto near=near_solids(session,feet);
     auto camera=session.camera;
-    if (locate_interior(feet).indoors || feet.y<-1.5f) camera.boom=2.10f;
+    if (locate_interior(feet).indoors || expansion_shelter(feet) || feet.y<-1.5f) camera.boom=2.10f;
 #ifdef __ANDROID__
     camera.rotation_rate=session.mobile.camera_rate();
-    if (!locate_interior(feet).indoors && feet.y>=-.4f) camera.boom=session.mobile.camera_boom();
+    if (!locate_interior(feet).indoors && !expansion_shelter(feet) && feet.y>=-.4f) camera.boom=session.mobile.camera_boom();
 #endif
     session.view=follow_camera(camera,feet,height-.10f,near,session.follow,dt);
     const bool body_visible=!first_person && session.follow.fraction>=.20f;
@@ -1045,10 +1062,24 @@ void render(lam::Ctx &ctx) {
     if (session.mobile.effects==0) effects=Quality::Low;
     if (session.mobile.effects==2) effects=Quality::High;
 #endif
+    const bool inside=place.indoors || expansion_shelter(p);
+    const auto weather=weather_profile(session.weather);
+    if (inside && !place.indoors) ambient+=.11f;
+    const auto region=district_at(p);
+    if (!inside && !underground) {
+        if (region==2 || region==4) fog={75,65,83};
+        if (region==5 || region==6) fog={53,72,91};
+        if (session.weather==Weather::Fog) fog={83,94,110};
+        if (session.weather==Weather::Storm && effects!=Quality::Low) {
+            const auto phase=std::fmod(session.pose_time,19.2);
+            if (phase>18.95) ambient+=static_cast<float>((19.2-phase)*.32);
+        }
+    }
     Atmosphere air{.fog = fog,
                          .toward_light = {-.44f,.81f,-.35f}, .ambient = ambient,
-                         .fog_start = underground ? 8.f:23.f, .fog_end = underground ? 39.f:fog_distance,
-                         .night_sky = !underground && !place.indoors, .low_detail = session.quality==Quality::Low,
+                         .fog_start = underground ? 8.f:23.f,
+                         .fog_end = underground ? 39.f:inside ? fog_distance:std::max(36.f,fog_distance*weather.range),
+                         .night_sky = !underground && !inside, .low_detail = session.quality==Quality::Low,
                          .interior_id=place.indoors ? place.building:-1,.interior_floor=place.floor,
                          .pulse={session.vision.origin(),session.vision.wave(),.76f*session.vision.opacity()}};
     const bool distort=session.echo_distortion.begin(session.vision,effects,resolution_scale);
@@ -1059,7 +1090,7 @@ void render(lam::Ctx &ctx) {
     const bool sheltered=(p.x>-76 && p.x<-56 && p.z>7 && p.z<22 && p.y<3.7f) ||
                          (p.x>50 && p.x<66 && p.z>8 && p.z<24 && p.y<4.7f);
     if (distort) session.echo_distortion.end(session.vision);
-    if (session.rain && !underground && !sheltered && !place.indoors) draw_weather(session.pose_time,effects);
+    if (!underground && !sheltered && !inside) draw_weather(session.pose_time,effects,session.weather);
 #if defined(__ANDROID__) && !defined(NDEBUG)
     if (ctx.app().paused() || !session.mobile_lifecycle.playable) {
         session.mobile_sample_frames=0;
@@ -1191,8 +1222,9 @@ int smoke_result(lam::App &app) {
                 player.body.grounded, cameras, session.spent_energy, session.stats.meshes,
                 session.stats.triangles, session.stats.culled);
     const bool rendered = !app.platform().has_gpu() || session.stats.meshes > 15;
-    std::printf("World: %.0f square metres, %zu colliders, %u discovered\n",
-                surface_area,session.city.solids.size(),session.exploration.count());
+    const float area=session.city.expanded ? (city_limits.max.x-city_limits.min.x)*(city_limits.max.z-city_limits.min.z):surface_area;
+    std::printf("World: %.0f square metres, %zu colliders, %u original discoveries\n",
+                area,session.city.solids.size(),session.exploration.count());
     std::printf("Interiors: %zu rooms, %zu floors, %zu stair flights, %zu elevators, %zu interactions\n",
                 session.city.interior_rooms,session.city.interior_floors,session.city.interior_stairs,
                 session.city.lifts.size(),session.city.actions.size());

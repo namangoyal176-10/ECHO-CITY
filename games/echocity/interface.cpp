@@ -124,9 +124,10 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
     framed(panel);
     const float inset=7.f;
     const Rectangle map{x+inset,y+inset,size-2*inset,size-2*inset};
-    const float scale=std::min(map.width/162.f,map.height/172.f);
+    const auto focus=map_focus(feet,expanded,city.expanded,underground);
+    const float scale=std::min(map.width,map.height)/focus.span;
     const auto point=[&](Vec3 p) {
-        return Vector2{map.x+map.width*.5f+p.x*scale,map.y+map.height*.5f+(p.z+1)*scale};
+        return Vector2{map.x+map.width*.5f+(p.x-focus.center.x)*scale,map.y+map.height*.5f+(p.z-focus.center.z)*scale};
     };
     const auto stamp=[&](Bounds b,Color tint) {
         const Vector2 a=point(b.min),c=point(b.max);
@@ -144,16 +145,29 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
             if (b.min.y<=.1f && b.max.y>2.1f && w>2.f && d>2.f && w<30 && d<35) stamp(b,mass);
         }
     }
-    for (std::size_t i=0;i<landmarks.size();++i) {
+    if (expanded && city.expanded && !underground)
+        for (const auto &district:city_districts) {
+            const auto p=point(district.center+Vec3{0,0,-27});
+            DrawText(district.name.data(),static_cast<int>(p.x)-MeasureText(district.name.data(),11)/2,
+                     static_cast<int>(p.y),11,cyan);
+        }
+    for (std::size_t i=0;i<(city.expanded ? landmarks.size():original_landmark_count) && !city.practice;++i) {
         const auto &landmark=landmarks[i];
         const bool known=exploration.known(i);
         if (landmark.secret && !known) continue;
         if (underground!=(landmark.location.y<-1.f)) continue;
         const auto p=point(landmark.location);
         DrawCircleV(p,i==exploration.checkpoint_index ? 4.5f:3.f,known ? cyan:target);
-        if (expanded) DrawText(landmark.name.data(),static_cast<int>(p.x)+6,static_cast<int>(p.y)-4,10,text);
+        if (expanded && (underground || i<original_landmark_count || known)) DrawText(landmark.name.data(),static_cast<int>(p.x)+6,static_cast<int>(p.y)-4,10,text);
     }
-    if (!underground) {
+    if (underground) {
+        for (const auto &action:city.actions) {
+            const bool active=(action.kind==Use::SignalRelay && expedition.signal<SignalStage::FindCard) ||
+                              (action.kind==Use::SignalCard && expedition.signal==SignalStage::FindCard) ||
+                              (action.kind==Use::Fragment && expedition.signal==SignalStage::RecoverFragment);
+            if (active) DrawPolyLines(point(action.point),4,5,0,target);
+        }
+    } else {
         const auto marker=[&](Vec3 world,Color tint,const char *label) {
             const auto p=point(world);
             DrawCircleV(p,expanded ? 3.7f:2.4f,tint);
@@ -230,7 +244,7 @@ void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,st
     if (!inventory) return;
     const float x=static_cast<float>(width)*.5f-142.f;
     const float y=static_cast<float>(height)*.5f-78.f;
-    framed({x,y,284,171});
+    framed({x,y,284,188});
     const int left=static_cast<int>(x)+14, top=static_cast<int>(y)+12;
     DrawText("RAVEN  /  INVENTORY",left,top,17,cyan);
     DrawText(TextFormat("Medkits  %u   [H] Use",expedition.health_supplies),left,top+28,14,text);
@@ -243,6 +257,8 @@ void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,st
              expedition.nexus==NexusStage::Complete ? "DELIVERED":"MISSING"),left,top+112,14,text);
     DrawText(TextFormat("Rainline fragment  %s",expedition.signal==SignalStage::ReturnFragment ? "CARRIED":
                        expedition.signal==SignalStage::Complete ? "DELIVERED":"MISSING"),left,top+133,14,text);
+    DrawText(TextFormat("Quarantine access card  %s",expedition.taken(quarantine_card) ? "ACQUIRED":"MISSING"),
+             left,top+154,14,text);
 }
 
 void draw_security(Detection alert,float flash,bool debug,std::size_t active) {
@@ -261,17 +277,20 @@ void draw_security(Detection alert,float flash,bool debug,std::size_t active) {
     if (debug) DrawText(TextFormat("Active security units: %u",static_cast<unsigned>(active)),x,154,12,text);
 }
 
-void draw_weather(double time,Quality quality) {
+void draw_weather(double time,Quality quality,Weather weather) {
+    const auto air=weather_profile(weather);
+    if (air.rain==0) return;
     const int width=GetScreenWidth(),height=GetScreenHeight();
     if (width<=0 || height<=0) return;
     const float w=static_cast<float>(width),h=static_cast<float>(height);
     const float phase=static_cast<float>(std::fmod(time,171.0));
-    const unsigned count=quality==Quality::Low ? 34u:quality==Quality::High ? 104u:68u;
+    const auto budget=quality==Quality::Low ? 34.f:quality==Quality::High ? 104.f:68.f;
+    const auto count=static_cast<unsigned>(budget*air.rain);
     for (unsigned i=0;i<count;++i) {
         const float n=static_cast<float>(i);
-        const float x=std::fmod(w+n*297.71f+phase*(31.f+static_cast<float>(i%7)*6.f),w);
+        const float x=std::fmod(w+n*297.71f+phase*air.wind*(45.f+static_cast<float>(i%7)*8.f),w);
         const float y=std::fmod(h+n*131.29f+phase*(395.f+static_cast<float>(i%6)*71.f),h);
-        DrawLineV({x,y},{x-4.f,y-13.f-static_cast<float>(i%8)},{132,182,217,60});
+        DrawLineV({x,y},{x-7.f*air.wind,y-13.f-static_cast<float>(i%8)},{132,182,217,60});
     }
 }
 

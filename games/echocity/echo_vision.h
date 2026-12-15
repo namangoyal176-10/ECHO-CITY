@@ -53,7 +53,7 @@ public:
     void build(std::span<const Action> actions);
     void reveal(EchoVision &echo,std::span<const Action> actions,const Expedition &expedition,float radius) const;
 private:
-    static constexpr int dimension=16;
+    static constexpr int dimension=48;
     static int cell(float p);
     std::array<std::vector<std::size_t>,dimension*dimension> cells_;
 };

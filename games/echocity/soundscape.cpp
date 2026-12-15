@@ -173,10 +173,12 @@ void Soundscape::movement(MovementEvents events,Surface surface,bool sprinting,V
     if (events.landed) emit({SoundCue::Land,feet,std::min(.85f,.27f+.045f*events.impact),false});
 }
 
-void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,float dt,float health,float danger) {
+void Soundscape::update(const AudioSettings &settings,bool paused,Weather weather,float dt,float health,float danger) {
     if (suspended_ || !IsAudioStreamValid(stream_)) return;
     dt=std::clamp(dt,0.f,.1f);
-    const Zone zone=audio_zone(listener_-Vec3{0,1.5f,0});
+    const Vec3 feet=listener_-Vec3{0,1.5f,0};
+    const Zone zone=audio_zone(feet);
+    const auto air=weather_profile(weather);
     zone_.step(zone,dt);
     zone_.shelter(indoors_,dt);
     tension_=std::lerp(tension_,std::clamp(danger,0.f,1.f),1.f-std::exp(-1.35f*dt));
@@ -184,7 +186,7 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
     master_=std::lerp(master_,settings.muted ? 0.f:settings.master,change);
     music_gain_=std::lerp(music_gain_,settings.music*(paused?.45f:1.f),change);
     effects_gain_=std::lerp(effects_gain_,settings.effects*(paused?.40f:1.f),change);
-    rain_gain_=std::lerp(rain_gain_,rain && zone!=Zone::Metro && !indoors_ ? .42f:0.f,change);
+    rain_gain_=std::lerp(rain_gain_,zone!=Zone::Metro && !indoors_ ? air.rain*.52f:0.f,change);
 
     if (!paused) {
         environment_clock_-=dt;
@@ -198,9 +200,10 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
             environment_clock_=3.f+static_cast<float>(cycle_%6);
             if (indoors_) emit({cycle_%3==0 ? SoundCue::Drip:SoundCue::Machinery,
                                 listener_+Vec3{4,-.4f,-3.f},.31f});
-            else if (zone==Zone::Metro) emit({SoundCue::Drip,{20,-2.8f,60},.65f});
-            else if (zone==Zone::Works) emit({SoundCue::Machinery,{61,1,17},.69f});
-            else if (rain && cycle_%4==0) emit({SoundCue::Thunder,listener_+Vec3{11,6,13},.89f});
+            else if (zone==Zone::Metro) emit({SoundCue::Drip,listener_+Vec3{3,1,6},.59f});
+            else if (weather==Weather::Storm && cycle_%3==0) emit({SoundCue::Thunder,listener_+Vec3{11,6,13},.85f});
+            else if (zone==Zone::Works) emit({cycle_%3==0 ? SoundCue::Radio:SoundCue::Machinery,
+                                            listener_+Vec3{9,.5f,7},.67f});
             else emit({cycle_%3==0 ? SoundCue::Radio:SoundCue::Robot,
                        listener_+Vec3{cycle_%2==0 ? -12.f:13.f,1,-9},.55f});
         }
@@ -218,6 +221,7 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
         for (int i=0;i<refill_frames_;++i,++frame_) {
             const std::size_t loop=frame_%rain_.size();
             float bed_sample=rain_[loop]*rain_gain_;
+            if (!indoors_ && zone!=Zone::Metro) bed_sample+=rain_[(loop+491)%rain_.size()]*air.wind*.048f;
             for (std::size_t z=0;z<ambience_.size();++z)
                 bed_sample+=zone_.weights[z]*ambience_[z][loop];
             bed_sample=bed_sample*(1.f-.83f*zone_.indoor)+ventilation_[loop]*zone_.indoor*.65f;

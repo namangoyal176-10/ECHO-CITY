@@ -27,6 +27,6 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
 void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,std::string_view notice,
                   bool inventory,bool paused);
 void draw_security(Detection alert,float flash,bool debug,std::size_t active);
-void draw_weather(double time,Quality quality);
+void draw_weather(double time,Quality quality,Weather weather);
 
 } // namespace echo

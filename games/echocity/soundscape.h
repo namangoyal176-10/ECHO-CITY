@@ -15,7 +15,7 @@ class Soundscape {
 public:
     void start();
     void set_listener(Vec3 feet,float yaw,bool indoors);
-    void update(const AudioSettings &settings,bool paused,bool rain,float dt,float health,float danger=0);
+    void update(const AudioSettings &settings,bool paused,Weather weather,float dt,float health,float danger=0);
     void emit(SoundEvent event);
     void movement(MovementEvents events,Surface surface,bool sprinting,Vec3 feet);
     void suspend(bool suspended);

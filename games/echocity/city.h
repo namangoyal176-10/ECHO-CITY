@@ -27,8 +27,20 @@ struct LightFixture {
 
 inline constexpr Vec3 practice_checkpoint{34,0,56};
 
+struct CityChunk {
+    bool resident=false, interior_resident=false;
+    std::vector<lam::Entity> meshes, interior;
+    std::vector<lam::Entity> road_surfaces;
+};
+
 struct City {
     bool practice=false;
+    bool expanded=false;
+    Art expansion_art{};
+    Weather surface_weather=Weather::Clear;
+    Vec3 stream_position{};
+    bool has_stream_position=false;
+    std::array<CityChunk,city_districts.size()> chunks;
     std::vector<Action> actions;
     std::vector<lam::Entity> action_models;
     std::vector<LiftFixture> lifts;
@@ -50,6 +62,8 @@ struct City {
 
 void attach_action(City &city,Action action,lam::Entity model={});
 void install_interiors(lam::World &world,const Art &art,City &city);
-City build_city(lam::World &world, const Art &art,bool practice=false);
+City build_city(lam::World &world, const Art &art,bool practice=false,bool expand=true);
+void install_city_expansion(lam::World &world,const Art &art,City &city);
+void stream_city(lam::World &world,City &city,Vec3 position,Weather weather=Weather::Clear);
 
 } // namespace echo

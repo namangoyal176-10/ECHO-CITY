@@ -1,5 +1,6 @@
 #include "crew.h"
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstdio>
@@ -7,7 +8,46 @@
 
 #include <lam/core/app.h>
 
+namespace {
+int district_probe() {
+    using namespace echo;
+    using namespace lam::three;
+    lam::App app({.settings_file=""});
+    app.register_component<Transform3D>().register_component<MeshInstance>();
+    auto &world=app.main_world();
+    Renderer renderer;
+    const auto art=make_art(renderer,false);
+    const auto start=std::chrono::steady_clock::now();
+    auto city=build_city(world,art);
+    const auto loaded=std::chrono::steady_clock::now();
+    std::size_t peak_meshes=0, peak_chunks=0, peak_interiors=0, samples=0;
+    for (int z=-252;z<=252;z+=8) {
+        for (int step=0;step<=60;++step) {
+            const int x=(z%16==0 ? -240+8*step:240-8*step);
+            stream_city(world,city,{static_cast<float>(x),0,static_cast<float>(z)});
+            std::size_t meshes=0,chunks=0,interiors=0;
+            for (const auto &chunk:city.chunks) {
+                meshes+=chunk.meshes.size()+chunk.interior.size();
+                chunks+=chunk.resident;
+                interiors+=chunk.interior_resident;
+            }
+            peak_meshes=std::max(peak_meshes,meshes);
+            peak_chunks=std::max(peak_chunks,chunks);
+            peak_interiors=std::max(peak_interiors,interiors);
+            ++samples;
+        }
+    }
+    const auto end=std::chrono::steady_clock::now();
+    std::printf("samples=%zu init_ms=%.3f traverse_ms=%.3f peak_districts=%zu peak_interiors=%zu peak_new_mesh_entities=%zu colliders=%zu\n",
+                samples,std::chrono::duration<double,std::milli>(loaded-start).count(),
+                std::chrono::duration<double,std::milli>(end-loaded).count(),
+                peak_chunks,peak_interiors,peak_meshes,city.solids.size());
+    return peak_chunks<=4 && peak_interiors<=2 && peak_meshes>0 ? 0:1;
+}
+}
+
 int main(int argc,char **argv) {
+    if (argc>1 && std::string_view(argv[1])=="--districts") return district_probe();
     using namespace echo;
     using namespace lam::three;
     unsigned ticks=120000;

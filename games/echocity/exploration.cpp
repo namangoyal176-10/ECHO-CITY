@@ -16,12 +16,26 @@ bool near_marker(Vec3 a, Vec3 b, float radius, float vertical) {
 } // namespace
 
 bool Exploration::known(std::size_t index) const { return index<landmarks.size() && (discovered & (1u << index)) != 0; }
-unsigned Exploration::count() const { return static_cast<unsigned>(std::popcount(discovered)); }
+unsigned Exploration::count() const { return static_cast<unsigned>(std::popcount(discovered & ((1u<<original_landmark_count)-1u))); }
+
+bool Exploration::reveal(std::size_t index) {
+    if (index>=landmarks.size() || known(index)) return false;
+    discovered|=1u<<index;
+    return true;
+}
+
+MapFocus map_focus(Vec3 feet,bool expanded,bool outer_city,bool underground) {
+    if (underground && district_at(feet)==6) return {{28,0,204},69.f};
+    if (underground) return {{35,0,62},expanded ? 59.f:49.f};
+    if (!outer_city) return {{0,0,-1},176.f};
+    return expanded ? MapFocus{{0,0,-1},526.f}:MapFocus{{feet.x,0,feet.z},119.f};
+}
 
 bool Exploration::visit(Vec3 feet) {
     bool changed = false;
     for (std::size_t i=0;i<landmarks.size();++i) {
         const auto &marker = landmarks[i];
+        if (i==shelter_index) continue;
         if (!near_marker(feet,marker.location,marker.secret ? 2.5f : 4.5f,1.5f)) continue;
         changed |= !known(i);
         discovered |= 1u << i;
@@ -30,7 +44,18 @@ bool Exploration::visit(Vec3 feet) {
     return changed;
 }
 
+int district_at(Vec3 point) {
+    for (std::size_t i=0;i<city_districts.size();++i) {
+        const Vec3 delta=point-city_districts[i].center;
+        if (std::abs(delta.x)<district_half_x && std::abs(delta.z)<district_half_z)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
 std::string_view location_name(Vec3 p) {
+    if (const auto district=district_at(p); district>=0)
+        return city_districts[static_cast<std::size_t>(district)].name;
     if (p.y>=4.18f && p.x>-76 && p.x<-56 && p.z>7 && p.z<22) return "Exchange Roof";
     for (const auto &near : landmarks)
         if (!near.secret && near_marker(p,near.location,11,2.2f)) return near.name;
@@ -49,7 +74,8 @@ std::string_view location_name(Vec3 p) {
 Zone audio_zone(Vec3 p) {
     if (p.y < -1.4f && p.z > 43.f) return Zone::Metro;
     if (p.y >= 4.18f) return Zone::Rooftop;
-    if (p.x > 41.f) return Zone::Works;
+    const int district=district_at(p);
+    if (district==2 || district==4 || (district<0 && p.x>41.f)) return Zone::Works;
     return Zone::Downtown;
 }
 
@@ -71,7 +97,7 @@ std::string_view quality_name(Quality quality) {
 }
 
 int CollisionGrid::cell(float coordinate) {
-    return static_cast<int>(std::clamp(std::floor((coordinate+96.f)/16.f),0.f,11.f));
+    return static_cast<int>(std::clamp(std::floor((coordinate+288.f)/16.f),0.f,static_cast<float>(dimension-1)));
 }
 
 void CollisionGrid::build(std::span<const Bounds> solids) {

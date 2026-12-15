@@ -18,9 +18,9 @@ struct Fixture {
     lam::App app;
     Renderer renderer;
     City city;
-    explicit Fixture(bool practice=false) {
+    explicit Fixture(bool practice=false,bool expanded=false) {
         app.register_component<Transform3D>().register_component<MeshInstance>();
-        city=build_city(app.main_world(),make_art(renderer,false),practice);
+        city=build_city(app.main_world(),make_art(renderer,false),practice,expanded);
     }
 };
 
@@ -425,4 +425,145 @@ TEST_CASE("Isolated practice geometry supports Helix lift, one Sentinel and a co
     std::array<std::size_t,SecurityCrew::population> ids{};
     REQUIRE(crew.nearby({34,0,40},100,ids)==1);
     CHECK(crew.roster()[ids[0]].kind==RobotKind::Sentinel);
+}
+
+TEST_CASE("outer districts stream across seams and retire ECS entities") {
+    Fixture fixture(false,true);
+    auto &world=fixture.app.main_world();
+    auto &city=fixture.city;
+    CHECK(std::ranges::none_of(city.chunks, &CityChunk::resident));
+    stream_city(world,city,city_districts[0].center);
+    REQUIRE(city.chunks[0].resident);
+    REQUIRE_FALSE(city.chunks[7].resident);
+    const auto first=city.chunks[0].meshes.front();
+    CHECK(world.alive(first));
+    stream_city(world,city,city_districts[7].center);
+    CHECK_FALSE(world.alive(first));
+    REQUIRE(city.chunks[7].resident);
+    stream_city(world,city,city_districts[0].center);
+    CHECK(world.alive(city.chunks[0].meshes.front()));
+    CHECK_FALSE(world.alive(first));
+
+    CharacterBody visitor{{78,-.01f,-16}};
+    CollisionGrid::Query query;
+    const auto seam=city.collision.query(visitor.feet,12,query);
+    REQUIRE(walk(visitor,{90,-.01f,-16},seam));
+    CHECK(district_at(visitor.feet)==4);
+}
+
+TEST_CASE("new facilities have traversable entrances, emergency exits and roof stairs") {
+    Fixture fixture(false,true);
+    for (std::size_t i=0;i<city_districts.size();++i) {
+        if (i==6) continue;
+        const auto &district=city_districts[i];
+        CAPTURE(district.name);
+        const auto p=district.center+district.local_entrance;
+        CharacterBody visitor{p+Vec3{0,-.01f,-2}};
+        REQUIRE(walk(visitor,p+Vec3{0,-.01f,4},fixture.city.solids));
+        CHECK(expansion_shelter(visitor.feet));
+        REQUIRE(walk(visitor,p+Vec3{0,-.01f,26},fixture.city.solids));
+        CHECK_FALSE(expansion_shelter(visitor.feet));
+    }
+    const auto p=city_districts[0].center+city_districts[0].local_entrance;
+    CharacterBody climber{p+Vec3{11.48f,-.01f,1}};
+    REQUIRE(walk(climber,p+Vec3{11.48f,4,18},fixture.city.solids));
+    REQUIRE(walk(climber,p+Vec3{8.4f,4,18},fixture.city.solids));
+}
+
+TEST_CASE("South Rainline connects both surface staircases through the shelter") {
+    Fixture fixture(false,true);
+    const auto p=city_districts[6].center;
+    CharacterBody runner{p+Vec3{28,-.01f,1}};
+    REQUIRE(walk(runner,p+Vec3{28,-4,29},fixture.city.solids));
+    CHECK(expansion_shelter(runner.feet));
+    REQUIRE(walk(runner,p+Vec3{28,-4,45},fixture.city.solids));
+    REQUIRE(walk(runner,p+Vec3{28,-.01f,61},fixture.city.solids));
+}
+
+TEST_CASE("district rewards, access, and Echo discoveries persist without repeat pickups") {
+    Fixture fixture(false,true);
+    const auto &city=fixture.city;
+    const auto find=[&](auto predicate)->const Action & {
+        const auto action=std::ranges::find_if(city.actions,predicate);
+        REQUIRE(action!=city.actions.end());
+        return *action;
+    };
+    const auto &card=find([](const Action &a){ return a.kind==Use::DistrictCard; });
+    const auto &records=find([](const Action &a){ return a.required_token==quarantine_card; });
+    Progress progress;
+    OperatorState player;
+    CHECK_FALSE(progress.expedition.allowed(records));
+    CHECK(progress.expedition.apply(card,player)==Reply::Pickup);
+    CHECK(progress.expedition.apply(card,player)==Reply::None);
+    CHECK(progress.expedition.allowed(records));
+    const Vec3 approach{records.point.x,-.01f,records.point.z-2.1f};
+    CharacterBody archive_runner{approach};
+    auto locked=city.solids;
+    locked.push_back(city.doors[records.target].motion.closed);
+    for (int i=0;i<65;++i) step_character(archive_runner,{}, {.forward=-1},0,1.f/60,locked);
+    CHECK(archive_runner.feet.z<records.point.z);
+    REQUIRE(walk(archive_runner,{records.point.x,-.01f,records.point.z+3.35f},city.solids));
+    CHECK(progress.expedition.mission==Mission::FindCard);
+    const auto &gate=find([](const Action &a){ return a.discover_site==shelter_index; });
+    CHECK_FALSE(progress.expedition.allowed(gate));
+    ScanIndex scan;
+    scan.build(city.actions);
+    EchoVision pulse;
+    REQUIRE(pulse.activate(player,gate.point+Vec3{0,0,-4})==EchoResult::Activated);
+    scan.reveal(pulse,city.actions,progress.expedition,25);
+    pulse.step(.80f);
+    const auto hit=std::ranges::find_if(pulse.hits(),[&](const ScanHit &item) {
+        return item.kind==ScanKind::Secret && pulse.reached(item) && &city.actions[item.id]==&gate;
+    });
+    REQUIRE(hit!=pulse.hits().end());
+    CHECK(discover_echo_site(progress.expedition,progress.exploration,city.actions[hit->id]));
+    CHECK_FALSE(discover_echo_site(progress.expedition,progress.exploration,gate));
+    CHECK(progress.expedition.allowed(gate));
+    REQUIRE(progress.exploration.visit(landmarks[plaza_checkpoint_index].location));
+    const auto loaded=parse_progress(serialize_progress(progress));
+    REQUIRE(loaded);
+    CHECK(loaded->expedition.taken(quarantine_card));
+    CHECK(loaded->expedition.allowed(gate));
+    CHECK(loaded->exploration.known(shelter_index));
+    CHECK(loaded->exploration.checkpoint_index==plaza_checkpoint_index);
+    CharacterBody respawn{loaded->exploration.respawn()};
+    REQUIRE(walk(respawn,{165.4f,-.01f,188.65f},city.solids));
+    CHECK(map_focus(gate.point,true,true,true).center.z==204);
+    CHECK(map_focus(gate.point,false,true,false).center.z==gate.point.z);
+    CHECK(map_focus(gate.point,true,true,false).span>500);
+}
+
+TEST_CASE("facility interiors and road surfaces follow streaming and weather budgets") {
+    Fixture fixture(false,true);
+    auto &city=fixture.city;
+    auto &world=fixture.app.main_world();
+    const auto &hospital=city_districts[5];
+    const auto entry=hospital.center+hospital.local_entrance;
+    stream_city(world,city,hospital.center+Vec3{-72,0,65});
+    REQUIRE(city.chunks[5].resident);
+    CHECK_FALSE(city.chunks[5].interior_resident);
+    stream_city(world,city,entry,Weather::Storm);
+    REQUIRE(city.chunks[5].interior_resident);
+    REQUIRE(!city.chunks[5].interior.empty());
+    const auto furniture=city.chunks[5].interior.front();
+    const auto road=city.chunks[5].road_surfaces.front();
+    CHECK(world.get<MeshInstance>(road).material.tint.r<65);
+    stream_city(world,city,hospital.center+Vec3{-72,0,65});
+    CHECK_FALSE(world.alive(furniture));
+    CHECK(world.alive(road));
+    CHECK(world.get<MeshInstance>(road).material.tint.r==65);
+    REQUIRE(city.lifts.size()==3);
+    auto &lift=city.lifts.front().motion;
+    auto landing=city.solids;
+    landing.push_back(lift.deck());
+    CharacterBody rider{entry+Vec3{-15.35f,-.01f,6}};
+    REQUIRE(walk(rider,entry+Vec3{-18.3f,ground_level,6},landing));
+    REQUIRE(lift.depart(rider.feet));
+    for (int i=0;i<180;++i) lift.step(1.f/60,rider);
+    REQUIRE(lift.at(1));
+    CHECK(rider.feet.y==doctest::Approx(upper_level));
+    landing.back()=lift.deck();
+    REQUIRE(walk(rider,entry+Vec3{-15.35f,upper_level,6},landing));
+    REQUIRE(walk(rider,entry+Vec3{-15.35f,4,12.14f},city.solids));
+    REQUIRE(walk(rider,entry+Vec3{-11.8f,4,12.14f},city.solids));
 }

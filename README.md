@@ -9,6 +9,9 @@ There are eight outdoor and metro discoveries, including concealed spaces. Step 
 five interiors and adds the Aster Recovery mission, room interactions, and persistent exploration.
 Step 1G adds robotic patrols and Silent Infiltration at Relay Freight. Step 1H adds Echo Vision,
 an energy-powered sonar scan, and The Forgotten Signal beneath Rainline.
+Step 3 connects central Meridian to eight streamed districts. Follow the roads into the
+new hospital, market, residential, research, industrial and security sites, or descend
+into South Rainline and explore Memorial Plaza. See the [Step 3 city guide](docs/ECHO_CITY_STEP_3.md).
 
 ## Launch ECHO CITY on macOS
 
@@ -34,14 +37,14 @@ cmake --build --preset release --parallel 2
 | I | Show or hide inventory |
 | H, J | Use a carried medkit or energy cell |
 | N | Expand or collapse the navigation map |
-| R | Toggle rain |
+| R | Cycle clear weather, light rain, heavy rain, and fog |
 | M | Toggle audio |
 | 1, 2, 3 then [ or ] | Select Master, Music, or Effects and adjust volume |
 | - and = | Adjust mouse sensitivity |
 | Escape | Open the pause menu or resume and recapture |
 | Click or use Up/Down and Enter while paused | Choose Resume or Quit to desktop |
 
-Start with `--low` or `--high` to choose a graphics preset, `--rain` for wet weather,
+Start with `--low` or `--high` to choose a graphics preset, `--rain`, `--storm` or `--fog` for weather,
 or `--mute` to skip audio device initialization. Volume and graphics changes last for the session.
 Hard falls and robot strikes deplete health. Discovered checkpoints determine where Raven returns.
 Walk or crouch to reduce noise, use solid cover to break sight, and watch the detection meter.
@@ -61,7 +64,7 @@ See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](d
 
 The Android app uses the same C++ game and raylib renderer as macOS. It runs in landscape
 with a movement stick, camera swipe, touch actions and a mobile pause screen. The default
-graphics preset is Low with a 30 FPS cap. Adjust quality, brightness, range, resolution, 30/60 FPS, controls and audio from Pause.
+graphics preset is Low with a 30 FPS cap. Adjust quality, brightness, range, resolution, 30/60 FPS, weather, controls and audio from Pause.
 Open **Controls** for the touch tutorial or use **Restart checkpoint** if Raven gets stuck.
 
 With the SDK packages installed, build both packages from the repository root.

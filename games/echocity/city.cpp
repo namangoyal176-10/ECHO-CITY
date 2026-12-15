@@ -218,7 +218,7 @@ public:
         }
     }
 
-    void expand() {
+    void expand(bool outer_city) {
         // Signal Heights: civic tower and a broad, readable northern approach.
         avenue(-5.8f,5.8f,-85,-39,.011f);
         avenue(-75,75,-69,-59,.025f);
@@ -365,7 +365,7 @@ public:
         vehicle({-10,0,52},false,{94,101,123},true);
 
         // Silhouettes beyond the walkable perimeter. These use shared meshes and fog into the sky.
-        for (int i=0;i<28;++i) {
+        for (int i=0;!outer_city && i<28;++i) {
             const float x=-96.f+7.4f*static_cast<float>(i);
             const float h=13.f+static_cast<float>((i*17)%31);
             box({x,h*.5f,-98.f-static_cast<float>(i%3)*4},{5.5f,h,7.0f},
@@ -381,7 +381,7 @@ private:
 
 } // namespace
 
-City build_city(lam::World &world, const Art &art,bool practice) {
+City build_city(lam::World &world, const Art &art,bool practice,bool expand) {
     District district(world, art);
     if (practice) {
         district.city.practice=true;
@@ -480,11 +480,17 @@ City build_city(lam::World &world, const Art &art,bool practice) {
     district.box({-.5f,1.76f,-21}, {7.6f,.4f,1.5f}, {gunmetal}, true);
     district.box({-.5f,1.92f,-21.77f}, {7.6f,.09f,.06f}, {amber,{},.95f});
 
-    district.expand();
-    district.box({0,2.5f,85.5f},{164,5,1},{gunmetal},true);
-    district.box({0,2.5f,-87.5f},{164,5,1},{gunmetal},true);
-    district.box({-81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
-    district.box({81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
+    district.expand(expand);
+    if (expand) {
+        // Seam aprons close the gaps between the old ground limits and the district grid.
+        district.slab(-82,82,86,86.03f,-.01f,concrete);
+        install_city_expansion(world,art,district.city);
+    } else {
+        district.box({0,2.5f,85.5f},{164,5,1},{gunmetal},true);
+        district.box({0,2.5f,-87.5f},{164,5,1},{gunmetal},true);
+        district.box({-81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
+        district.box({81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
+    }
     install_interiors(world,art,district.city);
     district.city.collision.build(district.city.solids);
     return std::move(district.city);

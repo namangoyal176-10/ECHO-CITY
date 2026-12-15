@@ -57,7 +57,7 @@ bool Expedition::visit(InteriorLocation place) {
 }
 
 bool collectible(Use kind) {
-    return kind==Use::Health || kind==Use::Energy || kind==Use::Card || kind==Use::Data || kind==Use::Cache || kind==Use::Nexus || kind==Use::SignalCard || kind==Use::Fragment;
+    return kind==Use::Health || kind==Use::Energy || kind==Use::Card || kind==Use::Data || kind==Use::Cache || kind==Use::Nexus || kind==Use::SignalCard || kind==Use::Fragment || kind==Use::DistrictCard;
 }
 
 bool Expedition::consume(Use kind,OperatorState &state) {
@@ -106,7 +106,7 @@ Reply Expedition::apply(const Action &action,OperatorState &state,bool quiet) {
         return Reply::Terminal;
     }
     if (action.kind==Use::Terminal) return Reply::Terminal;
-    if (!collectible(action.kind) || action.token>=64u || taken(action.token)) return Reply::None;
+    if (!collectible(action.kind) || action.token>=64u || taken(action.token) || !allowed(action)) return Reply::None;
     if (action.kind==Use::SignalCard && signal!=SignalStage::FindCard) return Reply::Denied;
     if (action.kind==Use::Fragment && signal!=SignalStage::RecoverFragment) return Reply::Denied;
     if (action.kind==Use::Nexus && (nexus!=NexusStage::RecoverModule || !quiet)) return Reply::Denied;
@@ -126,6 +126,13 @@ Reply Expedition::apply(const Action &action,OperatorState &state,bool quiet) {
         default: break;
     }
     return Reply::Pickup;
+}
+
+bool discover_echo_site(Expedition &expedition,Exploration &exploration,const Action &action) {
+    if (!action.discover_site) return false;
+    if (action.discover_site==shelter_index)
+        expedition.collected|=std::uint64_t{1}<<south_shelter_token;
+    return exploration.reveal(action.discover_site);
 }
 
 std::string_view mission_text(Mission stage) {

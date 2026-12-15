@@ -8,7 +8,7 @@
 
 namespace echo {
 
-enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus, SignalRelay, SignalCard, Fragment };
+enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus, SignalRelay, SignalCard, Fragment, DistrictCard };
 enum class SignalStage : std::uint8_t { Trace, ScanRoute, FindCard, RecoverFragment, ReturnFragment, Complete };
 enum class NexusStage : std::uint8_t { ReachRelay, RecoverModule, ReturnModule, Complete };
 enum class Mission : std::uint8_t { FindCard, RecoverData, ReturnData, Complete };
@@ -49,7 +49,11 @@ struct Action {
     bool restricted=false;
     bool nexus_access=false;
     unsigned signal_gate=0; // 1 concealed route, 2 card reader
+    unsigned required_token=64;
+    unsigned discover_site=0;
 };
+
+inline constexpr unsigned quarantine_card=36, south_shelter_token=62;
 
 struct Expedition {
     std::uint64_t collected=0;
@@ -66,6 +70,7 @@ struct Expedition {
     bool enter_relay(Vec3 feet);
     bool reveal_route();
     bool allowed(const Action &action) const {
+        if (action.required_token<64 && !taken(action.required_token)) return false;
         if (action.signal_gate==1) return signal>=SignalStage::FindCard;
         if (action.signal_gate==2) return signal>=SignalStage::RecoverFragment;
         return action.nexus_access ? nexus!=NexusStage::ReachRelay:(!action.restricted || has_card());
@@ -75,6 +80,7 @@ struct Expedition {
 };
 
 bool collectible(Use kind);
+bool discover_echo_site(Expedition &expedition,Exploration &exploration,const Action &action);
 std::string_view mission_text(Mission stage);
 inline constexpr Vec3 signal_relay{38.5f,-2.85f,67.85f};
 std::string_view signal_text(SignalStage stage);

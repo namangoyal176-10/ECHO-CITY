@@ -76,7 +76,7 @@ struct MobileSettings {
     int fps=30;
     int distance=0; // Auto, Near, Far
     AudioSettings audio;
-    bool rain=false;
+    Weather weather=Weather::Clear;
     int brightness=1,sensitivity=1,opacity=1,scale=0,effects=1;
     int vertical=1,smoothing=1,boom=1,dead_zone=1;
     bool invert=false;
