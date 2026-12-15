@@ -1,0 +1,8 @@
+<resources>
+    <style name="EchoCityBase" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@drawable/splash</item>
+        <item name="android:colorAccent">#6CECF5</item>
+    </style>
+    <style name="EchoCityTheme" parent="EchoCityBase" />
+</resources>

@@ -14,6 +14,9 @@
 #include <utility>
 
 #include <raylib.h>
+#ifdef __ANDROID__
+#include <EGL/egl.h>
+#endif
 
 #include <lam/core/debug.h>
 #include <lam/core/events.h>
@@ -39,8 +42,14 @@ public:
         if (config.vsync && !options.no_vsync) flags |= FLAG_VSYNC_HINT;
         if (config.resizable) flags |= FLAG_WINDOW_RESIZABLE;
         if (options.hidden) flags |= FLAG_WINDOW_HIDDEN;
+#ifdef __ANDROID__
+        flags|=FLAG_WINDOW_ALWAYS_RUN;
+        SetConfigFlags(flags);
+        InitWindow(0,0,config.title.c_str());
+#else
         SetConfigFlags(flags);
         InitWindow(config.window_size.x, config.window_size.y, config.title.c_str());
+#endif
         ready_ = IsWindowReady();
         if (!ready_) return;
         SetExitKey(KEY_NULL); // Esc belongs to the game
@@ -83,12 +92,21 @@ public:
 
     void begin_frame() override {
         if (!ready_) return;
+#ifdef __ANDROID__
+        drawable_=IsWindowFocused() && eglGetCurrentSurface(EGL_DRAW)!=EGL_NO_SURFACE;
+        if (!drawable_) {
+            PollInputEvents();
+            poll_window_events();
+            WaitTime(.025);
+            return;
+        }
+#endif
         BeginDrawing();
         poll_window_events();
     }
 
     void end_frame() override {
-        if (!ready_) return;
+        if (!has_gpu()) return;
         EndDrawing();
     }
 
@@ -100,7 +118,7 @@ public:
         sample();
     }
 
-    bool has_gpu() const override { return ready_; }
+    bool has_gpu() const override { return ready_ && drawable_; }
 
 private:
     static bool is_fullscreen() {
@@ -145,6 +163,7 @@ private:
     bool ready_ = false;
     bool audio_ = false;
     bool minimized_ = false;
+    bool drawable_ = true;
 };
 
 // App resource: plugin options and the last settings revision seen.

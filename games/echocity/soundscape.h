@@ -18,6 +18,7 @@ public:
     void update(const AudioSettings &settings,bool paused,bool rain,float dt,float health,float danger=0);
     void emit(SoundEvent event);
     void movement(MovementEvents events,Surface surface,bool sprinting,Vec3 feet);
+    void suspend(bool suspended);
     void stop();
 
 private:
@@ -29,6 +30,7 @@ private:
         bool active=false;
     };
     AudioStream stream_{};
+    bool suspended_=false;
     std::array<std::vector<float>,static_cast<std::size_t>(SoundCue::Count)> effects_;
     std::array<std::vector<float>,4> ambience_;
     std::vector<float> music_, suspense_;

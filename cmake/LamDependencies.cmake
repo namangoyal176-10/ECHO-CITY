@@ -47,6 +47,10 @@ if(NOT TARGET raylib)
   # EndDrawing() from swapping buffers.
   set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(raylib)
+  if(ANDROID)
+    # raylib 6.0's Android CMake still lists GLESv2 even when the ES 3 backend is selected.
+    target_link_libraries(raylib PUBLIC GLESv3)
+  endif()
   # A 2D engine needs no 3D models or camera system.
   target_compile_definitions(raylib PRIVATE
     SUPPORT_MODULE_RMODELS=0

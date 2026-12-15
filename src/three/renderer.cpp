@@ -81,7 +81,8 @@ struct Renderer::Resources {
     int pulse_center=-1, pulse_strength=-1;
 
     void init_pulse() {
-        if (pulse_shader.id || rlGetVersion()!=RL_OPENGL_33) return;
+        const bool es=rlGetVersion()==RL_OPENGL_ES_30;
+        if (pulse_shader.id || (!es && rlGetVersion()!=RL_OPENGL_33)) return;
         constexpr auto vertex=R"(#version 330
             in vec3 vertexPosition;
             in vec2 vertexTexCoord;
@@ -113,7 +114,13 @@ struct Renderer::Resources {
                 vec3 cyan=vec3(0.14,0.87,0.94);
                 finalColor=vec4(mix(base.rgb,cyan,pulseStrength*(0.42*shell+0.09*inside*stripe)),base.a);
             })";
-        pulse_shader=LoadShaderFromMemory(vertex,fragment);
+        const auto glsl_es=[](std::string_view code) {
+            return std::string("#version 300 es\nprecision highp float;\n")+std::string(code.substr(code.find('\n')+1));
+        };
+        if (es) {
+            const auto es_vertex=glsl_es(vertex),es_fragment=glsl_es(fragment);
+            pulse_shader=LoadShaderFromMemory(es_vertex.c_str(),es_fragment.c_str());
+        } else pulse_shader=LoadShaderFromMemory(vertex,fragment);
         if (pulse_shader.id!=rlGetShaderIdDefault()) {
             pulse_center=GetShaderLocation(pulse_shader,"pulseCenter");
             pulse_strength=GetShaderLocation(pulse_shader,"pulseStrength");

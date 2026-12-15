@@ -3,3 +3,11 @@ build*/
 .cache/
 compile_commands.json
 .vscode/
+
+# Android Gradle/CMake outputs and local SDK configuration
+/android/.gradle/
+/android/**/.cxx/
+/android/local.properties
+/android/**/local.properties
+*.keystore
+*.jks

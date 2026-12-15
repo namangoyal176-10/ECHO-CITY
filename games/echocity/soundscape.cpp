@@ -135,7 +135,7 @@ void Soundscape::set_listener(Vec3 feet,float yaw,bool indoors) {
 }
 
 void Soundscape::emit(SoundEvent event) {
-    if (!IsAudioStreamValid(stream_)) return;
+    if (suspended_ || !IsAudioStreamValid(stream_)) return;
     if (event.spatial) {
         const Stereo gain=spatial_gain(event.position,listener_,yaw_,36);
         if (gain.left+gain.right<.005f) return;
@@ -160,7 +160,7 @@ void Soundscape::movement(MovementEvents events,Surface surface,bool sprinting,V
 }
 
 void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,float dt,float health,float danger) {
-    if (!IsAudioStreamValid(stream_)) return;
+    if (suspended_ || !IsAudioStreamValid(stream_)) return;
     dt=std::clamp(dt,0.f,.1f);
     const Zone zone=audio_zone(listener_-Vec3{0,1.5f,0});
     zone_.step(zone,dt);
@@ -223,6 +223,13 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
         }
         UpdateAudioStream(stream_,pcm_.data(),chunk_size);
     }
+}
+
+void Soundscape::suspend(bool suspended) {
+    if (suspended_==suspended || !IsAudioStreamValid(stream_)) return;
+    suspended_=suspended;
+    if (suspended) PauseAudioStream(stream_);
+    else ResumeAudioStream(stream_);
 }
 
 void Soundscape::stop() {

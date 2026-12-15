@@ -1,7 +1,7 @@
 # LambdaEngine2D: an ECS 2D engine on raylib 6.0, C++20.
 #   cmake --preset release && cmake --build --preset release && ctest --preset release -LE "gpu|bench"
 cmake_minimum_required(VERSION 3.28)
-if(CMAKE_HOST_APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android" AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+if(CMAKE_HOST_APPLE AND NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android" AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Minimum macOS") # before project()
 endif()
 project(LambdaEngine2D VERSION 0.1.0 LANGUAGES C CXX)
@@ -13,6 +13,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(ANDROID)
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+  add_compile_options($<$<CONFIG:Debug>:-O2>) # Keep the diagnostic APK representative of gameplay.
+endif()
 option(LAM_BUILD_TESTS "Tests" ${PROJECT_IS_TOP_LEVEL})
 option(LAM_BUILD_EXAMPLES "Examples" ${PROJECT_IS_TOP_LEVEL})
 option(LAM_BUILD_3D "3D foundation and EchoCity" ${PROJECT_IS_TOP_LEVEL})

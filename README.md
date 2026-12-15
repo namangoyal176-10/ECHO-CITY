@@ -57,6 +57,24 @@ The [Step 1F guide](docs/ECHO_CITY_STEP_1F.md) covers interiors, Aster Recovery 
 The [Step 1E guide](docs/ECHO_CITY_STEP_1E.md) covers the wider world.
 See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](docs/ROADMAP.md) for future milestones.
 
+## Android arm64
+
+The Android app uses the same C++ game and raylib renderer as macOS. It runs in landscape
+with a movement stick, camera swipe, touch actions and a mobile pause screen. The default
+graphics preset is Low with a 30 FPS cap. Adjust quality, range, 30/60 FPS, rain and audio
+from Pause.
+
+With the SDK packages installed, build both packages from the repository root.
+
+```sh
+./android/gradlew -p android :app:assembleDebug :app:bundleRelease
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.namangoyal.echocity/.EchoActivity
+```
+
+See the [Android guide](docs/ECHO_CITY_ANDROID.md) for SDK versions, touch controls, validation
+results and future bundle signing.
+
 ## Upstream LambdaEngine2D
 
 LambdaEngine2D is a 2D engine for pixel-art games, written in C++20 on [raylib](https://www.raylib.com) 6.0. Game

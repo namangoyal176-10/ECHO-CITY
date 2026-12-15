@@ -1,0 +1,6 @@
+<resources>
+    <style name="EchoCityTheme" parent="EchoCityBase">
+        <item name="android:windowSplashScreenBackground">#101729</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/icon</item>
+    </style>
+</resources>

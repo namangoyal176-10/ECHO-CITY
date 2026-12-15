@@ -59,7 +59,7 @@ void clipped_edge(Vec3 a,Vec3 b,Vec3 origin,float radius,Color color) {
 
 bool EchoDistortion::begin(const EchoVision &vision,Quality quality) {
     if (quality!=Quality::High || !vision.active() || vision.age()>=EchoVision::sweep_seconds ||
-        rlGetVersion()!=RL_OPENGL_33) return false;
+        (rlGetVersion()!=RL_OPENGL_33 && rlGetVersion()!=RL_OPENGL_ES_30)) return false;
     if (!tried_) {
         tried_=true;
         constexpr auto fragment=R"(#version 330
@@ -74,7 +74,12 @@ bool EchoDistortion::begin(const EchoVision &vision,Quality quality) {
                 uv.x+=sin(uv.y*57.0+echoSweep.x*16.0)*band*echoSweep.y*echoSweep.z;
                 finalColor=texture(texture0,clamp(uv,0.0,1.0))*fragColor;
             })";
-        shader_=LoadShaderFromMemory(nullptr,fragment);
+        if (rlGetVersion()==RL_OPENGL_ES_30) {
+            const std::string_view source=fragment;
+            const auto es=std::string("#version 300 es\nprecision mediump float;\n")+
+                          std::string(source.substr(source.find('\n')+1));
+            shader_=LoadShaderFromMemory(nullptr,es.c_str());
+        } else shader_=LoadShaderFromMemory(nullptr,fragment);
         if (shader_.id && shader_.id!=rlGetShaderIdDefault()) sweep_=GetShaderLocation(shader_,"echoSweep");
     }
     if (sweep_<0) return false;
@@ -144,6 +149,36 @@ void draw_echo_world(const EchoVision &vision,const lam::three::PerspectiveView 
     EndMode3D();
 }
 
+unsigned draw_echo_markers(const EchoVision &vision,const SecurityCrew &crew,const Expedition &expedition,
+                           const lam::three::PerspectiveView &view,int top,int bottom) {
+    if (!vision.active()) return 0;
+    const int width=GetScreenWidth(),height=GetScreenHeight();
+    const auto cam=camera(view);
+    const auto forward=lam::three::normalized(view.target-view.eye);
+    unsigned enemies=0;
+    for (const auto &hit:vision.hits()) {
+        if (!vision.reached(hit) || (hit.token<64 && expedition.taken(hit.token))) continue;
+        auto point=hit.point;
+        if (hit.kind==ScanKind::Enemy) {
+            const auto &robot=crew.roster()[hit.id];
+            if (robot.outlined<=0) continue;
+            ++enemies;
+            point=robot.position+Vec3{0,robot.kind==RobotKind::Watcher ? .55f:1.86f,0};
+        }
+        if (dot(point-view.eye,forward)<.45f) continue;
+        const auto screen=GetWorldToScreen(native(point),cam);
+        if (screen.x<16 || screen.x>static_cast<float>(width-16) || screen.y<static_cast<float>(top) || screen.y>static_cast<float>(bottom)) continue;
+        const auto [tint,glyph]=symbol(hit.kind);
+        const auto color=Fade(tint,vision.opacity());
+        DrawPolyLines(screen,4,9,0,color);
+        DrawText(glyph,static_cast<int>(screen.x)-3,static_cast<int>(screen.y)-5,10,color);
+        const float dx=screen.x-static_cast<float>(width)*.5f,dy=screen.y-static_cast<float>(height)*.5f;
+        if (dx*dx+dy*dy<110.f*110.f && !hit.label.empty())
+            DrawText(hit.label.data(),static_cast<int>(screen.x)+13,static_cast<int>(screen.y)-5,11,color);
+    }
+    return enemies;
+}
+
 void draw_echo_hud(const EchoVision &vision,const SecurityCrew &crew,const Expedition &expedition,
                    const lam::three::PerspectiveView &view,const OperatorState &player,float energy_cost,std::string_view notice) {
     const int width=GetScreenWidth(),height=GetScreenHeight(),x=17,y=height-172;
@@ -160,29 +195,7 @@ void draw_echo_hud(const EchoVision &vision,const SecurityCrew &crew,const Exped
     if (!notice.empty()) DrawText(notice.data(),x,y-16,12,gold);
     if (!vision.active()) return;
 
-    const auto cam=camera(view);
-    const auto forward=lam::three::normalized(view.target-view.eye);
-    unsigned enemies=0;
-    for (const auto &hit:vision.hits()) {
-        if (!vision.reached(hit) || (hit.token<64 && expedition.taken(hit.token))) continue;
-        auto point=hit.point;
-        if (hit.kind==ScanKind::Enemy) {
-            const auto &robot=crew.roster()[hit.id];
-            if (robot.outlined<=0) continue;
-            ++enemies;
-            point=robot.position+Vec3{0,robot.kind==RobotKind::Watcher ? .55f:1.86f,0};
-        }
-        if (dot(point-view.eye,forward)<.45f) continue;
-        const auto screen=GetWorldToScreen(native(point),cam);
-        if (screen.x<16 || screen.x>static_cast<float>(width-16) || screen.y<140 || screen.y>static_cast<float>(height-70)) continue;
-        const auto [tint,glyph]=symbol(hit.kind);
-        const auto color=Fade(tint,vision.opacity());
-        DrawPolyLines(screen,4,9,0,color);
-        DrawText(glyph,static_cast<int>(screen.x)-3,static_cast<int>(screen.y)-5,10,color);
-        const float dx=screen.x-static_cast<float>(width)*.5f,dy=screen.y-static_cast<float>(height)*.5f;
-        if (dx*dx+dy*dy<110.f*110.f && !hit.label.empty())
-            DrawText(hit.label.data(),static_cast<int>(screen.x)+13,static_cast<int>(screen.y)-5,11,color);
-    }
+    const unsigned enemies=draw_echo_markers(vision,crew,expedition,view,140,height-70);
     DrawText(TextFormat("%u HOSTILES LOCATED",enemies),x+111,y+36,10,red);
     const int margin=14,bracket=45;
     const auto frame=Fade(cyan,.33f*vision.opacity());
