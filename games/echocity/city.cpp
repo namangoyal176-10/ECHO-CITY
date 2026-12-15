@@ -26,7 +26,7 @@ public:
     }
 
     void box(Vec3 center, Vec3 size, Material material, bool solid = false, bool detail = false) {
-        mesh(art_.box, center, size, material, {}, detail);
+        mesh(art_.box, center, size, material, {}, detail && !solid);
         if (solid) city.solids.push_back({center - size * .5f, center + size * .5f});
     }
 
@@ -381,8 +381,35 @@ private:
 
 } // namespace
 
-City build_city(lam::World &world, const Art &art) {
+City build_city(lam::World &world, const Art &art,bool practice) {
     District district(world, art);
+    if (practice) {
+        district.city.practice=true;
+        district.slab(19,52,25,70,-.01f,concrete);
+        district.box({19,1.5f,47.5f},{.32f,3,45}, {gunmetal},true);
+        district.box({52,1.5f,47.5f},{.32f,3,45}, {gunmetal},true);
+        district.box({35.5f,1.5f,25},{33,3,.32f}, {gunmetal},true);
+        district.box({35.5f,1.5f,70},{33,3,.32f}, {gunmetal},true);
+        district.ramp(24,57,52,3,1.0f);
+        district.box({24,.48f,50.5f},{3,1,3},{concrete},true);
+        district.stairway(24,49,3,5,.78f,-.20f,.47f);
+        district.box({44,1.15f,62.35f},{3.6f,2.30f,.32f},{gunmetal},true);
+        district.box({45.65f,1.15f,61},{.32f,2.3f,2.7f},{gunmetal},true);
+        district.box({42.35f,1.15f,61},{.32f,2.3f,2.7f},{gunmetal},true);
+        district.door({44,1.15f,59.65f},2.95f);
+        auto &lock=district.city.actions.back();
+        lock.restricted=true;
+        lock.label="Practice archive door";
+        const Vec3 card{38,.82f,57},data{44,.94f,61};
+        const auto access_item=district.mesh(art.armor,card,{.28f,.13f,.28f},{amber,{},.98f});
+        const auto data_item=district.mesh(art.armor,data,{.34f,.32f,.29f},{violet,{},.99f});
+        attach_action(district.city,{Use::Card,card,"Practice access card",{},0,0},access_item);
+        attach_action(district.city,{Use::Data,data,"Practice data module",{},0,1},data_item);
+        district.signal({34,0,53},cyan);
+        install_interiors(world,art,district.city);
+        district.city.collision.build(district.city.solids);
+        return std::move(district.city);
+    }
     // Split the surface around the metro excavation. The walkable perimeter is 162 by 172 metres.
     district.slab(-82,82,-88,-59.85f,-.01f,{76,82,97});
     district.slab(-82,82,-40.15f,44,-.01f,{76,82,97});

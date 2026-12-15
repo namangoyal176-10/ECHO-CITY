@@ -40,7 +40,8 @@ private:
     std::vector<float> ventilation_;
     bool indoors_=false;
     std::array<Voice,14> voices_{};
-    std::array<float,chunk_size*2> pcm_{};
+    std::vector<float> pcm_;
+    int refill_frames_=0;
     std::size_t frame_=0;
     std::size_t replacement_=0;
     Vec3 listener_{};

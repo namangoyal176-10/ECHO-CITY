@@ -39,6 +39,7 @@ private:
     NoiseField noises_;
     Detection threat_=Detection::Hidden;
     std::size_t active_=0;
+    std::size_t first_post_=0;
     bool have_models_=false,contact_=false;
 };
 

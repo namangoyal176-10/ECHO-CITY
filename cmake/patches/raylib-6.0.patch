@@ -179,3 +179,19 @@ index f05567c..5cc02a1 100644
 
      if (CORE.Input.Touch.pointCount > 0) CORE.Input.Touch.currentTouchState[MOUSE_BUTTON_LEFT] = 1;
      else CORE.Input.Touch.currentTouchState[MOUSE_BUTTON_LEFT] = 0;
+
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -2181,6 +2181,12 @@
+     ma_mutex_unlock(&AUDIO.System.lock);
+ }
+
++// Return the actual half-buffer size after the backend period has been applied.
++unsigned int EchoAudioSubBufferFrames(AudioStream stream)
++{
++    return (stream.buffer != NULL)? stream.buffer->sizeInFrames/2 : 0;
++}
++
+ // Check if any audio stream buffers requires refill
+ bool IsAudioStreamProcessed(AudioStream stream)
+ {

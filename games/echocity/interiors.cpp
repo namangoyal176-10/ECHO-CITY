@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <limits>
 
 namespace echo {
 namespace {
@@ -162,7 +163,7 @@ std::optional<std::size_t> select_action(std::span<const Action> actions,const E
                                          float yaw,std::span<const Bounds> occluders) {
     const Vec3 head=feet+Vec3{0,1.25f,0};
     const Vec3 forward=lam::three::rotate({0,0,-1},{0,yaw,0});
-    float best=6.76f;
+    float best=std::numeric_limits<float>::infinity();
     std::optional<std::size_t> selected;
     for (std::size_t i=0;i<actions.size();++i) {
         const auto &action=actions[i];
@@ -174,7 +175,7 @@ std::optional<std::size_t> select_action(std::span<const Action> actions,const E
         float distance=lam::three::dot(offset,offset);
         if (std::abs(offset.y)>1.25f || distance>6.76f) continue;
         const float facing=lam::three::dot(forward,lam::three::normalized({offset.x,0,offset.z}));
-        distance+=facing<-.1f ? 1.6f:0.f;
+        distance+=1.8f*(1.f-facing);
         if (distance>=best) continue;
         if (std::any_of(occluders.begin(),occluders.end(),[&](Bounds b) {
             const auto p=action.point;

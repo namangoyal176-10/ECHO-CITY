@@ -1,6 +1,6 @@
 lam_add_game(NAME EchoCity SOURCES main.cpp echo_display.cpp mobile_ui.cpp crew.cpp city.cpp interior_city.cpp art.cpp raven.cpp interface.cpp soundscape.cpp
   DEPS lam_three_rl lam_platform raylib
-  SIM_LIBRARY echocity_sim SIM_SOURCES gameplay.cpp exploration.cpp audio_model.cpp interiors.cpp security.cpp echo_vision.cpp mobile.cpp SIM_DEPS lam_three)
+  SIM_LIBRARY echocity_sim SIM_SOURCES gameplay.cpp exploration.cpp audio_model.cpp interiors.cpp security.cpp echo_vision.cpp mobile.cpp save_writer.cpp SIM_DEPS lam_three)
 target_include_directories(echocity_sim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(LAM_BUILD_TESTS)
   add_test(NAME echocity_headless COMMAND EchoCity --headless --smoke --frames 180)
@@ -15,6 +15,10 @@ if(LAM_BUILD_TESTS)
 endif()
 
 if(ANDROID)
+  set(ECHOCITY_ANDROID_VERSION "local" CACHE STRING "Android package version")
+  set(ECHOCITY_BUILD_REVISION "local" CACHE STRING "Packaged Git revision")
+  target_compile_definitions(EchoCity PRIVATE ECHOCITY_ANDROID_VERSION="${ECHOCITY_ANDROID_VERSION}"
+    ECHOCITY_BUILD_REVISION="${ECHOCITY_BUILD_REVISION}")
   target_sources(EchoCity PRIVATE android_bridge.cpp)
   target_link_options(EchoCity PRIVATE -u ANativeActivity_onCreate -Wl,--no-undefined)
 else()

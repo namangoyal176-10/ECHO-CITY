@@ -9,11 +9,11 @@ namespace echo {
 
 enum class TouchAction : std::uint8_t {
     Jump, Sprint, Crouch, Interact, Echo, View, Inventory, Map, Pause,
-    Resume, Quit, Quality, FrameRate, Distance, Master, Music, Effects, Mute, Health, Energy, Rain, Help, Settings, Brightness, Sensitivity, Opacity, Scale, EffectsQuality, Restart, Diagnostics
+    Resume, Quit, Quality, FrameRate, Distance, Master, Music, Effects, Mute, Health, Energy, Rain, Help, Settings, Brightness, Sensitivity, Opacity, Scale, EffectsQuality, Restart, Diagnostics, CameraOptions, Vertical, Invert, Smooth, Boom, DeadZone, AudioTest, Tutorial
 };
 
-constexpr std::uint32_t action_bit(TouchAction action) {
-    return 1u << static_cast<unsigned>(action);
+constexpr std::uint64_t action_bit(TouchAction action) {
+    return std::uint64_t{1} << static_cast<unsigned>(action);
 }
 
 struct TouchPoint { int id; float x,y; };
@@ -27,11 +27,11 @@ struct TouchButton {
     ScreenRect rect;
 };
 
-enum class TouchScreen { Play, Pause, Inventory, Map, Settings, Help };
+enum class TouchScreen { Play, Pause, Inventory, Map, Settings, Help, Camera };
 
 struct TouchLayout {
     ScreenRect safe, joystick, camera;
-    std::array<TouchButton,14> buttons{};
+    std::array<TouchButton,17> buttons{};
     unsigned count=0;
     float scale=1;
     std::span<const TouchButton> controls() const { return std::span(buttons).first(count); }
@@ -40,7 +40,8 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen);
 
 struct TouchFrame {
     float right=0,forward=0,look_x=0,look_y=0;
-    std::uint32_t pressed=0,held=0;
+    std::uint64_t pressed=0,held=0;
+    bool cancelled=false;
     bool hit(TouchAction action) const { return (pressed&action_bit(action))!=0; }
     bool down(TouchAction action) const { return (held&action_bit(action))!=0; }
 };
@@ -57,6 +58,8 @@ public:
     TouchFrame input(std::span<const TouchPoint> points,const TouchLayout &layout);
     TouchFrame input_packets(std::span<const TouchPacket> packets,const TouchLayout &layout);
     void reset();
+    void transition();
+    void set_dead_zone(float fraction);
 private:
     struct Contact {
         int id=-1;
@@ -65,6 +68,7 @@ private:
     };
     std::array<Contact,10> tracked_{};
     bool wait_release_=false;
+    float dead_zone_=.12f;
 };
 
 struct MobileSettings {
@@ -74,6 +78,12 @@ struct MobileSettings {
     AudioSettings audio;
     bool rain=false;
     int brightness=1,sensitivity=1,opacity=1,scale=0,effects=1;
+    int vertical=1,smoothing=1,boom=1,dead_zone=1;
+    bool invert=false;
+    float pitch_scale() const;
+    float camera_rate() const;
+    float camera_boom() const;
+    float stick_dead_zone() const;
     float fog_distance() const;
     float camera_scale() const;
     float render_scale() const;
@@ -82,6 +92,18 @@ struct MobileSettings {
 
 std::string serialize_mobile_settings(const MobileSettings &settings);
 std::optional<MobileSettings> parse_mobile_settings(std::string_view text);
+
+enum class TutorialStep : std::uint8_t {
+    Move, Look, Together, Jump, Sprint, Crouch, Door, Pickup, Echo, Stealth, Objective, Complete
+};
+struct MobileTutorial {
+    bool active=false;
+    TutorialStep next=TutorialStep::Move;
+    void start() { active=true; next=TutorialStep::Move; }
+    void skip() { active=false; }
+    void observe(TutorialStep event);
+    std::string_view prompt() const;
+};
 
 struct MobileLifecycle {
     bool playable=false;

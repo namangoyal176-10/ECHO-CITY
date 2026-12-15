@@ -52,10 +52,19 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
                                   A::Scale,A::EffectsQuality,A::Rain,A::Master,A::Music,A::Effects};
         add(A::Pause,right-110*s,safe.y+15*s,92,50);
         add(A::Mute,safe.x+18*s,safe.y+15*s,100,50);
+        add(A::AudioTest,safe.x+safe.width*.5f-133*s,safe.y+15*s,126,50);
+        add(A::CameraOptions,safe.x+safe.width*.5f+7*s,safe.y+15*s,126,50);
         for (std::size_t i=0;i<keys.size();++i)
             add(keys[i],left+122*s*static_cast<float>(i%3),top+64*s*static_cast<float>(i/3),112,54);
+    } else if (screen==TouchScreen::Camera) {
+        const float left=safe.x+safe.width*.5f-178*s,top=safe.y+safe.height*.5f-62*s;
+        constexpr std::array controls{A::Sensitivity,A::Vertical,A::Invert,A::Smooth,A::Boom,A::DeadZone};
+        add(A::Pause,right-110*s,safe.y+15*s,92,50);
+        for (std::size_t i=0;i<controls.size();++i)
+            add(controls[i],left+122*s*static_cast<float>(i%3),top+64*s*static_cast<float>(i/3),112,54);
     } else if (screen==TouchScreen::Help) {
         add(A::Pause,right-110*s,safe.y+15*s,92,50);
+        add(A::Tutorial,safe.x+safe.width*.5f-90*s,bottom-69*s,180,48);
     } else {
         const auto close=screen==TouchScreen::Inventory ? A::Inventory:A::Map;
         add(close,right-100*s,safe.y+15*s,82,44);
@@ -87,7 +96,7 @@ TouchFrame TouchMapper::input(std::span<const TouchPoint> points,const TouchLayo
             for (const auto &button:layout.controls()) {
                 if (button.rect.contains(point.x,point.y)) {
                     role=static_cast<int>(button.action);
-                    frame.pressed|=1u<<role;
+                    frame.pressed|=action_bit(button.action);
                     break;
                 }
             }
@@ -101,8 +110,8 @@ TouchFrame TouchMapper::input(std::span<const TouchPoint> points,const TouchLayo
             const float range=layout.joystick.width*.30f;
             const float dx=(point.x-contact->x)/range,dy=(contact->y-point.y)/range;
             const float magnitude=std::hypot(dx,dy);
-            if (magnitude>.12f) {
-                const float strength=std::min(1.f,(magnitude-.12f)/.88f)/magnitude;
+            if (magnitude>dead_zone_) {
+                const float strength=std::min(1.f,(magnitude-dead_zone_)/(1.f-dead_zone_))/magnitude;
                 frame.right=dx*strength;
                 frame.forward=dy*strength;
             }
@@ -112,7 +121,7 @@ TouchFrame TouchMapper::input(std::span<const TouchPoint> points,const TouchLayo
             contact->x=point.x;
             contact->y=point.y;
         } else if (contact->role>=0) {
-            frame.held|=1u<<contact->role;
+            frame.held|=action_bit(static_cast<TouchAction>(contact->role));
         }
     }
     return frame;
@@ -124,7 +133,7 @@ TouchFrame TouchMapper::input_packets(std::span<const TouchPacket> packets,const
         if (packet.cancelled) {
             tracked_.fill({});
             wait_release_=false;
-            result={};
+            result={.cancelled=true};
             continue;
         }
         const auto next=input(packet.active(),layout);
@@ -135,8 +144,17 @@ TouchFrame TouchMapper::input_packets(std::span<const TouchPacket> packets,const
         result.look_x+=next.look_x;
         result.look_y+=next.look_y;
     }
+    result.look_x=std::clamp(result.look_x,-108.f,108.f);
+    result.look_y=std::clamp(result.look_y,-108.f,108.f);
     return result;
 }
+
+void TouchMapper::transition() {
+    // Old contacts remain ignored until they lift. Fresh fingers are accepted immediately.
+    for (auto &contact:tracked_) contact.role=-1;
+}
+
+void TouchMapper::set_dead_zone(float fraction) { dead_zone_=std::clamp(fraction,0.f,.5f); }
 
 void TouchMapper::reset() {
     tracked_.fill({});
@@ -153,6 +171,11 @@ float MobileSettings::camera_scale() const {
     return std::array{.0032f,.0048f,.007f}[static_cast<std::size_t>(sensitivity)];
 }
 
+float MobileSettings::pitch_scale() const { return std::array{.0022f,.0034f,.0050f}[static_cast<std::size_t>(vertical)]*(invert ? -1.f:1.f); }
+float MobileSettings::camera_rate() const { return std::array{20.f,40.f,90.f}[static_cast<std::size_t>(smoothing)]; }
+float MobileSettings::camera_boom() const { return std::array{3.3f,4.25f,5.2f}[static_cast<std::size_t>(boom)]; }
+float MobileSettings::stick_dead_zone() const { return std::array{.07f,.12f,.18f}[static_cast<std::size_t>(dead_zone)]; }
+
 float MobileSettings::render_scale() const {
     return std::array{.65f,.82f,1.f}[static_cast<std::size_t>(scale)];
 }
@@ -164,9 +187,10 @@ float MobileSettings::button_opacity() const {
 std::string serialize_mobile_settings(const MobileSettings &settings) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    out<<"ECHO_MOBILE_2 "<<static_cast<int>(settings.quality)<<' '<<settings.fps<<' '<<settings.distance<<' '
+    out<<"ECHO_MOBILE_3 "<<static_cast<int>(settings.quality)<<' '<<settings.fps<<' '<<settings.distance<<' '
        <<settings.audio.master<<' '<<settings.audio.music<<' '<<settings.audio.effects<<' '<<settings.audio.muted<<' '<<settings.rain<<' '<<settings.brightness<<' '<<settings.sensitivity<<' '<<settings.opacity
-       <<' '<<settings.scale<<' '<<settings.effects<<'\n';
+       <<' '<<settings.scale<<' '<<settings.effects<<' '<<settings.vertical<<' '<<settings.smoothing
+       <<' '<<settings.boom<<' '<<settings.dead_zone<<' '<<settings.invert<<'\n';
     return out.str();
 }
 
@@ -174,16 +198,20 @@ std::optional<MobileSettings> parse_mobile_settings(std::string_view text) {
     std::istringstream in{std::string(text)};
     in.imbue(std::locale::classic());
     std::string version,extra;
-    int quality=0,muted=0,rain=0;
+    int quality=0,muted=0,rain=0,invert=0;
     MobileSettings settings;
     if (!(in>>version>>quality>>settings.fps>>settings.distance>>settings.audio.master
-          >>settings.audio.music>>settings.audio.effects>>muted>>rain) || (version!="ECHO_MOBILE_1" && version!="ECHO_MOBILE_2") ||
+          >>settings.audio.music>>settings.audio.effects>>muted>>rain) || (version!="ECHO_MOBILE_1" && version!="ECHO_MOBILE_2" && version!="ECHO_MOBILE_3") ||
         quality<0 || quality>2 || (settings.fps!=30 && settings.fps!=60) ||
         settings.distance<0 || settings.distance>2 || muted<0 || muted>1 || rain<0 || rain>1) return {};
-    if (version=="ECHO_MOBILE_2" && !(in>>settings.brightness>>settings.sensitivity>>settings.opacity
+    if (version!="ECHO_MOBILE_1" && !(in>>settings.brightness>>settings.sensitivity>>settings.opacity
                                     >>settings.scale>>settings.effects)) return {};
+    settings.vertical=settings.sensitivity;
+    if (version=="ECHO_MOBILE_3" && (!(in>>settings.vertical>>settings.smoothing>>settings.boom>>settings.dead_zone>>invert)
+                                     || invert<0 || invert>1)) return {};
+    settings.invert=invert!=0;
     if (in>>extra) return {};
-    for (const int option:{settings.brightness,settings.sensitivity,settings.opacity,settings.scale,settings.effects})
+    for (const int option:{settings.brightness,settings.sensitivity,settings.opacity,settings.scale,settings.effects,settings.vertical,settings.smoothing,settings.boom,settings.dead_zone})
         if (option<0 || option>2) return {};
     for (const float volume:{settings.audio.master,settings.audio.music,settings.audio.effects})
         if (!std::isfinite(volume) || volume<0 || volume>1) return {};
@@ -191,6 +219,28 @@ std::optional<MobileSettings> parse_mobile_settings(std::string_view text) {
     settings.audio.muted=muted!=0;
     settings.rain=rain!=0;
     return settings;
+}
+
+void MobileTutorial::observe(TutorialStep event) {
+    if (active && next==event && next!=TutorialStep::Complete)
+        next=static_cast<TutorialStep>(static_cast<unsigned>(next)+1u);
+}
+
+std::string_view MobileTutorial::prompt() const {
+    constexpr std::array<std::string_view,12> text{
+        "TRAINING 1/11  Push the left joystick to move",
+        "TRAINING 2/11  Swipe the right side to look",
+        "TRAINING 3/11  Move and swipe at the same time",
+        "TRAINING 4/11  Tap JUMP",
+        "TRAINING 5/11  Hold RUN while moving",
+        "TRAINING 6/11  Hold CROUCH",
+        "TRAINING 7/11  Face a door and tap USE",
+        "TRAINING 8/11  Tap USE near a collectible",
+        "TRAINING 9/11  Tap ECHO",
+        "TRAINING 10/11  Crouch near a robot without being detected",
+        "TRAINING 11/11  Follow a mission marker and finish an objective",
+        "TRAINING COMPLETE  Replay or dismiss from Controls"};
+    return active ? text[static_cast<std::size_t>(next)]:std::string_view{};
 }
 
 bool MobileLifecycle::update(bool foreground,bool focused,bool surface,bool audio_focus) {

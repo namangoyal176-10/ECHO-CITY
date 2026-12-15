@@ -25,7 +25,10 @@ struct LightFixture {
     std::vector<lam::Entity> panels;
 };
 
+inline constexpr Vec3 practice_checkpoint{34,0,56};
+
 struct City {
+    bool practice=false;
     std::vector<Action> actions;
     std::vector<lam::Entity> action_models;
     std::vector<LiftFixture> lifts;
@@ -47,6 +50,6 @@ struct City {
 
 void attach_action(City &city,Action action,lam::Entity model={});
 void install_interiors(lam::World &world,const Art &art,City &city);
-City build_city(lam::World &world, const Art &art);
+City build_city(lam::World &world, const Art &art,bool practice=false);
 
 } // namespace echo

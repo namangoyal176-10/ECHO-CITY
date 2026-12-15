@@ -4,6 +4,8 @@
 #include <cmath>
 #include <numbers>
 
+extern "C" unsigned int EchoAudioSubBufferFrames(AudioStream stream);
+
 namespace echo {
 namespace {
 constexpr unsigned rate=22050;
@@ -125,8 +127,19 @@ void Soundscape::start() {
     suspense_=score(true);
     SetAudioStreamBufferSizeDefault(chunk_size);
     stream_=LoadAudioStream(rate,32,2);
-    if (IsAudioStreamValid(stream_)) PlayAudioStream(stream_);
-    else TraceLog(LOG_WARNING,"ECHO_AUDIO: playback stream could not open (%u Hz stereo)",rate);
+    const auto frames=EchoAudioSubBufferFrames(stream_);
+    if (IsAudioStreamValid(stream_) && frames>0 && frames<=65536) {
+        refill_frames_=static_cast<int>(frames);
+        pcm_.resize(static_cast<std::size_t>(refill_frames_)*2);
+        UpdateAudioStream(stream_,pcm_.data(),refill_frames_);
+        UpdateAudioStream(stream_,pcm_.data(),refill_frames_);
+        PlayAudioStream(stream_);
+        TraceLog(LOG_INFO,"ECHO_AUDIO: actual refill %i frames at %u Hz",refill_frames_,rate);
+    } else {
+        if (IsAudioStreamValid(stream_)) UnloadAudioStream(stream_);
+        stream_={};
+        TraceLog(LOG_WARNING,"ECHO_AUDIO: playback stream could not open (%u Hz stereo)",rate);
+    }
 }
 
 void Soundscape::set_listener(Vec3 feet,float yaw,bool indoors) {
@@ -202,7 +215,7 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
             else voice.current={std::lerp(voice.current.left,target.left,.30f),
                                 std::lerp(voice.current.right,target.right,.30f)};
         }
-        for (int i=0;i<chunk_size;++i,++frame_) {
+        for (int i=0;i<refill_frames_;++i,++frame_) {
             const std::size_t loop=frame_%rain_.size();
             float bed_sample=rain_[loop]*rain_gain_;
             for (std::size_t z=0;z<ambience_.size();++z)
@@ -222,7 +235,7 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
             pcm_[index]=protect_audio_peak(signal.left*master_);
             pcm_[index+1]=protect_audio_peak(signal.right*master_);
         }
-        UpdateAudioStream(stream_,pcm_.data(),chunk_size);
+        UpdateAudioStream(stream_,pcm_.data(),refill_frames_);
     }
 }
 
@@ -232,7 +245,12 @@ void Soundscape::suspend(bool suspended) {
     if (suspended) {
         StopAudioStream(stream_);
         for (auto &voice:voices_) voice.active=false;
-    } else PlayAudioStream(stream_);
+    } else {
+        std::fill(pcm_.begin(),pcm_.end(),0.f);
+        UpdateAudioStream(stream_,pcm_.data(),refill_frames_);
+        UpdateAudioStream(stream_,pcm_.data(),refill_frames_);
+        PlayAudioStream(stream_);
+    }
 }
 
 bool Soundscape::ready() const { return IsAudioStreamValid(stream_); }

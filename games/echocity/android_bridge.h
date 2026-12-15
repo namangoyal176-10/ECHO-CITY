@@ -7,6 +7,7 @@ void install_logging();
 void log_device();
 std::string storage();
 bool foreground();
+bool practice_requested();
 bool audio_focus();
 bool consume_back();
 std::span<const TouchPacket> drain_touch();

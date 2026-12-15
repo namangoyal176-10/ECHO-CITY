@@ -75,6 +75,11 @@ adb shell am start -n com.namangoyal.echocity/.EchoActivity
 See the [Android guide](docs/ECHO_CITY_ANDROID.md) and [Step 2C report](docs/ECHO_CITY_STEP_2C.md) for SDK versions, touch controls, validation
 results and future bundle signing.
 
+Step 2E keeps the existing mobile controls and adds a camera settings page, an optional
+interactive tutorial, and a debug practice range that leaves campaign saves alone.
+See the [Step 2E verification report](docs/ECHO_CITY_STEP_2E.md) for APK update instructions,
+the practice launch command, and the OPPO acceptance checklist.
+
 ## Upstream LambdaEngine2D
 
 LambdaEngine2D is a 2D engine for pixel-art games, written in C++20 on [raylib](https://www.raylib.com) 6.0. Game

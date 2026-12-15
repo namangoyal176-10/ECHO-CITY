@@ -46,8 +46,9 @@ float region_distance(Bounds b,Vec3 p) {
 
 void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool models) {
     have_models_=models;
+    first_post_=city.practice ? population-1:0;
     moving_solids_.reserve(120);
-    for (std::size_t i=0;i<population;++i) {
+    for (std::size_t i=first_post_;i<population;++i) {
         const auto &post=posts[i];
         travel_queries_[i].nearby.reserve(32);
         sensor_queries_[i].nearby.reserve(120);
@@ -92,7 +93,7 @@ void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool
 
 std::size_t SecurityCrew::nearby(Vec3 p,float radius,std::span<std::size_t> ids) const {
     std::size_t count=0;
-    for (std::size_t i=0;i<population && count<ids.size();++i) {
+    for (std::size_t i=first_post_;i<population && count<ids.size();++i) {
         if (region_distance(posts[i].area,p)>radius*radius) continue;
         const auto offset=robots_[i].position-p;
         if (dot(offset,offset)<=radius*radius) ids[count++]=i;
@@ -134,7 +135,7 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
     if (cell!=player_cell_) {
         const Vec3 center{(static_cast<float>(cell[0])+.5f)*size,0,(static_cast<float>(cell[1])+.5f)*size};
         std::uint32_t mask=0;
-        for (std::size_t i=0;i<population;++i) {
+        for (std::size_t i=first_post_;i<population;++i) {
             if (region_distance(posts[i].area,center)<(idle_radius+9.f)*(idle_radius+9.f)) mask|=1u<<i;
             else if ((active_regions_&(1u<<i))!=0) {
                 auto &robot=robots_[i];
@@ -154,7 +155,7 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
     threat_=Detection::Hidden;
     active_=0;
     float damage=0;
-    for (std::size_t i=0;i<population;++i) {
+    for (std::size_t i=first_post_;i<population;++i) {
         if ((active_regions_&(1u<<i))==0) continue;
         auto &robot=robots_[i];
         const Vec3 offset=player.feet-robot.position;
@@ -234,7 +235,7 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
     if (!have_models_) return;
     const auto clock=static_cast<float>(time);
     const auto distant_pose=static_cast<int>(time*8.0);
-    for (std::size_t i=0;i<population;++i) {
+    for (std::size_t i=first_post_;i<population;++i) {
         const Robot &r=robots_[i];
         auto &model=models_[i];
         const Vec3 delta=player-r.position;

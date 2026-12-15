@@ -18,9 +18,9 @@ struct Fixture {
     lam::App app;
     Renderer renderer;
     City city;
-    Fixture() {
+    explicit Fixture(bool practice=false) {
         app.register_component<Transform3D>().register_component<MeshInstance>();
-        city=build_city(app.main_world(),make_art(renderer,false));
+        city=build_city(app.main_world(),make_art(renderer,false),practice);
     }
 };
 
@@ -380,4 +380,49 @@ TEST_CASE("Rainline branch is physically gated and its scan unlocks a complete u
     const Action delivery{Use::Checkpoint,landmarks[4].respawn,"Metro concourse"};
     CHECK(expedition.apply(delivery,player)==Reply::Complete);
     CHECK(expedition.signal==SignalStage::Complete);
+}
+
+TEST_CASE("Isolated practice geometry supports Helix lift, one Sentinel and a complete archive delivery") {
+    Fixture fixture(true);
+    const auto &city=fixture.city;
+    CHECK(city.practice);
+    CHECK(city.buildings==1);
+    REQUIRE(city.lifts.size()==1);
+    auto card=std::ranges::find(city.actions,Use::Card,&Action::kind);
+    auto module=std::ranges::find(city.actions,Use::Data,&Action::kind);
+    auto checkpoint_action=std::ranges::find(city.actions,Use::Checkpoint,&Action::kind);
+    auto door=std::ranges::find_if(city.actions,[](const Action &action){return action.kind==Use::Door && action.restricted;});
+    REQUIRE(card!=city.actions.end());
+    REQUIRE(module!=city.actions.end());
+    REQUIRE(checkpoint_action!=city.actions.end());
+    REQUIRE(door!=city.actions.end());
+    Expedition expedition;
+    OperatorState player;
+    CHECK_FALSE(expedition.allowed(*door));
+    CharacterBody walker{practice_checkpoint};
+    REQUIRE(walk(walker,{38,0,57},city.solids));
+    REQUIRE(walk(walker,{44,0,58.5f},city.solids));
+    auto blocked=city.solids;
+    auto panel=city.doors[door->target].motion;
+    blocked.push_back(panel.collider());
+    for (int tick=0;tick<90;++tick)
+        step_character(walker,{}, {.forward=-1},0,1.f/60,blocked);
+    CHECK(walker.feet.z<59.4f);
+    CHECK(expedition.apply(*card,player)==Reply::Granted);
+    CHECK(expedition.allowed(*door));
+    const auto use=select_action(city.actions,expedition,walker.feet,3.14159f,city.solids);
+    REQUIRE(use);
+    CHECK(city.actions[*use].kind==Use::Door);
+    panel.open=true;
+    for (int tick=0;tick<60;++tick) panel.step(1.f/60,walker.feet);
+    CHECK(panel.opening==1.f);
+    blocked.back()=panel.collider();
+    REQUIRE(walk(walker,{44,0,60.7f},blocked));
+    CHECK(expedition.apply(*module,player)==Reply::Granted);
+    CHECK(expedition.apply(*checkpoint_action,player)==Reply::Complete);
+    SecurityCrew crew;
+    crew.create(fixture.app.main_world(),city,make_art(fixture.renderer,false),false);
+    std::array<std::size_t,SecurityCrew::population> ids{};
+    REQUIRE(crew.nearby({34,0,40},100,ids)==1);
+    CHECK(crew.roster()[ids[0]].kind==RobotKind::Sentinel);
 }

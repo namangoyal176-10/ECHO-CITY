@@ -103,7 +103,7 @@ private:
     lam::Entity box(Vec3 center,Vec3 size,Material material,bool solid=false,bool detail=false,MeshId mesh={}) {
         const auto entity=world_.create();
         world_.add<Transform3D>(entity,Transform3D{center,{},size});
-        world_.add<MeshInstance>(entity,MeshInstance{mesh.value ? mesh:art_.box,material,true,detail,false,id_,floor_});
+        world_.add<MeshInstance>(entity,MeshInstance{mesh.value ? mesh:art_.box,material,true,detail && !solid,false,id_,floor_});
         if (solid) city_.solids.push_back({center-size*.5f,center+size*.5f});
         ++city_.meshes;
         return entity;
@@ -292,10 +292,12 @@ private:
 
 void install_interiors(lam::World &world,const Art &art,City &city) {
     Builder builder(world,art,city);
-    for (std::size_t i=0;i<building_plans.size();++i) builder.building(i);
+    if (city.practice) builder.building(1);
+    else for (std::size_t i=0;i<building_plans.size();++i) builder.building(i);
     for (std::size_t i=0;i<landmarks.size();++i) {
-        if (!landmarks[i].checkpoint) continue;
-        const Vec3 point=landmarks[i].respawn+Vec3{.85f,.98f,.32f};
+        if (!landmarks[i].checkpoint || (city.practice && i!=0)) continue;
+        const Vec3 base=city.practice ? practice_checkpoint:landmarks[i].respawn;
+        const Vec3 point=base+Vec3{.85f,.98f,.32f};
         const auto e=world.create();
         world.add<Transform3D>(e,Transform3D{point,{}, {.32f,.39f,.24f}});
         world.add<MeshInstance>(e,MeshInstance{art.armor,{{79,237,211},{},.88f}});

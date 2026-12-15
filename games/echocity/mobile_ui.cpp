@@ -51,6 +51,14 @@ const char *label(A action,const MobileSettings &settings,const Expedition &expe
         case A::EffectsQuality: return TextFormat("EFFECTS %d",settings.effects+1);
         case A::Restart: return "RESTART CHECKPOINT";
         case A::Diagnostics: return "TOGGLE DIAGNOSTICS";
+        case A::CameraOptions: return "CAMERA";
+        case A::Vertical: return TextFormat("PITCH %d",settings.vertical+1);
+        case A::Invert: return settings.invert ? "INVERT ON":"INVERT OFF";
+        case A::Smooth: return TextFormat("FOLLOW %d",settings.smoothing+1);
+        case A::Boom: return TextFormat("DISTANCE %d",settings.boom+1);
+        case A::DeadZone: return TextFormat("DEAD ZONE %d",settings.dead_zone+1);
+        case A::AudioTest: return "AUDIO TEST";
+        case A::Tutorial: return "START TUTORIAL";
         case A::Health: return TextFormat("MEDKIT  %u",expedition.health_supplies);
         case A::Energy: return TextFormat("ENERGY CELL  %u",expedition.energy_supplies);
     }
@@ -78,6 +86,7 @@ void map(const City &city,const Exploration &exploration,const Expedition &exped
             if (bounds.max.y>=-4.13f && bounds.max.y<=-3.76f && bounds.min.z>43) plot(bounds);
     } else for (const auto &road:city.roads) plot(road);
     for (std::size_t i=0;i<landmarks.size();++i) {
+        if (city.practice) break;
         const auto &site=landmarks[i];
         if ((site.secret && !exploration.known(i)) || under!=(site.location.y<-1.5f)) continue;
         const auto p=point(site.location);
@@ -95,8 +104,9 @@ void map(const City &city,const Exploration &exploration,const Expedition &exped
         DrawPolyLines(p,4,size,0,purple);
         if (expanded) text(title,p.x+size+3,p.y-3,font,purple);
     };
-    if (!under && expedition.nexus==NexusStage::ReachRelay) objective({53,0,-30},"Relay perimeter");
-    if (!under && expedition.signal==SignalStage::Trace) objective(landmarks[4].location,"Rainline entrance");
+    if (city.practice) objective(practice_checkpoint,"Practice checkpoint");
+    if (!city.practice && !under && expedition.nexus==NexusStage::ReachRelay) objective({53,0,-30},"Relay perimeter");
+    if (!city.practice && !under && expedition.signal==SignalStage::Trace) objective(landmarks[4].location,"Rainline entrance");
     for (const auto &action:city.actions) {
         const bool aster=(expedition.mission==Mission::FindCard && action.kind==Use::Card) ||
                          (expedition.mission==Mission::RecoverData && action.kind==Use::Data);
@@ -118,7 +128,7 @@ void map(const City &city,const Exploration &exploration,const Expedition &exped
 
 void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &input,const MobileSettings &settings,
                  const City &city,const Exploration &exploration,const Expedition &expedition,const OperatorState &player,
-                 const EchoVision &vision,Detection detection,Vec3 feet,float yaw,std::string_view notice,const Action *action,unsigned hostiles,bool first_person) {
+                 const EchoVision &vision,Detection detection,Vec3 feet,float yaw,std::string_view notice,const Action *action,unsigned hostiles,bool first_person,const MobileTutorial &tutorial) {
     const auto r=layout.safe;
     const float s=layout.scale;
     const int small=std::max(10,static_cast<int>(13*s)),large=std::max(16,static_cast<int>(25*s));
@@ -159,14 +169,29 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
              left+120*s,top+85*s,small,purple);
         map(city,exploration,expedition,{right-147*s,top+55*s,128*s,128*s},feet,yaw,false,small);
         const float mission_x=left+244*s;
-        compact(mission_text(expedition.mission),mission_x,top+56*s,right-155*s-mission_x,cyan);
-        compact(nexus_text(expedition.nexus),mission_x,top+72*s,right-155*s-mission_x,rose);
-        compact(signal_text(expedition.signal),mission_x,top+88*s,right-155*s-mission_x,purple);
+        if (city.practice) {
+            compact("PRACTICE RANGE / TRAINING SAVE DISABLED",mission_x,top+56*s,right-155*s-mission_x,cyan);
+            const auto goal=expedition.mission==Mission::FindCard ? "Find the access card near the checkpoint":
+                expedition.mission==Mission::RecoverData ? "Unlock the practice archive and take the module":
+                expedition.mission==Mission::ReturnData ? "Use the checkpoint to deliver the module":
+                                                          "PRACTICE OBJECTIVE COMPLETE";
+            compact(goal,mission_x,top+72*s,right-155*s-mission_x,purple);
+        } else {
+            compact(mission_text(expedition.mission),mission_x,top+56*s,right-155*s-mission_x,cyan);
+            compact(nexus_text(expedition.nexus),mission_x,top+72*s,right-155*s-mission_x,rose);
+            compact(expedition.signal==SignalStage::ScanRoute ? "THE FORGOTTEN SIGNAL / Tap ECHO near the relay":
+                    signal_text(expedition.signal),mission_x,top+88*s,right-155*s-mission_x,purple);
+        }
         if (action) {
             const char *hint=expedition.allowed(*action) ? action->label.data():"CLEARANCE REQUIRED";
             text(hint,cx-static_cast<float>(MeasureText(hint,small))*.5f,r.y+r.height-51*s,small,white);
         }
         if (!notice.empty()) text(notice.data(),left,top+111*s,small,cyan);
+        if (tutorial.active) {
+            const auto prompt=tutorial.prompt();
+            panel({left,top+132*s,425*s,25*s});
+            text(prompt.data(),left+7*s,top+137*s,small,purple);
+        }
         const auto j=layout.joystick;
         const Vector2 at{j.x+j.width*.5f,j.y+j.height*.5f};
         DrawCircleV(at,j.width*.5f,Fade(ink,.52f));
@@ -180,7 +205,11 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
         } else if (screen==TouchScreen::Settings) {
             panel({cx-197*s,cy-161*s,394*s,300*s});
             text("SETTINGS",cx-178*s,cy-153*s,large,cyan);
-            text("Tap a setting to change its value",cx-178*s,cy+133*s,small,white);
+            text(notice.empty() ? "Tap a setting to change its value":notice.data(),
+                 cx-178*s,cy+133*s,small,white);
+        } else if (screen==TouchScreen::Camera) {
+            panel({cx-197*s,cy-110*s,394*s,199*s});
+            text("CAMERA AND INPUT",cx-178*s,cy-98*s,large,cyan);
         } else if (screen==TouchScreen::Help) {
             panel({cx-230*s,cy-134*s,460*s,268*s});
             text("TOUCH CONTROLS",cx-210*s,cy-115*s,large,cyan);
@@ -206,8 +235,9 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
     }
     for (const auto &button:layout.controls()) {
         const auto b=button.rect;
-        const char *caption=(screen!=TouchScreen::Play && (button.action==A::Map || button.action==A::Inventory || button.action==A::Pause))
-                            ? "CLOSE":label(button.action,settings,expedition);
+        const char *caption=button.action==A::Tutorial && tutorial.active && tutorial.next!=TutorialStep::Complete ?
+            "SKIP TUTORIAL":(screen!=TouchScreen::Play && (button.action==A::Map || button.action==A::Inventory || button.action==A::Pause)) ?
+            "CLOSE":label(button.action,settings,expedition);
         DrawRectangleRec(rect(b),(input.down(button.action) || input.hit(button.action)) ? Fade(cyan,.65f):Fade(ink,settings.button_opacity()));
         DrawRectangleLinesEx(rect(b),1,button.action==A::Echo ? purple:Fade(cyan,.73f));
         text(caption,b.x+(b.width-static_cast<float>(MeasureText(caption,small)))*.5f,

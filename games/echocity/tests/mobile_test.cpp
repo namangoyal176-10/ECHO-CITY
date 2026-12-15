@@ -1,5 +1,6 @@
 #include "mobile.h"
 #include "interiors.h"
+#include "save_writer.h"
 
 #include <chrono>
 #include <filesystem>
@@ -173,4 +174,107 @@ TEST_CASE("The audio limiter leaves ordinary levels alone and bounds simultaneou
     CHECK(echo::protect_audio_peak(1.f)>echo::protect_audio_peak(.8f));
     CHECK(echo::protect_audio_peak(4.f)<1.f);
     CHECK(echo::protect_audio_peak(-4.f)>-1.f);
+}
+
+TEST_CASE("Menu transition suppresses only old fingers and accepts a new button press immediately") {
+    const auto play=echo::touch_layout({0,0,1280,720},echo::TouchScreen::Play);
+    const auto pause=echo::touch_layout({0,0,1280,720},echo::TouchScreen::Pause);
+    echo::TouchMapper mapper;
+    const auto look=echo::TouchPoint{1,740,410};
+    const auto first=point(play,A::Pause,2);
+    CHECK(mapper.input(std::array{look,first},play).hit(A::Pause));
+    mapper.transition();
+    const auto resume=point(pause,A::Resume,4);
+    const auto result=mapper.input(std::array{look,resume},pause);
+    CHECK(result.hit(A::Resume));
+    CHECK(result.look_x==0);
+    CHECK_FALSE(mapper.input(std::array{look,resume},pause).hit(A::Resume));
+}
+
+TEST_CASE("One batched stream delivers jump, crouch, Echo and camera with a live joystick") {
+    const auto layout=echo::touch_layout({0,0,1280,720},echo::TouchScreen::Play);
+    echo::TouchMapper mapper;
+    const auto x=layout.joystick.x+layout.joystick.width*.5f,y=layout.joystick.y+layout.joystick.height*.5f;
+    const echo::TouchPoint stick{1,x,y},look{2,750,410};
+    const auto jump=point(layout,A::Jump,3),echo_cue=point(layout,A::Echo,4),crouch=point(layout,A::Crouch,5);
+    const auto drag=echo::TouchPoint{1,x+30,y-35},turn=echo::TouchPoint{2,780,398};
+    const std::array packets{
+        echo::TouchPacket{.points={stick,look},.count=2},
+        echo::TouchPacket{.points={drag,turn,jump,echo_cue,crouch},.count=5},
+        echo::TouchPacket{.points={drag,turn,crouch},.count=3}
+    };
+    const auto result=mapper.input_packets(packets,layout);
+    CHECK(result.hit(A::Jump));
+    CHECK(result.hit(A::Echo));
+    CHECK(result.down(A::Crouch));
+    CHECK(result.forward>.4f);
+    CHECK(result.look_x>0);
+    const auto release_stick=mapper.input(std::array{turn,crouch},layout);
+    CHECK(release_stick.forward==0);
+    CHECK(release_stick.down(A::Crouch));
+}
+
+TEST_CASE("Tutorial steps are event driven, replayable and skippable") {
+    echo::MobileTutorial tutorial;
+    CHECK(tutorial.prompt().empty());
+    tutorial.start();
+    tutorial.observe(echo::TutorialStep::Echo);
+    CHECK(tutorial.next==echo::TutorialStep::Move);
+    for (unsigned i=0;i<static_cast<unsigned>(echo::TutorialStep::Complete);++i)
+        tutorial.observe(static_cast<echo::TutorialStep>(i));
+    CHECK(tutorial.next==echo::TutorialStep::Complete);
+    tutorial.start();
+    CHECK(tutorial.next==echo::TutorialStep::Move);
+    tutorial.skip();
+    CHECK(tutorial.prompt().empty());
+}
+
+TEST_CASE("Save worker persists the latest state and keeps the last valid snapshot when the primary is damaged") {
+    const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto dir=std::filesystem::temp_directory_path()/("echocity-save-writer-"+std::to_string(stamp));
+    REQUIRE(std::filesystem::create_directory(dir));
+    struct Cleanup { std::filesystem::path folder; ~Cleanup() { std::filesystem::remove_all(folder); } } cleanup{dir};
+    const auto path=(dir/"progress.txt").string();
+    echo::SaveWriter writer;
+    echo::Progress progress;
+    const auto original=echo::serialize_progress(progress);
+    REQUIRE(lam::write_file_atomic(path,original));
+    progress.expedition.health_supplies=3;
+    writer.submit(echo::SaveWriter::Slot::Progress,path,echo::serialize_progress(progress));
+    writer.flush();
+    const auto backup=lam::read_file(path+".bak");
+    REQUIRE(backup);
+    CHECK(*backup==original);
+    REQUIRE(lam::write_file_atomic(path,"damaged data"));
+    progress.expedition.health_supplies=4;
+    writer.submit(echo::SaveWriter::Slot::Progress,path,echo::serialize_progress(progress));
+    writer.flush();
+    const auto latest=lam::read_file(path);
+    const auto preserved=lam::read_file(path+".invalid");
+    const auto unchanged=lam::read_file(path+".bak");
+    REQUIRE(latest);
+    REQUIRE(preserved);
+    REQUIRE(unchanged);
+    CHECK(*latest==echo::serialize_progress(progress));
+    CHECK(*preserved=="damaged data");
+    CHECK(*unchanged==original);
+    CHECK(writer.take_error().empty());
+}
+
+TEST_CASE("An oversized save stays untouched and reports a bounded read failure") {
+    const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto dir=std::filesystem::temp_directory_path()/("echocity-large-save-"+std::to_string(stamp));
+    REQUIRE(std::filesystem::create_directory(dir));
+    struct Cleanup { std::filesystem::path folder; ~Cleanup() { std::filesystem::remove_all(folder); } } cleanup{dir};
+    const auto path=(dir/"progress.txt").string();
+    const std::string oversized(5000,'x');
+    REQUIRE(lam::write_file_atomic(path,oversized));
+    CHECK_FALSE(echo::read_save_file(path));
+    echo::SaveWriter writer;
+    writer.submit(echo::SaveWriter::Slot::Progress,path,echo::serialize_progress(echo::Progress{}));
+    writer.flush();
+    const auto raw=lam::read_file(path);
+    REQUIRE(raw);
+    CHECK(*raw==oversized);
+    CHECK_FALSE(writer.take_error().empty());
 }

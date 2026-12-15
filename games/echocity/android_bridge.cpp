@@ -16,9 +16,9 @@ std::string data_path,model;
 int api_level=0;
 std::array<int,6> insets{};
 // Raylib delivers snapshots on the native game thread while polling the looper.
-std::array<echo::TouchPacket,32> packets;
+std::array<echo::TouchPacket,64> packets;
 std::size_t pending=0;
-std::atomic_bool is_foreground=false, has_audio_focus=false, back=false;
+std::atomic_bool is_foreground=false, has_audio_focus=false, back=false, practice=false;
 
 class AndroidLog final : public lam::LogSink {
 public:
@@ -48,6 +48,7 @@ std::string storage() {
     return data_path;
 }
 
+bool practice_requested() { return practice.load(); }
 bool foreground() { return is_foreground.load(); }
 bool audio_focus() { return has_audio_focus.load(); }
 bool consume_back() { return back.exchange(false); }
@@ -93,15 +94,25 @@ extern "C" JNIEXPORT void JNICALL Java_com_namangoyal_echocity_EchoActivity_send
 
 
 extern "C" void EchoAndroidTouch(int cancelled,int count,const int *ids,const Vector2 *points) {
+    echo::TouchPacket packet;
+    packet.cancelled=cancelled!=0;
+    packet.count=static_cast<std::size_t>(std::clamp(count,0,static_cast<int>(packet.points.size())));
+    for (std::size_t i=0;i<packet.count;++i) packet.points[i]={ids[i],points[i].x,points[i].y};
+    const auto same_contacts=[](const echo::TouchPacket &a,const echo::TouchPacket &b) {
+        return !a.cancelled && !b.cancelled && a.count==b.count &&
+               std::ranges::equal(a.active(),b.active(),{},&echo::TouchPoint::id,&echo::TouchPoint::id);
+    };
+    // Keep the first snapshot of every contact set and the latest coordinates.
+    if (pending>=2 && same_contacts(packets[pending-2],packets[pending-1]) &&
+                      same_contacts(packets[pending-1],packet)) {
+        packets[pending-1]=packet;
+        return;
+    }
     if (pending==packets.size()) {
         packets[0]={.cancelled=true};
         pending=1;
     }
-    auto &packet=packets[pending++];
-    packet={};
-    packet.cancelled=cancelled!=0;
-    packet.count=static_cast<std::size_t>(std::clamp(count,0,static_cast<int>(packet.points.size())));
-    for (std::size_t i=0;i<packet.count;++i) packet.points[i]={ids[i],points[i].x,points[i].y};
+    packets[pending++]=packet;
 }
 
 
@@ -114,3 +125,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_namangoyal_echocity_EchoActivity_send
         env->ReleaseStringUTFChars(device,utf);
     }
 }
+
+
+extern "C" JNIEXPORT void JNICALL Java_com_namangoyal_echocity_EchoActivity_sendPractice(
+    JNIEnv *,jclass,jboolean enabled) { practice=enabled; }

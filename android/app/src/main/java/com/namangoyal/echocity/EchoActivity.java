@@ -1,6 +1,7 @@
 package com.namangoyal.echocity;
 
 import android.app.NativeActivity;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Insets;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -18,6 +19,7 @@ public final class EchoActivity extends NativeActivity {
         System.loadLibrary("EchoCity");
     }
 
+    private static native void sendPractice(boolean enabled);
     private static native void sendStorage(String path);
     private static native void sendForeground(boolean active);
     private static native void sendInsets(int left, int top, int right, int bottom, int width, int height);
@@ -30,6 +32,8 @@ public final class EchoActivity extends NativeActivity {
     private boolean resumed;
 
     @Override public void onCreate(Bundle state) {
+        sendPractice((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            && getIntent().getBooleanExtra("practice", false));
         sendDevice(Build.MODEL, Build.VERSION.SDK_INT);
         sendStorage(getFilesDir().getAbsolutePath());
         sendForeground(false);

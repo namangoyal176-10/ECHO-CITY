@@ -10,12 +10,17 @@
 #endif
 #include "raven.h"
 #include "soundscape.h"
+#include "save_writer.h"
+#include <lam/core/log.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string_view>
 #include <utility>
+#include <memory>
+#include <numeric>
+#include <system_error>
 
 #include <lam/core/app.h>
 #include <lam/core/fs.h>
@@ -45,6 +50,8 @@ struct Session {
     Expedition expedition;
     SecurityCrew security;
     EchoVision vision;
+    MobileTutorial tutorial;
+    float tutorial_stealth=0;
     EchoDistortion echo_distortion;
     EchoTuning echo_tuning=EchoUpgrades{}.apply();
     ScanIndex scans;
@@ -81,8 +88,10 @@ struct Session {
     MenuItem selected = MenuItem::Resume;
     float sensitivity = 1;
     double pose_time = 0;
+    unsigned light_phase=~0u;
 #ifdef __ANDROID__
     MobileSettings mobile;
+    std::unique_ptr<SaveWriter> saves;
     TouchScreen pause_page=TouchScreen::Pause;
     std::array<int,10> pointer_ids{};
     std::size_t pointer_count=0;
@@ -93,7 +102,8 @@ struct Session {
     std::string mobile_settings_path;
     bool mobile_settings_dirty=false;
 #ifndef NDEBUG
-    double mobile_sample_started=0;
+    std::array<float,180> frame_samples{};
+    double render_ms_sum=0;
     unsigned mobile_sample_frames=0;
 #endif
 #endif
@@ -128,9 +138,21 @@ void setup(lam::Ctx &ctx) {
 #ifdef __ANDROID__
     const auto data_dir=android::storage();
     if (!data_dir.empty()) {
+        try {
+            session.saves=std::make_unique<SaveWriter>();
+        } catch (const std::system_error &error) {
+            LAM_LOG_WARN("Background saves unavailable: {}",error.what());
+        }
         session.mobile_settings_path=lam::join_path(data_dir,"mobile-settings-v1.txt");
-        if (const auto stored=lam::read_file(session.mobile_settings_path);stored)
-            if (const auto settings=parse_mobile_settings(*stored)) session.mobile=*settings;
+        auto stored=read_save_file(session.mobile_settings_path);
+        auto settings=stored ? parse_mobile_settings(*stored):std::optional<MobileSettings>{};
+        if (!settings) {
+            if (const auto backup=read_save_file(session.mobile_settings_path+".bak");backup)
+                settings=parse_mobile_settings(*backup);
+            if (settings) LAM_LOG_WARN("Recovered Android settings from the backup");
+        }
+        if (settings) session.mobile=*settings;
+        else if (stored) LAM_LOG_WARN("Android settings file is invalid; using safe defaults");
     }
     session.quality=session.mobile.quality;
     session.rain=session.mobile.rain;
@@ -143,7 +165,13 @@ void setup(lam::Ctx &ctx) {
     session.audio_settings.muted = session.audio_settings.muted || !session.sound_enabled;
     auto &world = ctx.world();
     const auto art = make_art(session.renderer, graphics);
-    session.city = build_city(world, art);
+    bool practice=options.has("--practice");
+#if defined(__ANDROID__) && !defined(NDEBUG)
+    practice|=android::practice_requested();
+#endif
+    session.city = build_city(world, art,practice);
+    for (const auto entity:session.city.action_models)
+        if (entity) world.get<MeshInstance>(entity).detail=false;
     session.scans.build(session.city.actions);
     session.security.create(world,session.city,art,graphics || session.include_pose);
     session.collision_cache.nearby.reserve(64);
@@ -155,6 +183,7 @@ void setup(lam::Ctx &ctx) {
     if (graphics || session.include_pose) session.raven.create(world, art);
     session.player = world.create();
     auto &raven=world.add<Player>(session.player);
+    if (practice) raven.body.feet=raven.previous=practice_checkpoint;
     if (session.yard_drill) raven.body.feet=raven.previous={43,0,-26};
 
     session.exploration.visit(checkpoint);
@@ -162,27 +191,42 @@ void setup(lam::Ctx &ctx) {
         raven.body.feet=raven.previous=session.echo_smoke ? Vec3{38.5f,-4.f,66.6f}:Vec3{35.5f,-4.f,65.2f};
         session.exploration.visit(landmarks[4].respawn);
     }
-    if (graphics && !options.scripted() && !session.yard_drill && !session.signal_drill) {
+    if (graphics && !practice && !options.scripted() && !session.yard_drill && !session.signal_drill) {
 #ifdef __ANDROID__
         const auto &folder=data_dir;
 #else
         const auto folder=ctx.app().data_dir();
 #endif
         if (!folder.empty()) session.progress_path=lam::join_path(folder,"exploration-v1.txt");
-        if (!session.progress_path.empty() && lam::file_exists(session.progress_path)) {
-            if (auto data=lam::read_file(session.progress_path);data) {
-                if (const auto progress=parse_progress(*data)) {
-                    session.expedition=progress->expedition;
-                    session.exploration=progress->exploration;
-                    auto &player=world.get<Player>(session.player);
-                    player.body.feet=player.previous=session.exploration.respawn();
-                    for (std::size_t i=0;i<session.city.actions.size();++i) {
-                        const auto &action=session.city.actions[i];
-                        const auto entity=session.city.action_models[i];
-                        if (entity && collectible(action.kind) && session.expedition.taken(action.token))
-                            world.get<MeshInstance>(entity).visible=false;
-                    }
+        if (!session.progress_path.empty()) {
+            const auto primary=read_save_file(session.progress_path);
+            auto progress=primary ? parse_progress(*primary):std::optional<Progress>{};
+#ifdef __ANDROID__
+            if (!progress) {
+                if (const auto backup=read_save_file(session.progress_path+".bak");backup)
+                    progress=parse_progress(*backup);
+                if (progress) {
+                    session.notification="Previous checkpoint backup restored";
+                    session.notice_until=5;
+                    LAM_LOG_WARN("Recovered Android progress from the backup");
                 }
+            }
+#endif
+            if (progress) {
+                session.expedition=progress->expedition;
+                session.exploration=progress->exploration;
+                auto &player=world.get<Player>(session.player);
+                player.body.feet=player.previous=session.exploration.respawn();
+                for (std::size_t i=0;i<session.city.actions.size();++i) {
+                    const auto &action=session.city.actions[i];
+                    const auto entity=session.city.action_models[i];
+                    if (entity && collectible(action.kind) && session.expedition.taken(action.token))
+                        world.get<MeshInstance>(entity).visible=false;
+                }
+            } else if (primary) {
+                session.notification="Progress file could not be read";
+                session.notice_until=5;
+                LAM_LOG_WARN("Progress file failed validation");
             }
         }
     }
@@ -309,14 +353,26 @@ void save_progress(Session &session);
 void notify(Session &session,std::string_view message);
 
 void save_mobile_settings(Session &session) {
-    if (session.mobile_settings_dirty && !session.mobile_settings_path.empty() &&
-        lam::write_file_atomic(session.mobile_settings_path,serialize_mobile_settings(session.mobile)))
+    if (!session.mobile_settings_dirty || session.mobile_settings_path.empty()) return;
+    auto data=serialize_mobile_settings(session.mobile);
+    if (session.saves) {
+        session.saves->submit(SaveWriter::Slot::Settings,session.mobile_settings_path,std::move(data));
         session.mobile_settings_dirty=false;
+    } else if (lam::write_file_atomic(session.mobile_settings_path,data)) session.mobile_settings_dirty=false;
 }
 
 void mobile_input(lam::Ctx &ctx) {
     auto &app=ctx.app();
     auto &session=ctx.res<Session>();
+    if (session.saves) {
+        const auto error=session.saves->take_error();
+        if (!error.empty()) {
+            LAM_LOG_WARN("Android save write failed: {}",error);
+            notify(session,"Storage write failed. Keep the app open and check available space.");
+            session.progress_dirty=true;
+            session.mobile_settings_dirty=true;
+        }
+    }
     const bool had_audio=session.mobile_lifecycle.audio;
     const auto packets=android::drain_touch();
     const bool lost=session.mobile_lifecycle.update(android::foreground(),IsWindowFocused(),
@@ -348,9 +404,14 @@ void mobile_input(lam::Ctx &ctx) {
     }
     const auto screen=mobile_screen(app,session);
     const auto layout=mobile_layout(screen);
+    session.touches.set_dead_zone(session.mobile.stick_dead_zone());
     session.touch_frame=packets.empty() ? session.touches.input(std::span(points).first(session.pointer_count),layout):
                                         session.touches.input_packets(packets,layout);
     const auto &input=session.touch_frame;
+    if (input.cancelled) {
+        session.input={};
+        session.interact=session.request_echo=session.use_health=session.use_energy=false;
+    }
     const bool back=android::consume_back() || IsKeyPressed(KEY_BACK) || IsKeyPressed(KEY_ESCAPE);
     using A=TouchAction;
     if (screen==TouchScreen::Pause) {
@@ -371,9 +432,43 @@ void mobile_input(lam::Ctx &ctx) {
 #endif
     } else if (screen==TouchScreen::Help) {
         if (back || input.hit(A::Pause)) session.pause_page=TouchScreen::Pause;
+        if (input.hit(A::Tutorial)) {
+            if (session.tutorial.active && session.tutorial.next!=TutorialStep::Complete) session.tutorial.skip();
+            else {
+                session.tutorial.start();
+                session.tutorial_stealth=0;
+            }
+            session.pause_page=TouchScreen::Pause;
+            toggle_pause(app,session);
+        }
+    } else if (screen==TouchScreen::Camera) {
+        if (back || input.hit(A::Pause)) session.pause_page=TouchScreen::Settings;
+        auto &settings=session.mobile;
+        if (input.hit(A::Sensitivity)) settings.sensitivity=(settings.sensitivity+1)%3;
+        if (input.hit(A::Vertical)) settings.vertical=(settings.vertical+1)%3;
+        if (input.hit(A::Invert)) settings.invert=!settings.invert;
+        if (input.hit(A::Smooth)) settings.smoothing=(settings.smoothing+1)%3;
+        if (input.hit(A::Boom)) settings.boom=(settings.boom+1)%3;
+        if (input.hit(A::DeadZone)) settings.dead_zone=(settings.dead_zone+1)%3;
+        if (input.pressed & (action_bit(A::Sensitivity)|action_bit(A::Vertical)|action_bit(A::Invert)|
+                             action_bit(A::Smooth)|action_bit(A::Boom)|action_bit(A::DeadZone))) {
+            session.mobile_settings_dirty=true;
+            save_mobile_settings(session);
+        }
     } else if (screen==TouchScreen::Settings) {
         if (back || input.hit(A::Pause)) session.pause_page=TouchScreen::Pause;
+        if (input.hit(A::CameraOptions)) session.pause_page=TouchScreen::Camera;
         auto &settings=session.mobile;
+        if (input.hit(A::AudioTest)) {
+            if (!session.audio.ready()) notify(session,"Audio device unavailable");
+            else if (settings.audio.muted || settings.audio.master==0 || settings.audio.effects==0)
+                notify(session,"Turn on Master and SFX to hear the test");
+            else if (!session.mobile_lifecycle.audio) notify(session,"Audio focus is unavailable");
+            else {
+                session.audio.emit({SoundCue::EchoStart,{},.90f,false});
+                notify(session,"Played an Echo Vision test tone");
+            }
+        }
         if (input.hit(A::Quality)) settings.quality=static_cast<Quality>((static_cast<int>(settings.quality)+1)%3);
         if (input.hit(A::FrameRate)) {
             settings.fps=settings.fps==30 ? 60:30;
@@ -412,15 +507,18 @@ void mobile_input(lam::Ctx &ctx) {
         else if (input.hit(A::Map)) session.expanded_map=true;
         else {
             const float look_scale=session.mobile.camera_scale();
+            const bool look=std::hypot(input.look_x,input.look_y)>1.5f;
+            const bool move=std::hypot(input.right,input.forward)>.2f;
+            if (look) session.tutorial.observe(move && session.tutorial.next==TutorialStep::Together ? TutorialStep::Together:TutorialStep::Look);
             apply_play_input(session,{
                 .movement={.right=input.right,.forward=input.forward,.jump=input.hit(A::Jump),
-                           .sprint=input.down(A::Sprint),.crouch=input.down(A::Crouch)},
-                .yaw=-input.look_x*look_scale,.pitch=-input.look_y*look_scale,.use=input.hit(A::Interact),
+                           .sprint=input.down(A::Sprint)||input.hit(A::Sprint),.crouch=input.down(A::Crouch)||input.hit(A::Crouch)},
+                .yaw=-input.look_x*look_scale,.pitch=-input.look_y*session.mobile.pitch_scale(),.use=input.hit(A::Interact),
                 .echo=input.hit(A::Echo),.view=input.hit(A::View)});
         }
     }
     if (screen!=mobile_screen(app,session)) {
-        session.touches.reset();
+        session.touches.transition();
         session.input={};
         session.interact=false;
     }
@@ -501,6 +599,14 @@ std::span<const Bounds> near_solids(Session &session,Vec3 feet,float radius=5.4f
 
 void save_progress(Session &session) {
     if (!session.progress_dirty || session.progress_path.empty()) return;
+#ifdef __ANDROID__
+    if (session.saves) {
+        session.saves->submit(SaveWriter::Slot::Progress,session.progress_path,
+                              serialize_progress({session.expedition,session.exploration}));
+        session.progress_dirty=false;
+        return;
+    }
+#endif
     if (lam::write_file_atomic(session.progress_path,serialize_progress({session.expedition,session.exploration})))
         session.progress_dirty=false;
 }
@@ -547,6 +653,8 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                 if (std::find(session.moving_doors.begin(),session.moving_doors.end(),action.target)==session.moving_doors.end())
                     session.moving_doors.push_back(action.target);
                 reply=door.open ? Reply::DoorOpen:Reply::DoorClose;
+                if (door.open) session.tutorial.observe(TutorialStep::Door);
+                notify(session,door.open ? "Door opening":"Door closing");
             }
             break;
         }
@@ -581,6 +689,7 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                 const auto marker=session.city.action_models[index];
                 if (marker) world.get<MeshInstance>(marker).visible=false;
                 session.progress_dirty=true;
+                session.tutorial.observe(TutorialStep::Pickup);
             }
             if (action.kind==Use::Checkpoint) {
                 session.exploration.checkpoint_index=action.target;
@@ -607,6 +716,7 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
             }
             break;
     }
+    if (reply==Reply::Complete || reply==Reply::Terminal || reply==Reply::Granted) session.tutorial.observe(TutorialStep::Objective);
     feedback(session,reply,action.point);
     save_progress(session);
 }
@@ -636,6 +746,7 @@ void tick_echo(Session &session,Player &player,float dt) {
                 session.echo_notice_time=1.45f;
                 break;
             case EchoResult::Activated: {
+                session.tutorial.observe(TutorialStep::Echo);
                 echo_feedback(session,"Robots can trace the pulse",SoundCue::EchoStart,origin,true);
                 session.audio.emit({SoundCue::EchoWave,origin,.71f,true});
                 session.security.echo_noise(player.body.feet,tuning.noise);
@@ -706,11 +817,10 @@ void tick_echo(Session &session,Player &player,float dt) {
             echo_feedback(session,"Survival resources located",SoundCue::EchoResource,hit.point,true);
             resource=true;
         }
-        const auto p=vision.origin();
         if (hit.kind==ScanKind::Secret) {
             const bool route=hit.id<session.city.actions.size() && session.city.actions[hit.id].signal_gate==1;
-            if (route && p.y<-1.5f && p.x>=31 && p.z>=61 && p.z<=69 && session.expedition.reveal_route()) {
-                echo_feedback(session,"Concealed route found. Use E at the maintenance wall.",SoundCue::EchoSecret,hit.point,true);
+            if (route && vision.origin().y<-1.5f && session.expedition.reveal_route()) {
+                echo_feedback(session,"Concealed route found. USE the maintenance wall.",SoundCue::EchoSecret,hit.point,true);
                 session.progress_dirty=true;
                 save_progress(session);
             } else if (!route && !secret) {
@@ -787,7 +897,7 @@ void physics(lam::Ctx &ctx) {
     });
     session.interact=false;
     const auto events = update_operator(player.operator_state,player.body,session.movement,input,
-        session.camera.yaw,dt,near_solids(session,player.body.feet,1.5f),session.exploration.respawn());
+        session.camera.yaw,dt,near_solids(session,player.body.feet,1.5f),session.city.practice ? practice_checkpoint:session.exploration.respawn());
     player.facing=movement_facing(player.facing,player.body.velocity,dt);
     if (events.respawned) {
         player.previous = player.body.feet;
@@ -798,6 +908,21 @@ void physics(lam::Ctx &ctx) {
         session.vision.cancel();
         session.request_echo=false;
         session.hit_cooldown=0;
+    }
+    if (session.tutorial.active) {
+        if (std::hypot(player.body.velocity.x,player.body.velocity.z)>.8f)
+            session.tutorial.observe(TutorialStep::Move);
+        if (events.jumped) session.tutorial.observe(TutorialStep::Jump);
+        if (player.operator_state.sprinting) session.tutorial.observe(TutorialStep::Sprint);
+        if (player.body.crouched) session.tutorial.observe(TutorialStep::Crouch);
+        if (session.tutorial.next==TutorialStep::Stealth) {
+            std::array<std::size_t,1> found{};
+            if (player.body.crouched && session.security.threat()<Detection::Detected &&
+                session.security.nearby(player.body.feet,13.f,found)>0) {
+                session.tutorial_stealth+=dt;
+                if (session.tutorial_stealth>=1.25f) session.tutorial.observe(TutorialStep::Stealth);
+            } else session.tutorial_stealth=0;
+        }
     }
     if (events.footstep)
         session.security.noise(player.body.feet,player.body.crouched ? NoiseKind::Crouch:
@@ -864,7 +989,8 @@ void update_view(lam::Ctx &ctx) {
     auto camera=session.camera;
     if (locate_interior(feet).indoors || feet.y<-1.5f) camera.boom=2.10f;
 #ifdef __ANDROID__
-    camera.rotation_rate=31.f;
+    camera.rotation_rate=session.mobile.camera_rate();
+    if (!locate_interior(feet).indoors && feet.y>=-.4f) camera.boom=session.mobile.camera_boom();
 #endif
     session.view=follow_camera(camera,feet,height-.10f,near,session.follow,dt);
     const bool body_visible=!first_person && session.follow.fraction>=.20f;
@@ -877,8 +1003,9 @@ void update_view(lam::Ctx &ctx) {
     session.raven.pose(world,feet,first_person ? session.camera.yaw:player.facing,height,player.body,player.operator_state,
                        session.pose_time,body_visible,ground);
     session.security.pose(world,feet,session.pose_time);
-    if (ctx.app().platform().has_gpu()) {
-        const auto pulse=static_cast<unsigned>(session.pose_time*24.0);
+    const auto pulse=static_cast<unsigned>(session.pose_time*24.0);
+    if (ctx.app().platform().has_gpu() && session.light_phase!=pulse) {
+        session.light_phase=pulse;
         for (std::size_t i=0;i<session.city.damaged_lights.size();++i) {
             auto &light=world.get<MeshInstance>(session.city.damaged_lights[i]);
             light.material.emission=(pulse+i*3)%31u<3u ? .12f:.94f;
@@ -894,6 +1021,9 @@ void update_view(lam::Ctx &ctx) {
 
 void render(lam::Ctx &ctx) {
     if (!ctx.app().platform().has_gpu()) return;
+#if defined(__ANDROID__) && !defined(NDEBUG)
+    const auto render_started=GetTime();
+#endif
     auto &session = ctx.res<Session>();
     const bool underground=session.view.eye.y < -.35f;
 #ifdef __ANDROID__
@@ -909,7 +1039,7 @@ void render(lam::Ctx &ctx) {
     float resolution_scale=1.f;
     Quality effects=session.quality;
 #ifdef __ANDROID__
-    ambient+=std::array{.02f,.13f,.23f}[static_cast<std::size_t>(session.mobile.brightness)];
+    ambient+=std::array{.06f,.19f,.29f}[static_cast<std::size_t>(session.mobile.brightness)];
     fog=underground ? Rgb{34,42,58}:Rgb{57,70,96};
     resolution_scale=session.mobile.render_scale();
     if (session.mobile.effects==0) effects=Quality::Low;
@@ -933,13 +1063,20 @@ void render(lam::Ctx &ctx) {
 #if defined(__ANDROID__) && !defined(NDEBUG)
     if (ctx.app().paused() || !session.mobile_lifecycle.playable) {
         session.mobile_sample_frames=0;
-    } else if (session.mobile_sample_frames++==0) {
-        session.mobile_sample_started=GetTime();
-    } else if (session.mobile_sample_frames==180) {
-        const auto measured=179.0/(GetTime()-session.mobile_sample_started);
-        TraceLog(LOG_INFO,"ECHO_PERF target=%d quality=%s mean_fps=%.1f meshes=%zu",
-                 session.mobile.fps,quality_name(session.quality).data(),measured,session.stats.meshes);
-        session.mobile_sample_frames=0;
+        session.render_ms_sum=0;
+    } else {
+        session.render_ms_sum+=(GetTime()-render_started)*1000;
+        session.frame_samples[session.mobile_sample_frames++]=GetFrameTime()*1000.f;
+        if (session.mobile_sample_frames==session.frame_samples.size()) {
+            const float total=std::accumulate(session.frame_samples.begin(),session.frame_samples.end(),0.f);
+            std::ranges::sort(session.frame_samples);
+            TraceLog(LOG_INFO,"ECHO_PERF target=%d mean_fps=%.1f frame_p50/p95/max_ms=%.1f/%.1f/%.1f render_cpu_ms=%.1f meshes=%zu triangles=%zu scale=%.2f",
+                     session.mobile.fps,180000.f/std::max(total,1.f),session.frame_samples[89],
+                     session.frame_samples[170],session.frame_samples.back(),session.render_ms_sum/180,
+                     session.stats.meshes,session.stats.triangles,resolution_scale);
+            session.mobile_sample_frames=0;
+            session.render_ms_sum=0;
+        }
     }
 #endif
 }
@@ -967,7 +1104,7 @@ void overlay(lam::Ctx &ctx) {
     draw_mobile(layout,screen,session.touch_frame,session.mobile,session.city,session.exploration,
                 session.expedition,player.operator_state,session.vision,session.security.threat(),player.body.feet,
                 session.camera.yaw,session.echo_notice_time>0 ? session.echo_notice:
-                session.notice_until>0 ? session.notification:std::string_view{},action,hostiles,session.camera.mode==ViewMode::FirstPerson);
+                session.notice_until>0 ? session.notification:std::string_view{},action,hostiles,session.camera.mode==ViewMode::FirstPerson,session.tutorial);
 #ifndef NDEBUG
     if (session.debug && screen==TouchScreen::Play) {
         std::string ids;
@@ -983,12 +1120,15 @@ void overlay(lam::Ctx &ctx) {
                            player.body.feet.x,player.body.feet.y,player.body.feet.z),x,y,size,RAYWHITE);
         DrawText(TextFormat("Yaw %.2f pitch %.2f | stick %.2f %.2f",session.camera.yaw,session.camera.pitch,
                            session.touch_frame.right,session.touch_frame.forward),x,y+size+2,size,RAYWHITE);
-        DrawText(TextFormat("Touch IDs [%s] | enemies %zu",ids.c_str(),session.security.active()),x,y+2*(size+2),size,RAYWHITE);
+        DrawText(TextFormat("Touch [%s] edges %llx | enemies %zu",ids.c_str(),
+                 static_cast<unsigned long long>(session.touch_frame.pressed),session.security.active()),x,y+2*(size+2),size,RAYWHITE);
         DrawText(TextFormat("Missions %u / %u / %u | %s | audio %s",
                  static_cast<unsigned>(session.expedition.mission),static_cast<unsigned>(session.expedition.nexus),
                  static_cast<unsigned>(session.expedition.signal),quality_name(session.quality).data(),
                  !session.audio.ready() ? "unavailable":session.mobile_lifecycle.audio ? "active":"suspended"),
                  x,y+3*(size+2),size,RAYWHITE);
+        DrawText(TextFormat("APK %s | %.10s | threat %u",ECHOCITY_ANDROID_VERSION,ECHOCITY_BUILD_REVISION,
+                 static_cast<unsigned>(session.security.threat())),x,y+4*(size+2),size,RAYWHITE);
     }
 #endif
 #else
@@ -1025,6 +1165,11 @@ public:
         save_progress(session);
 #ifdef __ANDROID__
         save_mobile_settings(session);
+        if (session.saves) {
+            session.saves->flush();
+            const auto error=session.saves->take_error();
+            if (!error.empty()) LAM_LOG_WARN("Android save at shutdown: {}",error);
+        }
 #endif
         session.audio.stop();
         if (app.platform().has_gpu()) session.echo_distortion.release();
