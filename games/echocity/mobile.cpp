@@ -24,7 +24,7 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
     };
     using A=TouchAction;
     if (screen==TouchScreen::Play) {
-        layout.joystick={safe.x+23*s,bottom-158*s,135*s,135*s};
+        layout.joystick={safe.x+23*s,bottom-174*s,151*s,151*s};
         layout.camera={safe.x+safe.width*.39f,safe.y+60*s,safe.width*.61f,safe.height-60*s};
         const float panel=right-18*s;
         add(A::Pause,panel-52*s,safe.y+15*s,52,43);
@@ -35,19 +35,27 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::Crouch,panel-138*s,bottom-86*s,65,65);
         add(A::Interact,panel-65*s,bottom-159*s,65,65);
         add(A::Echo,panel-138*s,bottom-159*s,65,65);
-        add(A::Sprint,safe.x+173*s,bottom-78*s,65,57);
+        add(A::Sprint,safe.x+187*s,bottom-78*s,65,57);
     } else if (screen==TouchScreen::Pause) {
         const float left=safe.x+safe.width*.5f-178*s,top=safe.y+safe.height*.5f-115*s;
         add(A::Resume,left,top,172,50);
         add(A::Quit,left+184*s,top,172,50);
-        add(A::Quality,left,top+60*s,112,51);
-        add(A::FrameRate,left+122*s,top+60*s,112,51);
-        add(A::Distance,left+244*s,top+60*s,112,51);
-        add(A::Master,left,top+121*s,112,51);
-        add(A::Music,left+122*s,top+121*s,112,51);
-        add(A::Effects,left+244*s,top+121*s,112,51);
-        add(A::Mute,left,top+182*s,112,49);
-        add(A::Rain,left+122*s,top+182*s,112,49);
+        add(A::Restart,left,top+60*s,172,50);
+        add(A::Settings,left+184*s,top+60*s,172,50);
+        add(A::Help,left,top+120*s,172,50);
+#ifndef NDEBUG
+        add(A::Diagnostics,left+184*s,top+120*s,172,50);
+#endif
+    } else if (screen==TouchScreen::Settings) {
+        const float left=safe.x+safe.width*.5f-178*s,top=safe.y+safe.height*.5f-126*s;
+        constexpr std::array keys{A::Quality,A::FrameRate,A::Distance,A::Brightness,A::Sensitivity,A::Opacity,
+                                  A::Scale,A::EffectsQuality,A::Rain,A::Master,A::Music,A::Effects};
+        add(A::Pause,right-110*s,safe.y+15*s,92,50);
+        add(A::Mute,safe.x+18*s,safe.y+15*s,100,50);
+        for (std::size_t i=0;i<keys.size();++i)
+            add(keys[i],left+122*s*static_cast<float>(i%3),top+64*s*static_cast<float>(i/3),112,54);
+    } else if (screen==TouchScreen::Help) {
+        add(A::Pause,right-110*s,safe.y+15*s,92,50);
     } else {
         const auto close=screen==TouchScreen::Inventory ? A::Inventory:A::Map;
         add(close,right-100*s,safe.y+15*s,82,44);
@@ -110,6 +118,26 @@ TouchFrame TouchMapper::input(std::span<const TouchPoint> points,const TouchLayo
     return frame;
 }
 
+TouchFrame TouchMapper::input_packets(std::span<const TouchPacket> packets,const TouchLayout &layout) {
+    TouchFrame result;
+    for (const auto &packet:packets) {
+        if (packet.cancelled) {
+            tracked_.fill({});
+            wait_release_=false;
+            result={};
+            continue;
+        }
+        const auto next=input(packet.active(),layout);
+        result.right=next.right;
+        result.forward=next.forward;
+        result.held=next.held;
+        result.pressed|=next.pressed;
+        result.look_x+=next.look_x;
+        result.look_y+=next.look_y;
+    }
+    return result;
+}
+
 void TouchMapper::reset() {
     tracked_.fill({});
     wait_release_=true;
@@ -121,11 +149,24 @@ float MobileSettings::fog_distance() const {
     return quality==Quality::Low ? 64.f:quality==Quality::Medium ? 83.f:118.f;
 }
 
+float MobileSettings::camera_scale() const {
+    return std::array{.0032f,.0048f,.007f}[static_cast<std::size_t>(sensitivity)];
+}
+
+float MobileSettings::render_scale() const {
+    return std::array{.65f,.82f,1.f}[static_cast<std::size_t>(scale)];
+}
+
+float MobileSettings::button_opacity() const {
+    return std::array{.44f,.69f,.92f}[static_cast<std::size_t>(opacity)];
+}
+
 std::string serialize_mobile_settings(const MobileSettings &settings) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    out<<"ECHO_MOBILE_1 "<<static_cast<int>(settings.quality)<<' '<<settings.fps<<' '<<settings.distance<<' '
-       <<settings.audio.master<<' '<<settings.audio.music<<' '<<settings.audio.effects<<' '<<settings.audio.muted<<' '<<settings.rain<<'\n';
+    out<<"ECHO_MOBILE_2 "<<static_cast<int>(settings.quality)<<' '<<settings.fps<<' '<<settings.distance<<' '
+       <<settings.audio.master<<' '<<settings.audio.music<<' '<<settings.audio.effects<<' '<<settings.audio.muted<<' '<<settings.rain<<' '<<settings.brightness<<' '<<settings.sensitivity<<' '<<settings.opacity
+       <<' '<<settings.scale<<' '<<settings.effects<<'\n';
     return out.str();
 }
 
@@ -136,9 +177,14 @@ std::optional<MobileSettings> parse_mobile_settings(std::string_view text) {
     int quality=0,muted=0,rain=0;
     MobileSettings settings;
     if (!(in>>version>>quality>>settings.fps>>settings.distance>>settings.audio.master
-          >>settings.audio.music>>settings.audio.effects>>muted>>rain) || (in>>extra) || version!="ECHO_MOBILE_1" ||
+          >>settings.audio.music>>settings.audio.effects>>muted>>rain) || (version!="ECHO_MOBILE_1" && version!="ECHO_MOBILE_2") ||
         quality<0 || quality>2 || (settings.fps!=30 && settings.fps!=60) ||
         settings.distance<0 || settings.distance>2 || muted<0 || muted>1 || rain<0 || rain>1) return {};
+    if (version=="ECHO_MOBILE_2" && !(in>>settings.brightness>>settings.sensitivity>>settings.opacity
+                                    >>settings.scale>>settings.effects)) return {};
+    if (in>>extra) return {};
+    for (const int option:{settings.brightness,settings.sensitivity,settings.opacity,settings.scale,settings.effects})
+        if (option<0 || option>2) return {};
     for (const float volume:{settings.audio.master,settings.audio.music,settings.audio.effects})
         if (!std::isfinite(volume) || volume<0 || volume>1) return {};
     settings.quality=static_cast<Quality>(quality);

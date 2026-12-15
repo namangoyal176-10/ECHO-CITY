@@ -98,3 +98,57 @@ TEST_CASE("third-person boom snaps inward at obstructions and extends gradually"
     CHECK_FALSE(follow.initialized);
 }
 }
+
+TEST_CASE("Camera-relative motion follows all four axes, with bounded diagonal and analog speed") {
+    using namespace echo;
+    using namespace lam::three;
+    constexpr float half_pi=1.5707963268f;
+    constexpr std::array<Vec3,4> forward{{{0,0,-1},{-1,0,0},{0,0,1},{1,0,0}}};
+    constexpr std::array<Vec3,4> right{{{1,0,0},{0,0,-1},{-1,0,0},{0,0,1}}};
+    const std::array<Bounds,1> movement_floor{{{{-50,-1,-50},{50,0,50}}}};
+    const CharacterSettings settings{.acceleration=25.f,.braking=31.f,.step_height=.31f};
+    for (std::size_t i=0;i<4;++i) {
+        const auto yaw=half_pi*static_cast<float>(i);
+        CharacterBody walk,diagonal,analog;
+        for (int k=0;k<100;++k) {
+            step_character(walk,settings,{.forward=1},yaw,1.f/60.f,movement_floor);
+            step_character(diagonal,settings,{.right=1,.forward=1},yaw,1.f/60.f,movement_floor);
+            step_character(analog,settings,{.forward=.5f},yaw,1.f/60.f,movement_floor);
+        }
+        CHECK(dot(walk.velocity,forward[i])==doctest::Approx(settings.walk_speed));
+        CHECK(dot(walk.velocity,right[i])==doctest::Approx(0).epsilon(.0001));
+        CHECK(dot(diagonal.velocity,forward[i])==doctest::Approx(settings.walk_speed*.7071068f));
+        CHECK(dot(diagonal.velocity,right[i])==doctest::Approx(settings.walk_speed*.7071068f));
+        CHECK(dot(analog.velocity,forward[i])==doctest::Approx(settings.walk_speed*.5f));
+    }
+}
+
+TEST_CASE("Turning the camera while jumping keeps the player airborne and the camera out of walls") {
+    using namespace echo;
+    using namespace lam::three;
+    const std::array<Bounds,1> movement_floor{{{{-20,-1,-20},{20,0,20}}}};
+    CharacterBody body{.grounded=true};
+    OperatorState op;
+    CameraRig rig;
+    bool jumped=false,landed=false;
+    float peak=0;
+    for (int i=0;i<90;++i) {
+        if (i<45) rig.look(.032f,.004f);
+        const auto event=update_operator(op,body,{.acceleration=25.f,.braking=31.f},{.forward=1,.jump=i==0},
+                                         rig.yaw,1.f/60.f,movement_floor);
+        jumped|=event.jumped;
+        landed|=event.landed;
+        peak=std::max(peak,body.feet.y);
+    }
+    CHECK(jumped);
+    CHECK(landed);
+    CHECK(peak>1.f);
+    CHECK(body.feet.x<-1.f);
+    CHECK(body.feet.y==0);
+    CHECK(movement_facing(0,{-1,0,0},1.f/60.f)>0);
+    CameraFollow follow;
+    const std::array<Bounds,1> wall{{{{-2,0,1},{2,3,1.4f}}}};
+    const auto view=follow_camera({}, {},1.6f,wall,follow,1.f/60.f);
+    CHECK(view.eye.z<1.f);
+    CHECK(follow.fraction<1);
+}

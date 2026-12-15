@@ -81,6 +81,7 @@ struct CameraRig {
     float yaw = 0;
     float pitch = -0.18f;
     float boom = 4.25f;
+    float rotation_rate = 20.f;
     void look(float delta_yaw, float delta_pitch);
 };
 

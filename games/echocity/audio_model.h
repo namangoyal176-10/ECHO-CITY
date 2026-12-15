@@ -27,6 +27,8 @@ struct AudioSettings {
     float level(AudioBus bus) const;
 };
 
+float protect_audio_peak(float sample);
+
 struct Stereo {
     float left;
     float right;

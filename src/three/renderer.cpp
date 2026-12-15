@@ -19,11 +19,14 @@ Vec3 cross(Vec3 a, Vec3 b) {
 }
 
 void draw_sky(const Camera3D &camera, Vec3 eye, Vec3 forward, const Atmosphere &air) {
-    const int width = GetScreenWidth(), height = GetScreenHeight();
+    const auto viewport=GetRenderWidth();
+    const auto viewport_height=GetRenderHeight();
+    const int width = air.use_render_target ? viewport:GetScreenWidth();
+    const int height = air.use_render_target ? viewport_height:GetScreenHeight();
     DrawRectangleGradientV(0, 0, width, height, {8, 12, 27, 255}, color(air.fog));
     const Vec3 moon = normalized(Vec3{-0.36f, 0.49f, -0.89f});
     if (dot(forward, moon) > 0.1f) {
-        const auto p = GetWorldToScreen(native(eye + moon * 100), camera);
+        const auto p = GetWorldToScreenEx(native(eye + moon * 100), camera,width,height);
         DrawCircleGradient(p, 64,
                            {138, 167, 234, 84}, {115, 147, 227, 0});
         DrawCircleV(p, 20, {214, 224, 249, 230});
@@ -40,7 +43,7 @@ void draw_sky(const Camera3D &camera, Vec3 eye, Vec3 forward, const Atmosphere &
         const float ring = std::sqrt(1.0f - y*y);
         const Vec3 star{std::cos(theta) * ring, y, std::sin(theta) * ring};
         if (dot(forward, star) < 0.35f) continue;
-        const auto p = GetWorldToScreen(native(eye + star * 100), camera);
+        const auto p = GetWorldToScreenEx(native(eye + star * 100), camera,width,height);
         DrawCircleV(p, i % 9 == 0 ? 1.6f : 0.9f, {188, 210, 249, 130});
     }
 }
@@ -260,6 +263,9 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
             };
             const auto tint=echo>0 ? Rgb{mix(material.tint.r,241),mix(material.tint.g,50),mix(material.tint.b,75)}:material.tint;
 
+            const bool cheap_fog=atmosphere.low_detail && radius<2.f;
+            const float center_fog=cheap_fog ?
+                std::clamp((std::sqrt(dot(offset,offset))-atmosphere.fog_start)/fog_range,0.f,1.f):0.f;
             constexpr std::size_t batch_size = 768; // multiple of three, below raylib's default batch capacity
             for (std::size_t start = 0; start < vertices.size(); start += batch_size) {
                 const auto count = std::min(batch_size, vertices.size() - start);
@@ -270,7 +276,7 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
                     const Vec3 position = transform.position + basis(scaled(vertex.position, transform.scale));
                     const Vec3 normal = normalized(basis(scaled(vertex.normal, inv_scale)));
                     const Vec3 distance = position - view.eye;
-                    const float fog = std::clamp((std::sqrt(dot(distance, distance)) - atmosphere.fog_start) / fog_range,
+                    const float fog = cheap_fog ? center_fog:std::clamp((std::sqrt(dot(distance, distance)) - atmosphere.fog_start) / fog_range,
                                                  0.0f, 1.0f);
                     const float diffuse = std::max(0.0f, dot(normal, light));
                     const float intensity = std::lerp(std::lerp(ambient, 1.0f, diffuse), 1.0f, emission);

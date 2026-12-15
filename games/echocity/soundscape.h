@@ -20,9 +20,10 @@ public:
     void movement(MovementEvents events,Surface surface,bool sprinting,Vec3 feet);
     void suspend(bool suspended);
     void stop();
+    bool ready() const;
 
 private:
-    static constexpr int chunk_size=4096;
+    static constexpr int chunk_size=2048;
     struct Voice {
         SoundEvent event{SoundCue::Menu};
         std::size_t cursor=0;

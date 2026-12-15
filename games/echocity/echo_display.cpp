@@ -57,10 +57,10 @@ void clipped_edge(Vec3 a,Vec3 b,Vec3 origin,float radius,Color color) {
 }
 } // namespace
 
-bool EchoDistortion::begin(const EchoVision &vision,Quality quality) {
-    if (quality!=Quality::High || !vision.active() || vision.age()>=EchoVision::sweep_seconds ||
-        (rlGetVersion()!=RL_OPENGL_33 && rlGetVersion()!=RL_OPENGL_ES_30)) return false;
-    if (!tried_) {
+bool EchoDistortion::begin(const EchoVision &vision,Quality quality,float resolution_scale) {
+    const bool wants_distortion=quality==Quality::High && vision.active() && vision.age()<EchoVision::sweep_seconds &&
+                                (rlGetVersion()==RL_OPENGL_33 || rlGetVersion()==RL_OPENGL_ES_30);
+    if (wants_distortion && !tried_) {
         tried_=true;
         constexpr auto fragment=R"(#version 330
             in vec2 fragTexCoord;
@@ -82,10 +82,14 @@ bool EchoDistortion::begin(const EchoVision &vision,Quality quality) {
         } else shader_=LoadShaderFromMemory(nullptr,fragment);
         if (shader_.id && shader_.id!=rlGetShaderIdDefault()) sweep_=GetShaderLocation(shader_,"echoSweep");
     }
-    if (sweep_<0) return false;
-    const int width=GetScreenWidth(),height=GetScreenHeight();
+    distort_=wants_distortion && sweep_>=0;
+    if (!distort_ && resolution_scale>=.999f) return false;
+    const int width=static_cast<int>(static_cast<float>(GetScreenWidth())*resolution_scale);
+    const int height=static_cast<int>(static_cast<float>(GetScreenHeight())*resolution_scale);
     if (width<1 || height<1) return false;
-    if (target_.texture.width!=width || target_.texture.height!=height) {
+    if (target_width_!=width || target_height_!=height) {
+        target_width_=width;
+        target_height_=height;
         if (IsRenderTextureValid(target_)) UnloadRenderTexture(target_);
         target_=LoadRenderTexture(width,height);
         if (IsRenderTextureValid(target_)) SetTextureFilter(target_.texture,TEXTURE_FILTER_BILINEAR);
@@ -100,10 +104,13 @@ void EchoDistortion::end(const EchoVision &vision) {
     const float width=static_cast<float>(target_.texture.width),height=static_cast<float>(target_.texture.height);
     const float phase=std::clamp(vision.age()/EchoVision::sweep_seconds,0.f,1.f);
     const float params[]{phase,1.5f/width,vision.opacity()*std::sin(phase*std::numbers::pi_v<float>)};
-    BeginShaderMode(shader_);
-    SetShaderValue(shader_,sweep_,params,SHADER_UNIFORM_VEC3);
-    DrawTextureRec(target_.texture,{0,0,width,-height},{0,0},WHITE);
-    EndShaderMode();
+    if (distort_) {
+        BeginShaderMode(shader_);
+        SetShaderValue(shader_,sweep_,params,SHADER_UNIFORM_VEC3);
+    }
+    DrawTexturePro(target_.texture,{0,0,width,-height},
+                   {0,0,static_cast<float>(GetScreenWidth()),static_cast<float>(GetScreenHeight())},{},0,WHITE);
+    if (distort_) EndShaderMode();
 }
 
 void EchoDistortion::release() {
@@ -113,6 +120,7 @@ void EchoDistortion::release() {
     shader_={};
     sweep_=-1;
     tried_=false;
+    target_width_=target_height_=0;
 }
 
 void draw_echo_world(const EchoVision &vision,const lam::three::PerspectiveView &view,

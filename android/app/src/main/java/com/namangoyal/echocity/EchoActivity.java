@@ -23,11 +23,14 @@ public final class EchoActivity extends NativeActivity {
     private static native void sendInsets(int left, int top, int right, int bottom, int width, int height);
     private static native void sendAudioFocus(boolean ownsFocus);
     private static native void sendBack();
+    private static native void sendDevice(String model, int api);
 
     private AudioManager audio;
     private AudioFocusRequest audioRequest;
+    private boolean resumed;
 
     @Override public void onCreate(Bundle state) {
+        sendDevice(Build.MODEL, Build.VERSION.SDK_INT);
         sendStorage(getFilesDir().getAbsolutePath());
         sendForeground(false);
         sendAudioFocus(false);
@@ -38,7 +41,8 @@ public final class EchoActivity extends NativeActivity {
             .setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setWillPauseWhenDucked(true)
-            .setOnAudioFocusChangeListener(change -> sendAudioFocus(change == AudioManager.AUDIOFOCUS_GAIN))
+            .setAcceptsDelayedFocusGain(true)
+            .setOnAudioFocusChangeListener(change -> sendAudioFocus(resumed && change == AudioManager.AUDIOFOCUS_GAIN))
             .build();
 
         if (Build.VERSION.SDK_INT >= 28) {
@@ -99,7 +103,9 @@ public final class EchoActivity extends NativeActivity {
     @Override public void onResume() {
         super.onResume();
         immersive();
+        resumed = true;
         sendForeground(true);
+        if (hasWindowFocus()) requestAudioFocus();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -107,12 +113,17 @@ public final class EchoActivity extends NativeActivity {
         if (focused) {
             immersive();
             getWindow().getDecorView().requestApplyInsets();
-            if (audio != null)
-                sendAudioFocus(audio.requestAudioFocus(audioRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+            requestAudioFocus();
         }
     }
 
+    private void requestAudioFocus() {
+        if (resumed && audio != null && audioRequest != null)
+            sendAudioFocus(audio.requestAudioFocus(audioRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+    }
+
     @Override public void onPause() {
+        resumed = false;
         sendForeground(false);
         sendAudioFocus(false);
         if (audio != null) audio.abandonAudioFocusRequest(audioRequest);

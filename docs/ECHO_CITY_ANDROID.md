@@ -53,9 +53,10 @@ bundle is `android/app/build/outputs/bundle/release/app-release.aab`.
 | JUMP and USE | Tap to jump or interact with the item shown near Raven |
 | ECHO and VIEW | Scan or switch first- and third-person views |
 | KIT and MAP | Open inventory or the expanded map. Inventory has medkit and energy-cell buttons |
-| II or Android Back | Open Pause. Tap Resume, Quit, quality, FPS target, range, rain or an audio control |
+| II or Android Back | Open Pause. Resume, restart the active checkpoint, quit, or open Controls or Settings |
+| Settings | Quality, FPS target, render distance, resolution, brightness, effects, camera sensitivity, button opacity, rain and audio |
 
-Pause volume buttons cycle in 20-point increments. The hardware volume buttons control
+Settings volume buttons cycle in 20-point increments. The hardware volume buttons control
 the Android music stream. Changes persist on restart.
 
 ## Desktop and device checks

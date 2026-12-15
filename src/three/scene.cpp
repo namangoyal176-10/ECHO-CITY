@@ -112,7 +112,9 @@ void step_character(CharacterBody &body, const CharacterSettings &settings, Char
     const Vec3 wish{input.right, 0, -input.forward};
     const float wish_length_squared=dot(wish,wish);
     const Vec3 direction=wish_length_squared>0 ?
-        rotate(wish_length_squared>1.f ? normalized(wish):wish,{0,yaw,0}):Vec3{};
+        (Vec3{std::cos(yaw)*wish.x+std::sin(yaw)*wish.z,0,
+              std::cos(yaw)*wish.z-std::sin(yaw)*wish.x} *
+         (wish_length_squared>1.f ? 1.f/std::sqrt(wish_length_squared):1.f)):Vec3{};
     float speed = settings.walk_speed;
     if (body.crouched) speed = settings.crouch_speed;
     else if (input.sprint) speed = settings.sprint_speed;
@@ -180,7 +182,7 @@ PerspectiveView follow_camera(const CameraRig &rig, Vec3 feet, float eye_height,
     follow.height = std::min(follow.height, eye_height);
     const Vec3 eye = feet + Vec3{0, follow.height, 0};
     constexpr float turn = 2.f * std::numbers::pi_v<float>;
-    const float rotation_smoothing = 1.0f - std::exp(-20.0f * seconds);
+    const float rotation_smoothing = 1.0f - std::exp(-rig.rotation_rate * seconds);
     follow.yaw = std::remainder(follow.yaw + std::remainder(rig.yaw - follow.yaw, turn) * rotation_smoothing, turn);
     follow.pitch = std::lerp(follow.pitch, rig.pitch, rotation_smoothing);
     const Vec3 forward = rotate({0, 0, -1}, {follow.pitch, follow.yaw, 0});

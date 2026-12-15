@@ -126,6 +126,7 @@ void Soundscape::start() {
     SetAudioStreamBufferSizeDefault(chunk_size);
     stream_=LoadAudioStream(rate,32,2);
     if (IsAudioStreamValid(stream_)) PlayAudioStream(stream_);
+    else TraceLog(LOG_WARNING,"ECHO_AUDIO: playback stream could not open (%u Hz stereo)",rate);
 }
 
 void Soundscape::set_listener(Vec3 feet,float yaw,bool indoors) {
@@ -218,8 +219,8 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
                 if (voice.cursor>=clip.size()) voice.active=false;
             }
             const auto index=static_cast<std::size_t>(i)*2;
-            pcm_[index]=std::clamp(signal.left*master_,-1.f,1.f);
-            pcm_[index+1]=std::clamp(signal.right*master_,-1.f,1.f);
+            pcm_[index]=protect_audio_peak(signal.left*master_);
+            pcm_[index+1]=protect_audio_peak(signal.right*master_);
         }
         UpdateAudioStream(stream_,pcm_.data(),chunk_size);
     }
@@ -228,9 +229,13 @@ void Soundscape::update(const AudioSettings &settings,bool paused,bool rain,floa
 void Soundscape::suspend(bool suspended) {
     if (suspended_==suspended || !IsAudioStreamValid(stream_)) return;
     suspended_=suspended;
-    if (suspended) PauseAudioStream(stream_);
-    else ResumeAudioStream(stream_);
+    if (suspended) {
+        StopAudioStream(stream_);
+        for (auto &voice:voices_) voice.active=false;
+    } else PlayAudioStream(stream_);
 }
+
+bool Soundscape::ready() const { return IsAudioStreamValid(stream_); }
 
 void Soundscape::stop() {
     if (IsAudioStreamValid(stream_)) UnloadAudioStream(stream_);

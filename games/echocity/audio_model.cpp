@@ -5,6 +5,13 @@
 
 namespace echo {
 
+float protect_audio_peak(float sample) {
+    const float magnitude=std::abs(sample);
+    if (magnitude<=.72f) return sample;
+    constexpr float range=.26f;
+    return std::copysign(.72f+range*(1.f-std::exp(-(magnitude-.72f)/range)),sample);
+}
+
 void AudioSettings::adjust(AudioBus bus,float delta) {
     float &channel = bus==AudioBus::Master ? master : bus==AudioBus::Music ? music : effects;
     channel=std::clamp(channel+delta,0.f,1.f);

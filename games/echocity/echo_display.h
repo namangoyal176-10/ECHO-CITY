@@ -9,14 +9,15 @@ namespace echo {
 
 class EchoDistortion {
 public:
-    bool begin(const EchoVision &vision,Quality quality);
+    bool begin(const EchoVision &vision,Quality quality,float resolution_scale=1.f);
     void end(const EchoVision &vision);
     void release();
 private:
     RenderTexture2D target_{};
     Shader shader_{};
     int sweep_=-1;
-    bool tried_=false;
+    bool tried_=false,distort_=false;
+    int target_width_=0,target_height_=0;
 };
 
 void draw_echo_world(const EchoVision &vision,const lam::three::PerspectiveView &view,

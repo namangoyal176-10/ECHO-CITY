@@ -61,8 +61,8 @@ See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](d
 
 The Android app uses the same C++ game and raylib renderer as macOS. It runs in landscape
 with a movement stick, camera swipe, touch actions and a mobile pause screen. The default
-graphics preset is Low with a 30 FPS cap. Adjust quality, range, 30/60 FPS, rain and audio
-from Pause.
+graphics preset is Low with a 30 FPS cap. Adjust quality, brightness, range, resolution, 30/60 FPS, controls and audio from Pause.
+Open **Controls** for the touch tutorial or use **Restart checkpoint** if Raven gets stuck.
 
 With the SDK packages installed, build both packages from the repository root.
 
@@ -72,7 +72,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.namangoyal.echocity/.EchoActivity
 ```
 
-See the [Android guide](docs/ECHO_CITY_ANDROID.md) for SDK versions, touch controls, validation
+See the [Android guide](docs/ECHO_CITY_ANDROID.md) and [Step 2C report](docs/ECHO_CITY_STEP_2C.md) for SDK versions, touch controls, validation
 results and future bundle signing.
 
 ## Upstream LambdaEngine2D

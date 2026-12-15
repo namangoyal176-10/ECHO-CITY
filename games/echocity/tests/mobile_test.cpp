@@ -123,3 +123,54 @@ TEST_CASE("Private-directory saves and settings round trip and reject malformed 
     CHECK(restored->exploration.checkpoint_index==4);
 }
 }
+
+TEST_CASE("Touch packets retain quick taps and cancellation discards stale movement and actions") {
+    const auto layout=echo::touch_layout({0,0,1280,720},echo::TouchScreen::Play);
+    echo::TouchMapper mapper;
+    const auto echo_button=point(layout,A::Echo,4);
+    const auto joy=layout.joystick;
+    const echo::TouchPoint move{1,joy.x+joy.width*.5f,joy.y+joy.height*.5f};
+    const echo::TouchPoint look{3,800,390};
+    const std::array packets{
+        echo::TouchPacket{.points={move,look},.count=2},
+        echo::TouchPacket{.points={echo::TouchPoint{move.id,move.x+35,move.y-29}, echo::TouchPoint{look.id,830,370}, echo_button},.count=3},
+        echo::TouchPacket{.points={echo::TouchPoint{move.id,move.x+35,move.y-29}, echo::TouchPoint{look.id,830,370}},.count=2}
+    };
+    const auto short_tap=mapper.input_packets(packets,layout);
+    CHECK(short_tap.hit(A::Echo));
+    CHECK_FALSE(short_tap.down(A::Echo));
+    CHECK(short_tap.right>.3f);
+    CHECK(short_tap.look_x>0);
+    const std::array cancelled{echo::TouchPacket{.cancelled=true}};
+    const auto stopped=mapper.input_packets(cancelled,layout);
+    CHECK(stopped.right==0);
+    CHECK(stopped.forward==0);
+    CHECK(stopped.pressed==0);
+    CHECK(mapper.input(std::array{echo_button},layout).hit(A::Echo));
+}
+
+TEST_CASE("Mobile settings migration retains legacy controls and rejects invalid settings") {
+    const auto legacy=echo::parse_mobile_settings("ECHO_MOBILE_1 1 60 2 .6 .4 .8 0 1");
+    REQUIRE(legacy);
+    CHECK(legacy->fps==60);
+    CHECK(legacy->rain);
+    CHECK(legacy->camera_scale()==doctest::Approx(.0048f));
+    auto updated=*legacy;
+    updated.scale=2;
+    updated.brightness=2;
+    updated.opacity=0;
+    const auto saved=echo::parse_mobile_settings(echo::serialize_mobile_settings(updated));
+    REQUIRE(saved);
+    CHECK(saved->render_scale()==1);
+    CHECK(saved->brightness==2);
+    CHECK(saved->button_opacity()==doctest::Approx(.44f));
+    CHECK_FALSE(echo::parse_mobile_settings("ECHO_MOBILE_2 1 30 0 .6 .4 .8 0 1 1 1 2 9 1"));
+}
+
+TEST_CASE("The audio limiter leaves ordinary levels alone and bounds simultaneous peaks") {
+    CHECK(echo::protect_audio_peak(.4f)==.4f);
+    CHECK(echo::protect_audio_peak(-.4f)==-.4f);
+    CHECK(echo::protect_audio_peak(1.f)>echo::protect_audio_peak(.8f));
+    CHECK(echo::protect_audio_peak(4.f)<1.f);
+    CHECK(echo::protect_audio_peak(-4.f)>-1.f);
+}

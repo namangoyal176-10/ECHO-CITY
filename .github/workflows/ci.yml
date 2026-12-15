@@ -18,6 +18,8 @@ jobs:
 
   android:
     runs-on: ubuntu-24.04
+    env:
+      ECHO_CI_CENTRAL_MIRROR: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

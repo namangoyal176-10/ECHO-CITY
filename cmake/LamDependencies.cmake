@@ -27,7 +27,7 @@ if(NOT TARGET raylib)
   # copy instead of an already patched one.
   set(LAM_RAYLIB_PATCH "${LAM_CMAKE_DIR}/patches/raylib-6.0.patch")
   file(SHA256 "${LAM_RAYLIB_PATCH}" LAM_RAYLIB_PATCH_HASH)
-  set(LAM_RAYLIB_PATCH_SHA256 "22d2b241fba4de77c05b83e01479dd27ea1b76caa242e3c13992cece77459409")
+  set(LAM_RAYLIB_PATCH_SHA256 "24c87b1345c94c27240c053091165bd15f29dd05d23cd3b0f4c1c2bce74fd8a7")
   if(NOT LAM_RAYLIB_PATCH_HASH STREQUAL LAM_RAYLIB_PATCH_SHA256)
     message(FATAL_ERROR "cmake/patches/raylib-6.0.patch changed (SHA-256 ${LAM_RAYLIB_PATCH_HASH}). "
                         "Review it, then update LAM_RAYLIB_PATCH_SHA256.")

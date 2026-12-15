@@ -7,6 +7,14 @@
 namespace echo {
 using namespace lam::three;
 
+float movement_facing(float facing,Vec3 velocity,float seconds) {
+    if (velocity.x*velocity.x+velocity.z*velocity.z<.045f) return facing;
+    constexpr float turn=2.f*std::numbers::pi_v<float>;
+    const float desired=std::atan2(-velocity.x,-velocity.z);
+    const float max_turn=std::max(0.f,seconds)*11.f;
+    return std::remainder(facing+std::clamp(std::remainder(desired-facing,turn),-max_turn,max_turn),turn);
+}
+
 bool apply_damage(OperatorState &state,Damage damage) {
     if (!std::isfinite(damage.amount) || damage.amount<=0 || state.health<=0) return false;
     state.health=std::max(0.f,state.health-damage.amount);

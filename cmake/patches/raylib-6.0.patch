@@ -41,3 +41,141 @@ index f05567c..5cc02a1 100644
          ma_context_uninit(&AUDIO.System.context);
  
          AUDIO.System.isReady = false;
+
+--- a/src/platforms/rcore_android.c
++++ b/src/platforms/rcore_android.c
+@@ -264,6 +264,9 @@
+ int InitPlatform(void);          // Initialize platform (graphics, inputs and more)
+ void ClosePlatform(void);        // Close platform
+
++// Optional app-level snapshot delivery in addition to raylib's polling API.
++extern void EchoAndroidTouch(int cancelled, int count, const int *ids, const Vector2 *points) __attribute__((weak));
++
+ static void AndroidCommandCallback(struct android_app *app, int32_t cmd);           // Process Android activity lifecycle commands
+ static int32_t AndroidInputCallback(struct android_app *app, AInputEvent *event);   // Process Android inputs
+ static GamepadButton AndroidTranslateGamepadButton(int button);                     // Map Android gamepad button to raylib gamepad button
+@@ -869,13 +872,13 @@
+     while (!CORE.Window.ready)
+     {
+         // Process events until TIMEOUT is reached, which indicates no more events queued
+-        while ((pollResult = ALooper_pollOnce(0, NULL, &pollEvents, ((void **)&platform.source)) > ALOOPER_POLL_TIMEOUT))
++        while ((pollResult = ALooper_pollOnce(100, NULL, &pollEvents, ((void **)&platform.source)) > ALOOPER_POLL_TIMEOUT))
+         {
+             // Process this event
+             if (platform.source != NULL) platform.source->process(platform.app, platform.source);
+
+-            // NOTE: It's highly likely destroyRequested will never be non-zero at the start of the activity lifecycle
+-            //if (platform.app->destroyRequested != 0) CORE.Window.shouldClose = true;
++            if (platform.app->destroyRequested || CORE.Window.shouldClose) return -1;
++            if (CORE.Window.ready) break;
+         }
+     }
+
+@@ -971,7 +974,8 @@
+     }
+
+     // Get an appropriate EGL framebuffer configuration
+-    eglChooseConfig(platform.device, framebufferAttribs, &platform.config, 1, &numConfigs);
++    if (!eglChooseConfig(platform.device, framebufferAttribs, &platform.config, 1, &numConfigs) ||
++        numConfigs == 0) return -1;
+
+     // Set rendering API
+     eglBindAPI(EGL_OPENGL_ES_API);
+@@ -1067,8 +1071,15 @@
+
+                     // Recreate display surface and re-attach OpenGL context
+                     platform.surface = eglCreateWindowSurface(platform.device, platform.config, app->window, NULL);
+-                    eglMakeCurrent(platform.device, platform.surface, platform.surface, platform.context);
+-
++                    if (platform.surface == EGL_NO_SURFACE ||
++                        !eglMakeCurrent(platform.device, platform.surface, platform.surface, platform.context))
++                    {
++                        TRACELOG(LOG_WARNING, "DISPLAY: EGL reattach failed (0x%x); restart activity to recreate resources", eglGetError());
++                        if (platform.surface != EGL_NO_SURFACE) eglDestroySurface(platform.device, platform.surface);
++                        platform.surface = EGL_NO_SURFACE;
++                        CORE.Window.shouldClose = true;
++                        break;
++                    }
+                     platform.contextRebindRequired = false;
+                 }
+                 else
+@@ -1077,7 +1088,12 @@
+                     CORE.Window.display.height = ANativeWindow_getHeight(platform.app->window);
+
+                     // Initialize graphics device (display device and OpenGL context)
+-                    InitGraphicsDevice();
++                    if (InitGraphicsDevice() != 0)
++                    {
++                        TRACELOG(LOG_ERROR, "DISPLAY: EGL startup failed (0x%x)", eglGetError());
++                        CORE.Window.shouldClose = true;
++                        break;
++                    }
+
+                     // Initialize OpenGL context (states and resources)
+                     // NOTE: CORE.Window.currentFbo.width and CORE.Window.currentFbo.height not used, stored as globals in rlgl
+@@ -1129,11 +1145,14 @@
+             FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
+             //ResumeMusicStream();
+         } break;
+-        case APP_CMD_PAUSE: break;
++        case APP_CMD_PAUSE:
+         case APP_CMD_LOST_FOCUS:
+         {
+             platform.appEnabled = false;
+             FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
++            CORE.Input.Touch.pointCount = 0;
++            memset(CORE.Input.Touch.currentTouchState, 0, sizeof(CORE.Input.Touch.currentTouchState));
++            if (EchoAndroidTouch != NULL) EchoAndroidTouch(1, 0, NULL, NULL);
+             //PauseMusicStream();
+         } break;
+         case APP_CMD_TERM_WINDOW:
+@@ -1160,7 +1179,7 @@
+         } break;
+         case APP_CMD_SAVE_STATE: break;
+         case APP_CMD_STOP: break;
+-        case APP_CMD_DESTROY: break;
++        case APP_CMD_DESTROY: CORE.Window.shouldClose = true; break;
+         case APP_CMD_CONFIG_CHANGED:
+         {
+             //AConfiguration_fromAssetManager(platform.app->config, platform.app->activity->assetManager);
+@@ -1306,8 +1325,8 @@
+             {
+                 CORE.Input.Keyboard.currentKeyState[key] = 1;   // Key down
+
+-                CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = key;
+-                CORE.Input.Keyboard.keyPressedQueueCount++;
++                if (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE)
++                    CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount++] = key;
+             }
+             else if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_MULTIPLE) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
+             else CORE.Input.Keyboard.currentKeyState[key] = 0;  // Key up
+@@ -1358,7 +1377,7 @@
+     unsigned int flags = action & AMOTION_EVENT_ACTION_MASK;
+     int32_t pointerIndex = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+
+-    if (flags == AMOTION_EVENT_ACTION_HOVER_ENTER)
++    if (flags == AMOTION_EVENT_ACTION_HOVER_ENTER && pointerIndex < MAX_TOUCH_POINTS)
+     {
+         // The new pointer is hover
+         // So add it to hoverPoints
+@@ -1409,7 +1428,7 @@
+     ProcessGestureEvent(gestureEvent);
+ #endif
+
+-    if (flags == AMOTION_EVENT_ACTION_HOVER_EXIT)
++    if (flags == AMOTION_EVENT_ACTION_HOVER_EXIT && pointerIndex < MAX_TOUCH_POINTS)
+     {
+         // Hover exited. So, remove it from hoverPoints
+         for (int i = 0; i < MAX_TOUCH_POINTS; i++)
+@@ -1456,6 +1475,11 @@
+
+     // When all touchpoints are tapped and released really quickly, this event is generated
+     if (flags == AMOTION_EVENT_ACTION_CANCEL) CORE.Input.Touch.pointCount = 0;
++    if (EchoAndroidTouch != NULL && (flags == AMOTION_EVENT_ACTION_DOWN || flags == AMOTION_EVENT_ACTION_UP ||
++        flags == AMOTION_EVENT_ACTION_POINTER_DOWN || flags == AMOTION_EVENT_ACTION_POINTER_UP ||
++        flags == AMOTION_EVENT_ACTION_MOVE || flags == AMOTION_EVENT_ACTION_CANCEL))
++        EchoAndroidTouch(flags == AMOTION_EVENT_ACTION_CANCEL, CORE.Input.Touch.pointCount,
++                         CORE.Input.Touch.pointId, CORE.Input.Touch.position);
+
+     if (CORE.Input.Touch.pointCount > 0) CORE.Input.Touch.currentTouchState[MOUSE_BUTTON_LEFT] = 1;
+     else CORE.Input.Touch.currentTouchState[MOUSE_BUTTON_LEFT] = 0;

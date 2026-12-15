@@ -57,6 +57,7 @@ struct Atmosphere {
     int interior_id = -1;
     int interior_floor = 0;
     SurfacePulse pulse{};
+    bool use_render_target=false;
 };
 
 struct RenderStats {

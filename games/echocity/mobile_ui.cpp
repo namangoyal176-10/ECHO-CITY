@@ -42,6 +42,15 @@ const char *label(A action,const MobileSettings &settings,const Expedition &expe
         case A::Effects: return TextFormat("SFX  %d%%",static_cast<int>(std::round(settings.audio.effects*100.f)));
         case A::Mute: return settings.audio.muted ? "UNMUTE":"MUTE";
         case A::Rain: return settings.rain ? "RAIN  ON":"RAIN  OFF";
+        case A::Help: return "CONTROLS";
+        case A::Settings: return "SETTINGS";
+        case A::Brightness: return TextFormat("LIGHT %d",settings.brightness+1);
+        case A::Sensitivity: return TextFormat("LOOK %d",settings.sensitivity+1);
+        case A::Opacity: return TextFormat("OPACITY %d",settings.opacity+1);
+        case A::Scale: return TextFormat("RES %d%%",static_cast<int>(std::round(100*settings.render_scale())));
+        case A::EffectsQuality: return TextFormat("EFFECTS %d",settings.effects+1);
+        case A::Restart: return "RESTART CHECKPOINT";
+        case A::Diagnostics: return "TOGGLE DIAGNOSTICS";
         case A::Health: return TextFormat("MEDKIT  %u",expedition.health_supplies);
         case A::Energy: return TextFormat("ENERGY CELL  %u",expedition.energy_supplies);
     }
@@ -80,6 +89,26 @@ void map(const City &city,const Exploration &exploration,const Expedition &exped
         DrawCircleV(relay,4,purple);
         if (expanded) text("Rainline relay",relay.x+5,relay.y-3,font,purple);
     }
+    const auto objective=[&](Vec3 target,const char *title) {
+        const auto p=point(target);
+        const float size=expanded ? 6.f:4.f;
+        DrawPolyLines(p,4,size,0,purple);
+        if (expanded) text(title,p.x+size+3,p.y-3,font,purple);
+    };
+    if (!under && expedition.nexus==NexusStage::ReachRelay) objective({53,0,-30},"Relay perimeter");
+    if (!under && expedition.signal==SignalStage::Trace) objective(landmarks[4].location,"Rainline entrance");
+    for (const auto &action:city.actions) {
+        const bool aster=(expedition.mission==Mission::FindCard && action.kind==Use::Card) ||
+                         (expedition.mission==Mission::RecoverData && action.kind==Use::Data);
+        const bool relay=expedition.nexus==NexusStage::RecoverModule && action.kind==Use::Nexus;
+        const bool signal=(expedition.signal==SignalStage::FindCard && action.kind==Use::SignalCard) ||
+                          (expedition.signal==SignalStage::RecoverFragment && action.kind==Use::Fragment);
+        const bool delivery=action.kind==Use::Checkpoint && action.target==exploration.checkpoint_index &&
+            (expedition.mission==Mission::ReturnData || expedition.nexus==NexusStage::ReturnModule ||
+             expedition.signal==SignalStage::ReturnFragment);
+        if ((aster || relay || signal || delivery) && under==(action.point.y<-1.5f))
+            objective(action.point,delivery ? "Deliver here":action.label.data());
+    }
     const auto here=point(feet);
     DrawCircleV(here,3,WHITE);
     DrawLineV(here,{here.x-std::sin(yaw)*10,here.y-std::cos(yaw)*10},WHITE);
@@ -95,6 +124,15 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
     const int small=std::max(10,static_cast<int>(13*s)),large=std::max(16,static_cast<int>(25*s));
     const float left=r.x+18*s,top=r.y+15*s,right=r.x+r.width;
     const float cx=r.x+r.width*.5f,cy=r.y+r.height*.5f;
+    const auto compact=[&](std::string_view line,float x,float y,float available,Color color) {
+        int size=small;
+        while (size>9 && static_cast<float>(MeasureText(line.data(),size))>available) --size;
+        if (available>2) {
+            BeginScissorMode(static_cast<int>(x),static_cast<int>(y),static_cast<int>(available),size+2);
+            text(line.data(),x,y,size,color);
+            EndScissorMode();
+        }
+    };
     if (screen==TouchScreen::Play) {
         if (first_person) {
             DrawLineV({cx-7*s,cy},{cx-2*s,cy},cyan);
@@ -121,9 +159,9 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
              left+120*s,top+85*s,small,purple);
         map(city,exploration,expedition,{right-147*s,top+55*s,128*s,128*s},feet,yaw,false,small);
         const float mission_x=left+244*s;
-        text(mission_text(expedition.mission).data(),mission_x,top+56*s,small,cyan);
-        text(nexus_text(expedition.nexus).data(),mission_x,top+72*s,small,rose);
-        text(signal_text(expedition.signal).data(),mission_x,top+88*s,small,purple);
+        compact(mission_text(expedition.mission),mission_x,top+56*s,right-155*s-mission_x,cyan);
+        compact(nexus_text(expedition.nexus),mission_x,top+72*s,right-155*s-mission_x,rose);
+        compact(signal_text(expedition.signal),mission_x,top+88*s,right-155*s-mission_x,purple);
         if (action) {
             const char *hint=expedition.allowed(*action) ? action->label.data():"CLEARANCE REQUIRED";
             text(hint,cx-static_cast<float>(MeasureText(hint,small))*.5f,r.y+r.height-51*s,small,white);
@@ -139,6 +177,22 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
         if (screen==TouchScreen::Pause) {
             panel({cx-197*s,cy-163*s,394*s,288*s});
             text("PAUSED",cx-178*s,cy-153*s,large,cyan);
+        } else if (screen==TouchScreen::Settings) {
+            panel({cx-197*s,cy-161*s,394*s,300*s});
+            text("SETTINGS",cx-178*s,cy-153*s,large,cyan);
+            text("Tap a setting to change its value",cx-178*s,cy+133*s,small,white);
+        } else if (screen==TouchScreen::Help) {
+            panel({cx-230*s,cy-134*s,460*s,268*s});
+            text("TOUCH CONTROLS",cx-210*s,cy-115*s,large,cyan);
+            constexpr std::array lines{"LEFT STICK    Move in the camera's direction",
+                "RIGHT SWIPE    Turn and look up or down",
+                "RUN / CROUCH    Hold while moving",
+                "JUMP    Clear obstacles and follow ramps or stairs",
+                "USE    Open a door or interact with the nearby target",
+                "ECHO    Scan for enemies, supplies and hidden routes",
+                "VIEW / KIT / MAP    Camera, inventory and objectives"};
+            for (std::size_t i=0;i<lines.size();++i)
+                text(lines[i],cx-210*s,cy-69*s+24*s*static_cast<float>(i),small,white);
         } else if (screen==TouchScreen::Map) {
             const float size=std::min(r.height-36*s,r.width-115*s);
             map(city,exploration,expedition,{cx-size*.5f,cy-size*.5f,size,size},feet,yaw,true,small);
@@ -152,9 +206,9 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
     }
     for (const auto &button:layout.controls()) {
         const auto b=button.rect;
-        const char *caption=(screen!=TouchScreen::Play && (button.action==A::Map || button.action==A::Inventory))
+        const char *caption=(screen!=TouchScreen::Play && (button.action==A::Map || button.action==A::Inventory || button.action==A::Pause))
                             ? "CLOSE":label(button.action,settings,expedition);
-        DrawRectangleRec(rect(b),input.down(button.action) ? Fade(cyan,.56f):Fade(ink,.77f));
+        DrawRectangleRec(rect(b),(input.down(button.action) || input.hit(button.action)) ? Fade(cyan,.65f):Fade(ink,settings.button_opacity()));
         DrawRectangleLinesEx(rect(b),1,button.action==A::Echo ? purple:Fade(cyan,.73f));
         text(caption,b.x+(b.width-static_cast<float>(MeasureText(caption,small)))*.5f,
              b.y+(b.height-static_cast<float>(small))*.5f,small,white);

@@ -11,6 +11,7 @@
 | Step 1G — Robot security and stealth | Add Sentinel, Watcher, and Hunter patrols, sight and noise detection, melee warnings, suspense audio, and Silent Infiltration. See the [Step 1G guide](ECHO_CITY_STEP_1G.md). |
 | Step 1H — Echo Vision and survival | Add upgrade-ready sonar, scan-driven discovery, energy and cooldown, security reactions, and The Forgotten Signal. See the [Step 1H guide](ECHO_CITY_STEP_1H.md). |
 | Step 2 — Android compatibility | Add the arm64 NativeActivity package, landscape touch HUD, OpenGL ES shaders, app-private saves and Android CI. See the [Android guide](ECHO_CITY_ANDROID.md). |
+| Step 2C — Android stabilization | Repair native touch delivery and lifecycle, improve camera, visibility, audio and mission guidance, and validate the repaired APK on OPPO before advancing. See the [Step 2C report](ECHO_CITY_STEP_2C.md). |
 | Desktop gameplay foundation | Add data-driven district loading and a level transition contract after the Step 1E review. |
 | Rendering and characters | Extend the existing Echo Vision surface pass as needed. Add resource import and lifetime policies for animated meshes and presentation hooks for animated characters. |
 | Offline gameplay | Extend the fixed-tick patrol and detection systems as districts grow. Introduce player combat and futuristic equipment after movement, character and level architecture are verified. |

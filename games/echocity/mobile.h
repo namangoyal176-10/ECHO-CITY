@@ -9,7 +9,7 @@ namespace echo {
 
 enum class TouchAction : std::uint8_t {
     Jump, Sprint, Crouch, Interact, Echo, View, Inventory, Map, Pause,
-    Resume, Quit, Quality, FrameRate, Distance, Master, Music, Effects, Mute, Health, Energy, Rain
+    Resume, Quit, Quality, FrameRate, Distance, Master, Music, Effects, Mute, Health, Energy, Rain, Help, Settings, Brightness, Sensitivity, Opacity, Scale, EffectsQuality, Restart, Diagnostics
 };
 
 constexpr std::uint32_t action_bit(TouchAction action) {
@@ -27,11 +27,11 @@ struct TouchButton {
     ScreenRect rect;
 };
 
-enum class TouchScreen { Play, Pause, Inventory, Map };
+enum class TouchScreen { Play, Pause, Inventory, Map, Settings, Help };
 
 struct TouchLayout {
     ScreenRect safe, joystick, camera;
-    std::array<TouchButton,10> buttons{};
+    std::array<TouchButton,14> buttons{};
     unsigned count=0;
     float scale=1;
     std::span<const TouchButton> controls() const { return std::span(buttons).first(count); }
@@ -45,9 +45,17 @@ struct TouchFrame {
     bool down(TouchAction action) const { return (held&action_bit(action))!=0; }
 };
 
+struct TouchPacket {
+    std::array<TouchPoint,10> points{};
+    std::size_t count=0;
+    bool cancelled=false;
+    std::span<const TouchPoint> active() const { return std::span(points).first(count); }
+};
+
 class TouchMapper {
 public:
     TouchFrame input(std::span<const TouchPoint> points,const TouchLayout &layout);
+    TouchFrame input_packets(std::span<const TouchPacket> packets,const TouchLayout &layout);
     void reset();
 private:
     struct Contact {
@@ -65,7 +73,11 @@ struct MobileSettings {
     int distance=0; // Auto, Near, Far
     AudioSettings audio;
     bool rain=false;
+    int brightness=1,sensitivity=1,opacity=1,scale=0,effects=1;
     float fog_distance() const;
+    float camera_scale() const;
+    float render_scale() const;
+    float button_opacity() const;
 };
 
 std::string serialize_mobile_settings(const MobileSettings &settings);

@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string_view>
+#include <utility>
 
 #include <lam/core/app.h>
 #include <lam/core/fs.h>
@@ -30,6 +31,7 @@ struct Player {
     CharacterBody body{checkpoint};
     Vec3 previous = body.feet;
     OperatorState operator_state;
+    float facing=0;
 };
 
 struct Session {
@@ -81,6 +83,10 @@ struct Session {
     double pose_time = 0;
 #ifdef __ANDROID__
     MobileSettings mobile;
+    TouchScreen pause_page=TouchScreen::Pause;
+    std::array<int,10> pointer_ids{};
+    std::size_t pointer_count=0;
+    bool restart_checkpoint=false;
     MobileLifecycle mobile_lifecycle;
     TouchMapper touches;
     TouchFrame touch_frame;
@@ -134,7 +140,7 @@ void setup(lam::Ctx &ctx) {
     if (graphics) SetWindowMinSize(640, 400);
 #endif
     session.sound_enabled = graphics && ctx.app().config().audio && IsAudioDeviceReady();
-    session.audio_settings.muted = !session.sound_enabled;
+    session.audio_settings.muted = session.audio_settings.muted || !session.sound_enabled;
     auto &world = ctx.world();
     const auto art = make_art(session.renderer, graphics);
     session.city = build_city(world, art);
@@ -183,6 +189,7 @@ void setup(lam::Ctx &ctx) {
     if (session.sound_enabled) session.audio.start();
 #ifdef __ANDROID__
     session.audio.suspend(true);
+    if (!session.audio.ready()) TraceLog(LOG_WARNING,"ECHO_AUDIO: sound unavailable");
 #endif
 }
 
@@ -288,7 +295,7 @@ void desktop_input(lam::Ctx &ctx) {
 #else
 
 TouchScreen mobile_screen(const lam::App &app,const Session &session) {
-    if (app.paused()) return TouchScreen::Pause;
+    if (app.paused()) return session.pause_page;
     if (session.inventory) return TouchScreen::Inventory;
     if (session.expanded_map) return TouchScreen::Map;
     return TouchScreen::Play;
@@ -299,6 +306,7 @@ TouchLayout mobile_layout(TouchScreen screen) {
 }
 
 void save_progress(Session &session);
+void notify(Session &session,std::string_view message);
 
 void save_mobile_settings(Session &session) {
     if (session.mobile_settings_dirty && !session.mobile_settings_path.empty() &&
@@ -310,6 +318,7 @@ void mobile_input(lam::Ctx &ctx) {
     auto &app=ctx.app();
     auto &session=ctx.res<Session>();
     const bool had_audio=session.mobile_lifecycle.audio;
+    const auto packets=android::drain_touch();
     const bool lost=session.mobile_lifecycle.update(android::foreground(),IsWindowFocused(),
                                                    app.platform().has_gpu(),android::audio_focus());
     if (had_audio!=session.mobile_lifecycle.audio)
@@ -317,6 +326,7 @@ void mobile_input(lam::Ctx &ctx) {
     if (!session.mobile_lifecycle.playable) {
         if (lost) {
             app.set_paused(true);
+            session.pause_page=TouchScreen::Pause;
             session.touches.reset();
             session.touch_frame={};
             session.input={};
@@ -328,19 +338,41 @@ void mobile_input(lam::Ctx &ctx) {
     }
 
     std::array<TouchPoint,10> points{};
-    const int count=std::min(GetTouchPointCount(),static_cast<int>(points.size()));
+    const int count=std::clamp(GetTouchPointCount(),0,static_cast<int>(points.size()));
+    session.pointer_count=static_cast<std::size_t>(count);
     for (int i=0;i<count;++i) {
         const auto position=GetTouchPosition(i);
-        points[static_cast<std::size_t>(i)]={GetTouchPointId(i),position.x,position.y};
+        const auto id=GetTouchPointId(i);
+        points[static_cast<std::size_t>(i)]={id,position.x,position.y};
+        session.pointer_ids[static_cast<std::size_t>(i)]=id;
     }
     const auto screen=mobile_screen(app,session);
-    session.touch_frame=session.touches.input(std::span(points).first(static_cast<std::size_t>(count)),mobile_layout(screen));
+    const auto layout=mobile_layout(screen);
+    session.touch_frame=packets.empty() ? session.touches.input(std::span(points).first(session.pointer_count),layout):
+                                        session.touches.input_packets(packets,layout);
     const auto &input=session.touch_frame;
     const bool back=android::consume_back() || IsKeyPressed(KEY_BACK) || IsKeyPressed(KEY_ESCAPE);
     using A=TouchAction;
     if (screen==TouchScreen::Pause) {
         if (back || input.hit(A::Resume)) toggle_pause(app,session);
         if (input.hit(A::Quit)) app.quit(0);
+        if (input.hit(A::Restart)) {
+            session.restart_checkpoint=true;
+            toggle_pause(app,session);
+        }
+        if (input.hit(A::Help)) session.pause_page=TouchScreen::Help;
+        if (input.hit(A::Settings)) session.pause_page=TouchScreen::Settings;
+#ifndef NDEBUG
+        if (input.hit(A::Diagnostics)) {
+            session.debug=!session.debug;
+            if (session.debug) android::log_device();
+            toggle_pause(app,session);
+        }
+#endif
+    } else if (screen==TouchScreen::Help) {
+        if (back || input.hit(A::Pause)) session.pause_page=TouchScreen::Pause;
+    } else if (screen==TouchScreen::Settings) {
+        if (back || input.hit(A::Pause)) session.pause_page=TouchScreen::Pause;
         auto &settings=session.mobile;
         if (input.hit(A::Quality)) settings.quality=static_cast<Quality>((static_cast<int>(settings.quality)+1)%3);
         if (input.hit(A::FrameRate)) {
@@ -354,8 +386,14 @@ void mobile_input(lam::Ctx &ctx) {
         if (input.hit(A::Effects)) cycle(settings.audio.effects);
         if (input.hit(A::Mute)) settings.audio.muted=!settings.audio.muted;
         if (input.hit(A::Rain)) settings.rain=!settings.rain;
+        if (input.hit(A::Brightness)) settings.brightness=(settings.brightness+1)%3;
+        if (input.hit(A::Sensitivity)) settings.sensitivity=(settings.sensitivity+1)%3;
+        if (input.hit(A::Opacity)) settings.opacity=(settings.opacity+1)%3;
+        if (input.hit(A::Scale)) settings.scale=(settings.scale+1)%3;
+        if (input.hit(A::EffectsQuality)) settings.effects=(settings.effects+1)%3;
         if (input.pressed & (action_bit(A::Quality)|action_bit(A::FrameRate)|action_bit(A::Distance)|
-                             action_bit(A::Master)|action_bit(A::Music)|action_bit(A::Effects)|action_bit(A::Mute)|action_bit(A::Rain))) {
+                             action_bit(A::Master)|action_bit(A::Music)|action_bit(A::Effects)|action_bit(A::Mute)|action_bit(A::Rain)|action_bit(A::Brightness)|
+                             action_bit(A::Sensitivity)|action_bit(A::Opacity)|action_bit(A::Scale)|action_bit(A::EffectsQuality))) {
             session.quality=settings.quality;
             session.rain=settings.rain;
             session.audio_settings=settings.audio;
@@ -373,7 +411,7 @@ void mobile_input(lam::Ctx &ctx) {
         else if (input.hit(A::Inventory)) session.inventory=true;
         else if (input.hit(A::Map)) session.expanded_map=true;
         else {
-            constexpr float look_scale=.005f;
+            const float look_scale=session.mobile.camera_scale();
             apply_play_input(session,{
                 .movement={.right=input.right,.forward=input.forward,.jump=input.hit(A::Jump),
                            .sprint=input.down(A::Sprint),.crouch=input.down(A::Crouch)},
@@ -697,6 +735,9 @@ void physics(lam::Ctx &ctx) {
         session.request_echo=tick==12;
     }
     player.previous = player.body.feet;
+#ifdef __ANDROID__
+    if (std::exchange(session.restart_checkpoint,false)) player.operator_state.health=0;
+#endif
     const auto input = session.input;
     session.input.jump = false;
     const float dt=ctx.time().tick_dt;
@@ -719,6 +760,9 @@ void physics(lam::Ctx &ctx) {
         const auto visible=near_solids(session,player.body.feet,2.8f);
         if (const auto action=select_action(session.city.actions,session.expedition,player.body.feet,session.camera.yaw,visible))
             use_action(ctx.world(),session,player,*action);
+#ifdef __ANDROID__
+        else notify(session,"No reachable interaction. Move closer to the entrance, item or control.");
+#endif
     }
     for (auto &fixture:session.city.lifts) {
         auto &lift=fixture.motion;
@@ -744,9 +788,11 @@ void physics(lam::Ctx &ctx) {
     session.interact=false;
     const auto events = update_operator(player.operator_state,player.body,session.movement,input,
         session.camera.yaw,dt,near_solids(session,player.body.feet,1.5f),session.exploration.respawn());
+    player.facing=movement_facing(player.facing,player.body.velocity,dt);
     if (events.respawned) {
         player.previous = player.body.feet;
         session.follow = {};
+        player.facing=session.camera.yaw;
         if (session.hit_cooldown>0) notify(session,"Raven defeated. Recovered at the active checkpoint.");
         session.security.reset();
         session.vision.cancel();
@@ -816,7 +862,10 @@ void update_view(lam::Ctx &ctx) {
     session.pose_time += static_cast<double>(dt);
     const auto near=near_solids(session,feet);
     auto camera=session.camera;
-    if (locate_interior(feet).indoors) camera.boom=2.10f;
+    if (locate_interior(feet).indoors || feet.y<-1.5f) camera.boom=2.10f;
+#ifdef __ANDROID__
+    camera.rotation_rate=31.f;
+#endif
     session.view=follow_camera(camera,feet,height-.10f,near,session.follow,dt);
     const bool body_visible=!first_person && session.follow.fraction>=.20f;
     float ground=feet.y-10.f;
@@ -825,7 +874,7 @@ void update_view(lam::Ctx &ctx) {
             if (feet.x>=b.min.x && feet.x<=b.max.x && feet.z>=b.min.z && feet.z<=b.max.z &&
                 b.max.y<=feet.y+.035f) ground=std::max(ground,b.max.y);
     }
-    session.raven.pose(world,feet,session.camera.yaw,height,player.body,player.operator_state,
+    session.raven.pose(world,feet,first_person ? session.camera.yaw:player.facing,height,player.body,player.operator_state,
                        session.pose_time,body_visible,ground);
     session.security.pose(world,feet,session.pose_time);
     if (ctx.app().platform().has_gpu()) {
@@ -855,21 +904,32 @@ void render(lam::Ctx &ctx) {
     const auto p=ctx.world().get<Player>(session.player).body.feet;
     const auto place=locate_interior(p);
     const bool power=!place.indoors || session.city.interior_lights[static_cast<std::size_t>(place.building)].on;
-    const float ambient=place.indoors ? (power ? .70f:.42f):(underground ? .68f:.62f);
-    const Atmosphere air{.fog = underground ? Rgb{22,28,37}:Rgb{44,56,80},
+    float ambient=place.indoors ? (power ? .70f:.42f):(underground ? .68f:.62f);
+    Rgb fog=underground ? Rgb{22,28,37}:Rgb{44,56,80};
+    float resolution_scale=1.f;
+    Quality effects=session.quality;
+#ifdef __ANDROID__
+    ambient+=std::array{.02f,.13f,.23f}[static_cast<std::size_t>(session.mobile.brightness)];
+    fog=underground ? Rgb{34,42,58}:Rgb{57,70,96};
+    resolution_scale=session.mobile.render_scale();
+    if (session.mobile.effects==0) effects=Quality::Low;
+    if (session.mobile.effects==2) effects=Quality::High;
+#endif
+    Atmosphere air{.fog = fog,
                          .toward_light = {-.44f,.81f,-.35f}, .ambient = ambient,
                          .fog_start = underground ? 8.f:23.f, .fog_end = underground ? 39.f:fog_distance,
                          .night_sky = !underground && !place.indoors, .low_detail = session.quality==Quality::Low,
                          .interior_id=place.indoors ? place.building:-1,.interior_floor=place.floor,
                          .pulse={session.vision.origin(),session.vision.wave(),.76f*session.vision.opacity()}};
-    const bool distort=session.echo_distortion.begin(session.vision,session.quality);
+    const bool distort=session.echo_distortion.begin(session.vision,effects,resolution_scale);
+    air.use_render_target=distort;
     session.stats = session.renderer.draw(ctx.world(), session.view, air, session.debug);
     if (session.vision.active()) draw_echo_world(session.vision,session.view,
-                              std::span(session.echo_edges).first(session.echo_edge_count),session.quality);
+                              std::span(session.echo_edges).first(session.echo_edge_count),effects);
     const bool sheltered=(p.x>-76 && p.x<-56 && p.z>7 && p.z<22 && p.y<3.7f) ||
                          (p.x>50 && p.x<66 && p.z>8 && p.z<24 && p.y<4.7f);
-    if (session.rain && !underground && !sheltered && !place.indoors) draw_weather(session.pose_time,session.quality);
     if (distort) session.echo_distortion.end(session.vision);
+    if (session.rain && !underground && !sheltered && !place.indoors) draw_weather(session.pose_time,effects);
 #if defined(__ANDROID__) && !defined(NDEBUG)
     if (ctx.app().paused() || !session.mobile_lifecycle.playable) {
         session.mobile_sample_frames=0;
@@ -908,6 +968,29 @@ void overlay(lam::Ctx &ctx) {
                 session.expedition,player.operator_state,session.vision,session.security.threat(),player.body.feet,
                 session.camera.yaw,session.echo_notice_time>0 ? session.echo_notice:
                 session.notice_until>0 ? session.notification:std::string_view{},action,hostiles,session.camera.mode==ViewMode::FirstPerson);
+#ifndef NDEBUG
+    if (session.debug && screen==TouchScreen::Play) {
+        std::string ids;
+        for (std::size_t i=0;i<session.pointer_count;++i) {
+            if (i) ids+=' ';
+            ids+=std::to_string(session.pointer_ids[i]);
+        }
+        const auto safe=layout.safe;
+        const int x=static_cast<int>(safe.x+15*layout.scale),y=static_cast<int>(safe.y+147*layout.scale);
+        const int size=std::max(10,static_cast<int>(13*layout.scale));
+        DrawRectangle(x-4,y-4,41*size,5*size+12,{8,15,25,235});
+        DrawText(TextFormat("%d FPS / %.1f ms | %.2f %.2f %.2f",GetFPS(),1000.f*GetFrameTime(),
+                           player.body.feet.x,player.body.feet.y,player.body.feet.z),x,y,size,RAYWHITE);
+        DrawText(TextFormat("Yaw %.2f pitch %.2f | stick %.2f %.2f",session.camera.yaw,session.camera.pitch,
+                           session.touch_frame.right,session.touch_frame.forward),x,y+size+2,size,RAYWHITE);
+        DrawText(TextFormat("Touch IDs [%s] | enemies %zu",ids.c_str(),session.security.active()),x,y+2*(size+2),size,RAYWHITE);
+        DrawText(TextFormat("Missions %u / %u / %u | %s | audio %s",
+                 static_cast<unsigned>(session.expedition.mission),static_cast<unsigned>(session.expedition.nexus),
+                 static_cast<unsigned>(session.expedition.signal),quality_name(session.quality).data(),
+                 !session.audio.ready() ? "unavailable":session.mobile_lifecycle.audio ? "active":"suspended"),
+                 x,y+3*(size+2),size,RAYWHITE);
+    }
+#endif
 #else
     draw_mission(session.expedition,player.body.feet,action,session.notice_until>0 ? session.notification:std::string_view{},
                  session.inventory,ctx.app().paused());

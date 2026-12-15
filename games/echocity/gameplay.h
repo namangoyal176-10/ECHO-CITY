@@ -18,6 +18,8 @@ struct OperatorState {
     bool exhausted = false;
 };
 
+float movement_facing(float facing,lam::three::Vec3 velocity,float seconds);
+
 struct Damage {
     float amount=0;
 };
