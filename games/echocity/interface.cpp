@@ -1,4 +1,5 @@
 #include "interface.h"
+#include "journal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -160,14 +161,7 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
         DrawCircleV(p,i==exploration.checkpoint_index ? 4.5f:3.f,known ? cyan:target);
         if (expanded && (underground || i<original_landmark_count || known)) DrawText(landmark.name.data(),static_cast<int>(p.x)+6,static_cast<int>(p.y)-4,10,text);
     }
-    if (underground) {
-        for (const auto &action:city.actions) {
-            const bool active=(action.kind==Use::SignalRelay && expedition.signal<SignalStage::FindCard) ||
-                              (action.kind==Use::SignalCard && expedition.signal==SignalStage::FindCard) ||
-                              (action.kind==Use::Fragment && expedition.signal==SignalStage::RecoverFragment);
-            if (active) DrawPolyLines(point(action.point),4,5,0,target);
-        }
-    } else {
+    if (!underground) {
         const auto marker=[&](Vec3 world,Color tint,const char *label) {
             const auto p=point(world);
             DrawCircleV(p,expanded ? 3.7f:2.4f,tint);
@@ -187,19 +181,12 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
             for (const auto &lift:city.lifts)
                 marker(lift.motion.shaft.min,{166,130,235,255},"Lift");
         }
-        for (const auto &action:city.actions) {
-            const bool active=(expedition.mission==Mission::FindCard && action.kind==Use::Card) ||
-                (expedition.mission==Mission::RecoverData && action.kind==Use::Data) ||
-                (expedition.mission==Mission::ReturnData && action.kind==Use::Checkpoint && action.target==0) ||
-                (expedition.nexus==NexusStage::RecoverModule && action.kind==Use::Nexus) ||
-                (expedition.nexus==NexusStage::ReturnModule && action.kind==Use::Checkpoint && action.target==0) ||
-                (expedition.signal==SignalStage::Trace && action.kind==Use::SignalRelay) ||
-                (expedition.signal==SignalStage::FindCard && action.kind==Use::SignalCard) ||
-                (expedition.signal==SignalStage::RecoverFragment && action.kind==Use::Fragment) ||
-                (expedition.signal==SignalStage::ReturnFragment && action.kind==Use::Checkpoint && action.target==4);
-            if (active) marker(action.point,target,action.kind==Use::Nexus ? "NEXUS":"Objective");
-        }
-        if (expedition.nexus==NexusStage::ReachRelay) marker({53,0,-30},target,"Relay perimeter");
+    }
+    const auto objective=journal_objective(expedition.tracked,expedition,exploration,city.actions,city.practice);
+    if (objective.point) {
+        const auto p=point(navigation_point(feet,*objective.point));
+        DrawPolyLines(p,4,expanded ? 7.f:4.5f,0,target);
+        if (expanded) DrawText("Tracked",static_cast<int>(p.x)+8,static_cast<int>(p.y)-4,10,target);
     }
     const auto p=point(feet);
     DrawCircleV(p,3,WHITE);
@@ -210,22 +197,39 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
     DrawText(progress,static_cast<int>(x)+10,static_cast<int>(y+size)+5,12,cyan);
 }
 
-void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,std::string_view notice,
-                  bool inventory,bool paused) {
+void draw_journal(const City &city,const Expedition &expedition,const Exploration &exploration) {
+    const int width=GetScreenWidth(),height=GetScreenHeight();
+    const int x=std::max(26,(width-600)/2),y=std::max(30,(height-306)/2);
+    DrawRectangle(0,0,width,height,{7,13,24,230});
+    framed({static_cast<float>(x),static_cast<float>(y),static_cast<float>(width-2*x),284});
+    DrawText("MISSION JOURNAL",x+20,y+16,22,cyan);
+    DrawText("Up / Down to track    L or Escape to return",x+20,y+45,14,muted_text);
+    for (std::size_t i=0;i<tracked_missions.size();++i) {
+        const auto mission=tracked_missions[i];
+        const auto objective=journal_objective(mission,expedition,exploration,city.actions);
+        const bool selected=mission==expedition.tracked;
+        const int row=y+76+static_cast<int>(i)*49;
+        if (selected) DrawRectangle(x+12,row-4,width-2*x-24,44,{26,53,66,240});
+        DrawText(journal_title(mission).data(),x+21,row,16,selected ? cyan:muted_text);
+        DrawText(objective.instruction.data(),x+21,row+20,13,text);
+    }
+}
+
+void draw_mission(const City &city,const Expedition &expedition,const Exploration &exploration,Vec3 feet,
+                  const Action *action,std::string_view notice,bool inventory,bool paused) {
     if (paused) return;
     const int width=GetScreenWidth(),height=GetScreenHeight();
-    const auto mission=mission_text(expedition.mission);
-    const int mission_width=std::min(width-16,MeasureText(mission.data(),14)+22);
-    DrawRectangle((width-mission_width)/2,49,mission_width,23,ink);
-    DrawText(mission.data(),(width-mission_width)/2+11,54,14,cyan);
-    const auto nexus=nexus_text(expedition.nexus);
-    const int nexus_width=std::min(width-16,MeasureText(nexus.data(),13)+22);
-    DrawRectangle((width-nexus_width)/2,73,nexus_width,21,ink);
-    DrawText(nexus.data(),(width-nexus_width)/2+11,77,13,{244,165,151,255});
-    const auto signal=signal_text(expedition.signal);
-    const int signal_width=std::min(width-16,MeasureText(signal.data(),13)+22);
-    DrawRectangle((width-signal_width)/2,97,signal_width,21,ink);
-    DrawText(signal.data(),(width-signal_width)/2+11,101,13,{216,166,245,255});
+    const auto objective=journal_objective(expedition.tracked,expedition,exploration,city.actions,city.practice);
+    const auto title=city.practice ? "PRACTICE RANGE":journal_title(expedition.tracked).data();
+    const char *instruction=objective.point ? TextFormat("%s  /  %.0f m",objective.instruction.data(),
+        objective_distance(feet,navigation_point(feet,*objective.point))):objective.instruction.data();
+    const int mission_width=std::min(width-20,std::max(MeasureText(title,15),MeasureText(instruction,13))+28);
+    const int objective_left=(width-mission_width)/2;
+    DrawRectangle(objective_left,48,mission_width,48,ink);
+    DrawText(title,objective_left+12,54,15,cyan);
+    BeginScissorMode(objective_left+9,75,mission_width-18,19);
+    DrawText(instruction,objective_left+12,75,13,text);
+    EndScissorMode();
     if (action) {
         const bool locked=!expedition.allowed(*action);
         const bool cabin=action->kind!=Use::RideLift || std::abs(feet.y-action->point.y+1.24f)<.37f;
@@ -244,7 +248,7 @@ void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,st
     if (!inventory) return;
     const float x=static_cast<float>(width)*.5f-142.f;
     const float y=static_cast<float>(height)*.5f-78.f;
-    framed({x,y,284,188});
+    framed({x,y,284,210});
     const int left=static_cast<int>(x)+14, top=static_cast<int>(y)+12;
     DrawText("RAVEN  /  INVENTORY",left,top,17,cyan);
     DrawText(TextFormat("Medkits  %u   [H] Use",expedition.health_supplies),left,top+28,14,text);
@@ -259,6 +263,9 @@ void draw_mission(const Expedition &expedition,Vec3 feet,const Action *action,st
                        expedition.signal==SignalStage::Complete ? "DELIVERED":"MISSING"),left,top+133,14,text);
     DrawText(TextFormat("Quarantine access card  %s",expedition.taken(quarantine_card) ? "ACQUIRED":"MISSING"),
              left,top+154,14,text);
+    if (expedition.taken(blackout_recorder))
+        DrawText(expedition.taken(blackout_complete) ? "Blackout recorder  UPLOADED":"Blackout recorder  CARRIED",
+                 left,top+175,14,text);
 }
 
 void draw_security(Detection alert,float flash,bool debug,std::size_t active) {

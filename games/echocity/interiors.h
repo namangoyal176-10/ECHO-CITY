@@ -8,7 +8,7 @@
 
 namespace echo {
 
-enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus, SignalRelay, SignalCard, Fragment, DistrictCard };
+enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus, SignalRelay, SignalCard, Fragment, DistrictCard, BlackoutNotice, BlackoutPower };
 enum class SignalStage : std::uint8_t { Trace, ScanRoute, FindCard, RecoverFragment, ReturnFragment, Complete };
 enum class NexusStage : std::uint8_t { ReachRelay, RecoverModule, ReturnModule, Complete };
 enum class Mission : std::uint8_t { FindCard, RecoverData, ReturnData, Complete };
@@ -55,10 +55,20 @@ struct Action {
 
 inline constexpr unsigned quarantine_card=36, south_shelter_token=62;
 
+inline constexpr unsigned blackout_notice=46, blackout_power=47, blackout_scan=48,
+                          blackout_recorder=49, blackout_complete=50;
+inline constexpr Vec3 blackout_dispatch_point{-7,1.3f,12}, blackout_power_point{15.1f,-2.72f,57.3f},
+                      blackout_gate_point{47.9f,-2.85f,65.1f}, blackout_recorder_point{56.4f,-2.91f,65.8f};
+
+enum class TrackedMission : std::uint8_t { Aster, Infiltration, Signal, Blackout };
+inline constexpr std::array tracked_missions{TrackedMission::Aster,TrackedMission::Infiltration,
+                                             TrackedMission::Signal,TrackedMission::Blackout};
+
 struct Expedition {
     std::uint64_t collected=0;
     std::uint32_t buildings=0;
     Mission mission=Mission::FindCard;
+    TrackedMission tracked=TrackedMission::Aster;
     NexusStage nexus=NexusStage::ReachRelay;
     SignalStage signal=SignalStage::Trace;
     unsigned recovered=0, health_supplies=0, energy_supplies=0;
@@ -81,10 +91,7 @@ struct Expedition {
 
 bool collectible(Use kind);
 bool discover_echo_site(Expedition &expedition,Exploration &exploration,const Action &action);
-std::string_view mission_text(Mission stage);
 inline constexpr Vec3 signal_relay{38.5f,-2.85f,67.85f};
-std::string_view signal_text(SignalStage stage);
-std::string_view nexus_text(NexusStage stage);
 std::optional<std::size_t> select_action(std::span<const Action> actions,const Expedition &state,Vec3 feet,
                                          float yaw,std::span<const Bounds> occluders);
 

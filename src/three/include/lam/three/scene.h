@@ -82,6 +82,7 @@ struct CameraRig {
     float pitch = -0.18f;
     float boom = 4.25f;
     float rotation_rate = 20.f;
+    bool adaptive_shoulder = false;
     void look(float delta_yaw, float delta_pitch);
 };
 
@@ -97,6 +98,7 @@ struct CameraFollow {
     float yaw = 0;
     float pitch = 0;
     bool initialized = false;
+    float shoulder = 1;
 };
 
 PerspectiveView follow_camera(const CameraRig &rig, Vec3 feet, float eye_height, std::span<const Bounds> solids,

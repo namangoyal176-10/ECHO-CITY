@@ -29,6 +29,8 @@ constexpr std::array posts{
          {{{51,0,-53.9f},{51.2f,0,-49},{51,0,-43},{51.7f,0,-40.1f}}}},
     Post{RobotKind::Sentinel,{{40.9f,-4,69.8f},{48.85f,-1,79.5f}},-4.f,
          {{{46.8f,0,77.7f},{44,0,77.4f},{44,0,71.2f},{46.5f,0,71.8f}}}},
+    Post{RobotKind::Sentinel,{{48.4f,-4,61.76f},{59.6f,-1.5f,68.1f}},-4.f,
+         {{{58.1f,0,63.15f},{51.85f,0,63.2f},{51.1f,0,65.55f},{58,0,64.6f}}}},
     Post{RobotKind::Sentinel,{{25.2f,.07f,32.3f},{42.7f,2.8f,49.7f}},ground_level,
          {{{34,0,34.7f},{34.5f,0,39.9f},{34,0,46.8f},{33.4f,0,42.8f}}}},
 };
@@ -254,6 +256,8 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
         const bool alerted=r.behavior==Behavior::Alert || r.behavior==Behavior::Attack || r.behavior==Behavior::Chase;
         const float flash=alerted ? .60f+.39f*std::abs(std::sin(clock*14.f)):.76f;
         const float scale=r.kind==RobotKind::Hunter ? 1.18f:1.f;
+        const float scan=alerted ? 0.f:.29f*std::sin(clock*(r.kind==RobotKind::Watcher ? 2.7f:1.8f)+static_cast<float>(i));
+        const Rgb optic=alerted ? red:r.outlined>0 ? Rgb{105,216,251}:Rgb{243,183,94};
         const float bob=r.kind==RobotKind::Watcher ? .18f*std::sin(clock*3.2f+static_cast<float>(i)):
                         .014f*std::sin(clock*3.4f+static_cast<float>(i));
         const float cy=std::cos(r.yaw), sy=std::sin(r.yaw);
@@ -265,15 +269,15 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
             auto &mesh=world.get<MeshInstance>(id);
             mesh.visible=shown;
             mesh.echo_enemy=std::min(1.f,r.outlined*2.8f);
-            if (glow>=0) mesh.material.emission=glow;
+            if (glow>=0) { mesh.material.emission=glow; mesh.material.tint=optic; }
             else if (cursor==1u) mesh.material.emission=r.outlined>0 ? .85f:0.f;
         };
         if (r.kind==RobotKind::Watcher) {
-            part({0,0,0},{.83f,.36f,.71f});
+            part({0,0,0},{.92f,.29f,.83f});
             part({0,-.17f,-.09f},{.57f,.23f,.44f});
-            part({0,-.10f,-.40f},{.34f,.22f,.19f},0,flash);
+            part({0,-.10f,-.44f},{.39f,.18f,.19f},0,flash,scan);
             for (float s:{-1.f,1.f}) {
-                part({s*.47f,-.01f,.05f},{.56f,.13f,.30f},0,-1,s*.19f);
+                part({s*.49f,-.01f,.13f},{.62f,.11f,.28f},0,-1,s*.42f);
                 part({s*.73f,.01f,.09f},{.46f,.19f,.41f},0,-1,clock*9.f*s);
                 part({s*.74f,-.12f,.10f},{.34f,.065f,.34f},0,flash);
             }
@@ -287,13 +291,13 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
         part({0,1.23f,.03f},{.65f,.58f,.40f},-.06f-strike*.12f);
         part({0,.92f,.03f},{.40f,.23f,.33f});
         part({0,1.34f,.25f},{.40f,.39f,.19f});
-        part({0,1.63f,-.04f},{.39f,.35f,.38f},-.10f);
-        part({0,1.66f,-.24f},{.31f,.071f,.037f},-.10f,flash);
+        part({0,1.63f,-.04f},{.37f,.33f,.38f},-.10f,-1,scan);
+        part({0,1.66f,-.24f},{.31f,.071f,.048f},-.10f,flash,scan);
         part({0,1.36f,-.195f},{.48f,.18f,.09f},-.16f);
         for (const float s:{-1.f,1.f}) {
             const float arm=r.behavior==Behavior::Attack ? -.66f-(1.f-strike)*.86f:s*gait*.70f;
             const float leg=-s*gait;
-            const Vec3 shoulder{s*.376f,1.36f,.01f};
+            const Vec3 shoulder{s*(r.kind==RobotKind::Hunter ? .417f:.355f),1.36f,.01f};
             const Vec3 elbow=shoulder+rotate({0,-.25f,0},{arm,0,0});
             const Vec3 hip{s*.166f,.89f,0};
             const Vec3 knee=hip+rotate({0,-.41f,0},{leg,0,0});

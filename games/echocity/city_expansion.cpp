@@ -79,6 +79,17 @@ public:
         box(p+Vec3{0,1.28f,0},{.67f,.26f,.23f},{cyan,{},.91f});
     }
 
+    void decal(Vec3 p,Vec3 size,TextureId texture,Rgb color,bool wet=false) {
+        if (!texture.value || pass_!=Pass::Exterior) return;
+        const auto e=entity(p+origin_,size,{color,texture,1},true,art.plane);
+        auto &mesh=world_.get<MeshInstance>(e);
+        mesh.shadow=true;
+        mesh.visible=!wet;
+        auto &chunk=city_.chunks[index_];
+        chunk.meshes.push_back(e);
+        if (wet) chunk.reflections.push_back(e);
+    }
+
     void inside(bool interior) { interior_=interior; }
 
     void lift(Vec3 p) {
@@ -142,14 +153,31 @@ void facility(ChunkWriter &draw,std::size_t index) {
             else
                 part({x,1.04f,z-.25f},{.92f,.49f,.12f},{accent,{},.81f});
             part({x,3.51f,z},{4.2f,.082f,.18f},{accent,{},.84f});
+            if (index==0 || index==5)
+                part({x,1.01f,z+.62f},{2.47f,.13f,.18f},{concrete});
+            else {
+                part({x,1.65f,z-.36f},{1.21f,.36f,.072f},{alloy,draw.art.district_signs[index],.46f});
+                part({x+.35f,.36f,z+1.50f},{.73f,.72f,.75f},{alloy},true);
+            }
         }
         draw.inside(false);
     }
     for (float z : {0.f,24.f}) part({0,3.23f,z},{3,1.54f,.35f},{alloy},true);
     part({0,2.63f,-.53f},{4.26f,.25f,1.55f},{alloy},false,false,draw.art.slope);
     part({0,2.66f,-1.31f},{3.12f,.09f,.06f},{accent,{},.93f});
-    part({0,3.27f,-.20f},{2.92f,.53f,.07f},{{232,244,252},draw.art.sign,.54f});
+    part({0,3.27f,-.20f},{2.92f,.53f,.07f},{{232,244,252},draw.art.district_signs[index],.82f});
     draw.door(entry+Vec3{0,1.15f,0},2.98f,"Entrance door");
+    part({0,.014f,-1.38f},{7.2f,.049f,3.1f},{concrete,draw.art.paving,0,3});
+    draw.decal(entry+Vec3{0,.048f,-1.9f},{3.8f,1,4.f},draw.art.reflection,accent,true);
+    if (index==0 || index==3 || index==5) {
+        for (float side : {-1.f,1.f}) {
+            const float x=side*half*.55f;
+            part({x,3.12f,-.53f},{half*.56f,.21f,1.15f},{alloy});
+            part({x,3.62f,-1.03f},{half*.56f,.69f,.09f},{concrete},false,true);
+            for (float post : {-1.f,1.f})
+                part({x+post*half*.25f,3.64f,-1.04f},{.11f,.73f,.15f},{accent,{},.61f},false,true);
+        }
+    }
     if (index==2) {
         part({7,1.44f,20.3f},{6,2.88f,.3f},{alloy},true);
         for (float x : {4.f,10.f}) part({x,1.44f,17},{.23f,2.88f,6.6f},{alloy},true);
@@ -237,6 +265,7 @@ void metro(ChunkWriter &draw) {
     draw.pickup({29.68f,-3.36f,42},Use::Cache,34,"Shelter supply case","Rescue supplies recovered.");
     draw.log({29.9f,-2.75f,36},"Rainline shelter log","2087 / Last train held for evacuees. Grid overrides locked doors.");
     draw.box({28,3.26f,1},{7.4f,.27f,2.25f},{alloy},false,false,draw.art.slope);
+    draw.box({28,2.73f,.58f},{4.f,.77f,.12f},{{224,246,255},draw.art.district_signs[6],.87f});
     for (float x : {24.60f,31.40f})
         draw.box({x,1.59f,1},{.27f,3.18f,.29f},{cyan,{},.61f},true);
 }
@@ -248,11 +277,13 @@ void debris(ChunkWriter &draw,std::size_t index) {
         draw.box({side*7.25f,1.65f,z},{.15f,3.3f,.17f},{alloy},true);
         draw.box({side*6.75f,3.26f,z},{1.04f,.17f,.37f},{alloy});
         draw.box({side*6.69f,3.14f,z},{.51f,.09f,.24f},{accent,{},z==8 ? .12f:.95f});
+        if (z!=8) draw.decal({side*5.78f,.042f,z},{2.2f,1,5.3f},draw.art.reflection,accent,true);
     }
     // A stalled shuttle, crash barrier, fallen service drone and hardy street plants.
     draw.box({-side*9,.68f,-29},{2.7f,1.36f,7.4f},{alloy},true,false,draw.art.armor);
     draw.box({-side*9,1.72f,-29},{2.45f,1,6.91f},{concrete,draw.art.industrial_facade,.11f},false,false,draw.art.slope);
     draw.box({-side*9,.88f,-25.28f},{2.14f,.11f,.065f},{amber,{},.60f});
+    draw.decal({-side*9,.036f,-29},{4.8f,1,9.7f},draw.art.shadow,{255,255,255});
     draw.box({side*9,.43f,-6},{2.8f,.86f,.84f},{alloy},true,false,draw.art.armor);
     draw.box({side*9,.67f,-5.57f},{2.46f,.17f,.06f},{amber,{},.66f});
     draw.box({-side*11,.31f,9},{1.15f,.62f,.96f},{alloy},true,false,draw.art.armor);
@@ -285,6 +316,38 @@ void blocks(ChunkWriter &draw,std::size_t index) {
     }
 }
 
+void street_landmark(ChunkWriter &draw,std::size_t index) {
+    const auto accent=district_accents[index];
+    const float sign_x=index%2==0 ? 12.5f:-12.5f;
+    draw.box({sign_x,1.68f,-24},{.18f,3.36f,.18f},{alloy},true);
+    draw.box({sign_x,2.88f,-24},{4.6f,.92f,.25f},{{210,240,250},draw.art.district_signs[index],.86f});
+    // Distinct street silhouettes close to the junction without blocking its travel lanes.
+    if (index==0 || index==5) {
+        for (float x : {-16.f,-20.f,-24.f}) {
+            draw.box({x,.27f,-8},{3.15f,.54f,2.5f},{concrete},true);
+            draw.box({x,1.2f,-8},{.22f,1.5f,.22f},{{104,93,79}},true);
+            draw.box({x,2.25f,-8},{1.62f,1.28f,1.58f},{{79,139,111}},false,true,draw.art.slope);
+        }
+    } else if (index==1 || index==2) {
+        for (float x : {10.1f,17.3f}) {
+            draw.box({x,1.95f,-1},{.63f,3.9f,.63f},{alloy},true);
+            draw.box({x,2.75f,-1.34f},{.18f,1.37f,.05f},{accent,{},.9f});
+        }
+        draw.box({13.7f,4.16f,-1},{8,.26f,1.8f},{alloy},false,false,draw.art.slope);
+    } else if (index==3 || index==7) {
+        for (float z : {-4.f,1.f,6.f}) {
+            draw.box({-16,.48f,z},{3.52f,.96f,1.45f},{alloy},true);
+            draw.box({-16,2.6f,z-.15f},{3.7f,.24f,2.2f},{concrete},false,false,draw.art.slope);
+            draw.box({-16,2.56f,z+.9f},{3.4f,.075f,.06f},{accent,{},.86f});
+        }
+    } else {
+        draw.box({-15,1.15f,4},{6.2f,2.3f,2.4f},{alloy,draw.art.industrial_facade},true);
+        draw.box({-15,2.62f,4},{6.4f,.65f,2.7f},{concrete},false,false,draw.art.armor);
+        for (float x : {-17.f,-13.f})
+            draw.box({x,1.15f,5.21f},{.48f,.62f,.034f},{accent,{},.91f});
+    }
+}
+
 void district_geometry(ChunkWriter &draw,std::size_t index) {
     if (index==6) metro(draw);
     else {
@@ -293,6 +356,7 @@ void district_geometry(ChunkWriter &draw,std::size_t index) {
     }
     debris(draw,index);
     blocks(draw,index);
+    street_landmark(draw,index);
     if (index!=6) {
         const Vec3 entry=city_districts[index].local_entrance;
         constexpr std::array<std::string_view,8> logs{
@@ -377,6 +441,7 @@ void stream_city(lam::World &world,City &city,Vec3 position,Weather weather) {
             for (const auto entity:chunk.meshes) world.destroy(entity);
             chunk.meshes.clear();
             chunk.road_surfaces.clear();
+            chunk.reflections.clear();
             chunk.resident=false;
         } else if (load) {
             ChunkWriter draw(world,city,i,Pass::Exterior);
@@ -385,6 +450,7 @@ void stream_city(lam::World &world,City &city,Vec3 position,Weather weather) {
         }
         if (chunk.resident && (load || city.surface_weather!=weather)) {
             const auto wet=weather_profile(weather).rain;
+            for (const auto e:chunk.reflections) world.get<MeshInstance>(e).visible=wet>0;
             for (const auto road:chunk.road_surfaces) {
                 auto &material=world.get<MeshInstance>(road).material;
                 material.tint={static_cast<std::uint8_t>(65.f-17.f*wet),

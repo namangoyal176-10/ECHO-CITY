@@ -186,7 +186,7 @@ public:
         for (int i=0;i<steps;++i) {
             const float n=static_cast<float>(i);
             const float top=first_top+n*rise;
-            box({x,(bottom+top)*.5f,z+(n+.5f)*tread},{width,top-bottom,tread},{concrete},true);
+            box({x,(bottom+top)*.5f,z+(n+.5f)*tread},{width,top-bottom,std::abs(tread)},{concrete},true);
             if (i%3==0)
                 box({x,top+.014f,z+n*tread+.048f},{width*.90f,.021f,.07f},{cyan,{},.66f},false,true);
         }
@@ -322,7 +322,8 @@ public:
         box({46.5f,-2.02f,68.65f},{3.2f,4.0f,.25f},{concrete},true);
         box({43.8f,-.58f,68.65f},{2.2f,1.20f,.3f},{concrete},true);
         door({43.8f,-2.85f,68.65f},2.20f,false,1);
-        box({47.9f,-2.02f,65},{.29f,4.0f,7.6f},{gunmetal},true);
+        if (outer_city) blackout_passage();
+        else box({47.9f,-2.02f,65},{.29f,4.0f,7.6f},{gunmetal},true);
         door({32,-2.85f,65.1f},3.8f,true);
         // Partition leaves one closable doorway in the tunnel.
         box({32,-2.05f,62.4f},{.34f,3.9f,1.85f},{gunmetal},true);
@@ -373,6 +374,79 @@ public:
         }
     }
 
+    void blackout_passage() {
+        constexpr Rgb warning{250,176,96}, rail{72,91,108};
+        slab(47.9f,60,61.3f,68.6f,-4,gunmetal);
+        slab(51,57,51.36f,61.31f,-4,gunmetal);
+        for (float z:{62.2f,67.8f}) box({47.9f,-2.02f,z},{.29f,4,2.35f},{gunmetal},true);
+        box({47.9f,-.58f,65.1f},{.29f,1.2f,3.8f},{gunmetal},true);
+        door(blackout_gate_point,3.45f,true);
+        auto &hatch=city.actions.back();
+        hatch.label="Blackout service hatch";
+        hatch.required_token=blackout_scan;
+        hatch.discover_site=blackout_site_index;
+        for (float z:{61.37f,68.55f}) {
+            if (z>65) box({54,-2,z},{12,4,.29f},{gunmetal},true);
+            else {
+                box({49.45f,-2,z},{3.1f,4,.29f},{gunmetal},true);
+                box({58.5f,-2,z},{3,4,.29f},{gunmetal},true);
+            }
+        }
+        box({59.9f,-2,65},{.29f,4,7.4f},{gunmetal},true);
+        stairway(54,61.80f,5.8f,18,-4.f+4.f/18.f,4.f/18.f,-.58f);
+        for (float x:{51.f,57.f}) {
+            box({x,-1.65f,56.48f},{.19f,4.7f,10.6f},{rail},true);
+            box({x,.73f,56.48f},{.30f,.12f,10.6f},{warning,{},.81f});
+        }
+        box({54,.58f,61.81f},{6,.97f,.17f},{rail},true);
+        for (float x:{49.4f,53.2f,57.f}) {
+            city.blackout_lamps.push_back(mesh(art_.box,{x,-.63f,65.8f},{.25f,.12f,3.1f},{warning,{},.24f}));
+            box({x,-3.97f,67.88f},{2.9f,.023f,.09f},{warning,{},.65f});
+        }
+        box({51.45f,-3.57f,66.9f},{1.45f,.86f,1.05f},{gunmetal},true);
+        box({57.5f,-3.47f,66.8f},{1.22f,1.06f,1.12f},{rail},true);
+        box({56.45f,-3.52f,65.92f},{1.09f,.96f,.78f},{rail},true);
+        const auto recorder=mesh(art_.armor,blackout_recorder_point,{.45f,.26f,.32f},{warning,{},.96f});
+        attach_action(city,{Use::Cache,blackout_recorder_point,"Recover the evacuation recorder",
+                            "Recorder secured. Take the escape stairs to the egress checkpoint.",
+                            0,blackout_recorder,false,false,0,blackout_scan},recorder);
+
+        const auto panel=[&](Use use,Vec3 p,std::string_view label,std::string_view message,unsigned requirement=64) {
+            box(p-Vec3{0,.65f,0},{.62f,1.2f,.38f},{rail},true);
+            const auto screen=mesh(art_.armor,p,{.58f,.36f,.26f},{warning,{},.91f});
+            attach_action(city,{use,p,label,message,use==Use::Checkpoint ? egress_checkpoint_index:0u,
+                                0,false,false,0,requirement},screen);
+        };
+        panel(Use::BlackoutNotice,blackout_dispatch_point,"Read evacuation dispatch",
+              "2087 / Rainline rescue frequency dark. Restore the concourse breaker.");
+        panel(Use::BlackoutPower,blackout_power_point,"Restore Rainline breaker",
+              "Backup power restored. Follow the amber conduit and scan the east tunnel wall.",blackout_notice);
+        panel(Use::Checkpoint,landmarks[egress_checkpoint_index].location+Vec3{0,1.3f,0},
+              "Use Rainline Egress checkpoint","Evacuation recording uploaded.");
+        for (float z:{20.f,25.f,30.f,36.f,41.f}) {
+            box({7.9f,.042f,z},{1.75f,.035f,.13f},{warning,{},.76f});
+            if (z==36) continue;
+            box({-7.8f,.42f,z},{1.2f,.86f,.72f},{rail},true);
+        }
+        for (float x:{24.f,28.f,34.f,40.f,44.f})
+            city.blackout_lamps.push_back(mesh(art_.box,{x,-3.965f,63.5f},{2.9f,.025f,.085f},{warning,{},.24f}));
+        attach_action(city,{Use::Terminal,{51.1f,-2.65f,67.1f},"Read rescue team log",
+            "2087 / We sent the last evacuees up the east stair. The Sentinel stayed.",
+            0,0,false,false,0,blackout_scan});
+        box({51.1f,-2.65f,67.1f},{.51f,.25f,.12f},{warning,{},.88f});
+        signal({10.5f,0,40},warning);
+        box({18,3.72f,43.96f},{7.4f,.74f,.23f},{{224,242,252},art_.rail_sign,.89f});
+        for (const float x:{13.55f,22.45f}) {
+            box({x,1.88f,44},{.28f,3.78f,.36f},{gunmetal},true);
+            box({x,2.36f,43.8f},{.075f,2.45f,.05f},{warning,{},.91f});
+        }
+        box({-7,2.86f,12.06f},{4.28f,.92f,.13f},{{225,242,252},art_.dispatch_sign,.90f});
+        box({-7,3.43f,12.64f},{4.53f,.23f,1.65f},{rail},false,false);
+        shade({-7,.036f,12.3f},{3.f,1,2.35f});
+        bench({-7.1f,0,22.5f});
+        vehicle({8.9f,0,28},true,{95,111,132},true);
+    }
+
     City city;
 private:
     lam::World &world_;
@@ -416,7 +490,12 @@ City build_city(lam::World &world, const Art &art,bool practice,bool expand) {
     district.slab(-82,-42.85f,-59.85f,-40.15f,-.01f,{76,82,97});
     district.slab(-19.15f,82,-59.85f,-40.15f,-.01f,{76,82,97});
     district.slab(-82,14,44,69,-.01f,{76,82,97});
-    district.slab(22,82,44,69,-.01f,{76,82,97});
+    if (expand) {
+        district.slab(22,51,44,69,-.01f,{76,82,97});
+        district.slab(57,82,44,69,-.01f,{76,82,97});
+        district.slab(51,57,44,51.36f,-.01f,{76,82,97});
+        district.slab(51,57,61.8f,69,-.01f,{76,82,97});
+    } else district.slab(22,82,44,69,-.01f,{76,82,97});
     district.slab(-82,82,69,86,-.01f,{76,82,97});
     district.city.roads.push_back({{-4.7f,0,-44},{4.7f,0,44}});
     district.city.roads.push_back({{-39,0,-19.7f},{39,0,-12.3f}});

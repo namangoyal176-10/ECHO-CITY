@@ -30,7 +30,7 @@ inline constexpr Vec3 practice_checkpoint{34,0,56};
 struct CityChunk {
     bool resident=false, interior_resident=false;
     std::vector<lam::Entity> meshes, interior;
-    std::vector<lam::Entity> road_surfaces;
+    std::vector<lam::Entity> road_surfaces, reflections;
 };
 
 struct City {
@@ -54,6 +54,7 @@ struct City {
     std::vector<DoorFixture> doors;
     std::vector<lam::Entity> damaged_lights;
     std::vector<lam::Entity> sparks;
+    std::vector<lam::Entity> blackout_lamps;
     std::vector<lam::three::Bounds> solids;
     std::size_t buildings = 0;
     std::size_t vehicles = 0;

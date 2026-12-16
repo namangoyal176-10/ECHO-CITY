@@ -12,6 +12,10 @@ an energy-powered sonar scan, and The Forgotten Signal beneath Rainline.
 Step 3 connects central Meridian to eight streamed districts. Follow the roads into the
 new hospital, market, residential, research, industrial and security sites, or descend
 into South Rainline and explore Memorial Plaza. See the [Step 3 city guide](docs/ECHO_CITY_STEP_3.md).
+Step 3F adds Blackout Relay, a low-light exploration route from Meridian Gate through Rainline.
+Read the **EVAC DISPATCH** panel west of the spawn to start, or select Blackout Relay from
+the mission journal. The [Step 3F guide](docs/ECHO_CITY_STEP_3F.md) covers the route, rendering,
+and current verification.
 
 ## Launch ECHO CITY on macOS
 
@@ -37,6 +41,7 @@ cmake --build --preset release --parallel 2
 | I | Show or hide inventory |
 | H, J | Use a carried medkit or energy cell |
 | N | Expand or collapse the navigation map |
+| L, then Up / Down | Open the mission journal and choose the tracked objective |
 | R | Cycle clear weather, light rain, heavy rain, and fog |
 | M | Toggle audio |
 | 1, 2, 3 then [ or ] | Select Master, Music, or Effects and adjust volume |
@@ -65,7 +70,7 @@ See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](d
 The Android app uses the same C++ game and raylib renderer as macOS. It runs in landscape
 with a movement stick, camera swipe, touch actions and a mobile pause screen. The default
 graphics preset is Low with a 30 FPS cap. Adjust quality, brightness, range, resolution, 30/60 FPS, weather, controls and audio from Pause.
-Open **Controls** for the touch tutorial or use **Restart checkpoint** if Raven gets stuck.
+Open **Mission Log** from Pause to track an objective. Open **Controls** for the touch tutorial or use **Restart checkpoint** if Raven gets stuck.
 
 With the SDK packages installed, build both packages from the repository root.
 

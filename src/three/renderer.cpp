@@ -1,6 +1,7 @@
 #include <lam/three/renderer.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <string>
@@ -23,25 +24,34 @@ void draw_sky(const Camera3D &camera, Vec3 eye, Vec3 forward, const Atmosphere &
     const auto viewport_height=GetRenderHeight();
     const int width = air.use_render_target ? viewport:GetScreenWidth();
     const int height = air.use_render_target ? viewport_height:GetScreenHeight();
-    DrawRectangleGradientV(0, 0, width, height, {8, 12, 27, 255}, color(air.fog));
+    const int horizon=height*2/3;
+    DrawRectangleGradientV(0,0,width,horizon,{5,9,25,255},{25,30,54,255});
+    DrawRectangleGradientV(0,horizon,width,height-horizon,{25,30,54,255},color(air.fog));
     const Vec3 moon = normalized(Vec3{-0.36f, 0.49f, -0.89f});
     if (dot(forward, moon) > 0.1f) {
         const auto p = GetWorldToScreenEx(native(eye + moon * 100), camera,width,height);
-        DrawCircleGradient(p, 64,
-                           {138, 167, 234, 84}, {115, 147, 227, 0});
+        if (!air.low_detail) DrawCircleGradient(p,71,{133,156,234,101},{104,158,222,0});
+        DrawCircleGradient(p, 48,{135,166,225,80},{112,145,221,0});
         DrawCircleV(p, 20, {214, 224, 249, 230});
         DrawCircleV({p.x + 5, p.y - 4}, 18, {42, 49, 83, 255});
     }
-    std::uint32_t seed = 14959;
-    auto next = [&seed] {
-        seed = seed * 1664525u + 1013904223u;
-        return static_cast<float>(seed >> 16) / 65535.0f;
-    };
-    for (int i = 0; i < (air.low_detail ? 26 : 82); ++i) {
-        const float theta = next() * 2.0f * std::numbers::pi_v<float>;
-        const float y = 0.12f + next() * 0.86f;
-        const float ring = std::sqrt(1.0f - y*y);
-        const Vec3 star{std::cos(theta) * ring, y, std::sin(theta) * ring};
+    static const auto stars=[] {
+        std::array<Vec3,82> result{};
+        std::uint32_t seed=14959;
+        const auto next=[&seed] {
+            seed=seed*1664525u+1013904223u;
+            return static_cast<float>(seed>>16)/65535.f;
+        };
+        for (auto &star:result) {
+            const float theta=next()*2.f*std::numbers::pi_v<float>;
+            const float y=.12f+next()*.86f;
+            const float ring=std::sqrt(1.f-y*y);
+            star={std::cos(theta)*ring,y,std::sin(theta)*ring};
+        }
+        return result;
+    }();
+    for (int i=0;i<(air.low_detail ? 26:static_cast<int>(stars.size()));++i) {
+        const auto star=stars[static_cast<std::size_t>(i)];
         if (dot(forward, star) < 0.35f) continue;
         const auto p = GetWorldToScreenEx(native(eye + star * 100), camera,width,height);
         DrawCircleV(p, i % 9 == 0 ? 1.6f : 0.9f, {188, 210, 249, 130});

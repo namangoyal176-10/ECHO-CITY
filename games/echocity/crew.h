@@ -8,7 +8,7 @@ namespace echo {
 
 class SecurityCrew {
 public:
-    static constexpr std::size_t population=8;
+    static constexpr std::size_t population=9;
     void create(lam::World &world,const City &city,const Art &art,bool models);
     float step(const City &city,PlayerContact player,float seconds,Soundscape &audio);
     void pose(lam::World &world,Vec3 player,double time);

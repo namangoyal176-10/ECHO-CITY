@@ -1,6 +1,6 @@
 lam_add_game(NAME EchoCity SOURCES main.cpp echo_display.cpp mobile_ui.cpp crew.cpp city.cpp city_expansion.cpp interior_city.cpp art.cpp raven.cpp interface.cpp soundscape.cpp
   DEPS lam_three_rl lam_platform raylib
-  SIM_LIBRARY echocity_sim SIM_SOURCES gameplay.cpp exploration.cpp audio_model.cpp interiors.cpp security.cpp echo_vision.cpp mobile.cpp save_writer.cpp SIM_DEPS lam_three)
+  SIM_LIBRARY echocity_sim SIM_SOURCES gameplay.cpp exploration.cpp audio_model.cpp interiors.cpp journal.cpp security.cpp echo_vision.cpp mobile.cpp save_writer.cpp SIM_DEPS lam_three)
 target_include_directories(echocity_sim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(LAM_BUILD_TESTS)
   add_test(NAME echocity_headless COMMAND EchoCity --headless --smoke --frames 180)

@@ -74,7 +74,10 @@ void ScanIndex::reveal(EchoVision &echo,std::span<const Action> actions,const Ex
             for (auto i:cells_[static_cast<std::size_t>(z*dimension+x)]) {
                 const auto &a=actions[i];
                 if (collectible(a.kind) && expedition.taken(a.token)) continue;
-                if (a.discover_site==shelter_index && p.y>-1.4f) continue;
+                if ((a.discover_site==shelter_index || a.discover_site==blackout_site_index) && p.y>-1.4f)
+                    continue;
+                if (a.discover_site==blackout_site_index && !expedition.taken(blackout_power)) continue;
+                if (a.kind==Use::Cache && a.token==blackout_recorder && !expedition.allowed(a)) continue;
                 if ((a.signal_gate==1 && (expedition.signal==SignalStage::Trace || p.y>-1.4f)) ||
                     (a.signal_gate==2 && expedition.signal<SignalStage::FindCard) ||
                     (a.kind==Use::SignalCard && expedition.signal<SignalStage::FindCard) ||

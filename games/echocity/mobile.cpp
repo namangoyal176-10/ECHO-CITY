@@ -43,6 +43,7 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::Restart,left,top+60*s,172,50);
         add(A::Settings,left+184*s,top+60*s,172,50);
         add(A::Help,left,top+120*s,172,50);
+        add(A::Journal,left,top+180*s,172,50);
 #ifndef NDEBUG
         add(A::Diagnostics,left+184*s,top+120*s,172,50);
 #endif
@@ -56,6 +57,11 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::CameraOptions,safe.x+safe.width*.5f+7*s,safe.y+15*s,126,50);
         for (std::size_t i=0;i<keys.size();++i)
             add(keys[i],left+122*s*static_cast<float>(i%3),top+64*s*static_cast<float>(i/3),112,54);
+    } else if (screen==TouchScreen::Journal) {
+        add(A::Pause,right-110*s,safe.y+15*s,92,50);
+        const float cx=safe.x+safe.width*.5f,cy=safe.y+safe.height*.5f;
+        for (std::size_t i=0;i<journal_buttons.size();++i)
+            add(journal_buttons[i],cx-270*s,cy-84*s+static_cast<float>(i)*55*s,184,44);
     } else if (screen==TouchScreen::Camera) {
         const float left=safe.x+safe.width*.5f-178*s,top=safe.y+safe.height*.5f-62*s;
         constexpr std::array controls{A::Sensitivity,A::Vertical,A::Invert,A::Smooth,A::Boom,A::DeadZone};

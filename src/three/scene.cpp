@@ -188,9 +188,30 @@ PerspectiveView follow_camera(const CameraRig &rig, Vec3 feet, float eye_height,
     const Vec3 forward = rotate({0, 0, -1}, {follow.pitch, follow.yaw, 0});
     const Vec3 right = rotate({1, 0, 0}, {0, follow.yaw, 0});
     const float clearance=std::clamp(rig.boom/4.25f,.35f,1.f);
-    const Vec3 offset=forward*-std::max(.45f,rig.boom)+Vec3{0,.85f*clearance,0}+right*(.78f*clearance);
-    float allowed = 1;
-    for (const auto solid : solids) allowed = std::min(allowed, camera_fraction(eye, offset, solid));
+    const Vec3 back=forward*-std::max(.45f,rig.boom)+Vec3{0,(rig.adaptive_shoulder ? .74f:.85f)*clearance,0};
+    const Vec3 lateral=right*((rig.adaptive_shoulder ? .87f:.78f)*clearance);
+    const auto room=[&](Vec3 offset) {
+        float fraction=1.f;
+        for (const auto solid:solids) fraction=std::min(fraction,camera_fraction(eye,offset,solid));
+        return fraction;
+    };
+    Vec3 offset=back+lateral*(rig.adaptive_shoulder ? follow.shoulder:1.f);
+    float allowed=room(offset);
+    if (rig.adaptive_shoulder) {
+        float preferred=follow.shoulder;
+        if (allowed<.82f) {
+            const float opposite=follow.shoulder>=0 ? -1.f:1.f;
+            const float other=room(back+lateral*opposite);
+            const float center=room(back);
+            if (other>allowed+.16f && other>center+.08f) preferred=opposite;
+            else if (center>allowed+.13f) preferred=0.f;
+        } else if (follow.shoulder<.99f && room(back+lateral)>.94f) preferred=1.f;
+        if (preferred!=follow.shoulder) {
+            follow.shoulder=follow.initialized ? std::lerp(follow.shoulder,preferred,1.f-std::exp(-9.f*seconds)):preferred;
+            offset=back+lateral*follow.shoulder;
+            allowed=room(offset);
+        }
+    }
     const float desired = allowed < 1.0f ? std::max(0.0f, allowed - 0.025f) : 1.0f;
     if (!follow.initialized || desired <= follow.fraction) follow.fraction = desired;
     else follow.fraction = std::lerp(follow.fraction, desired, smoothing);

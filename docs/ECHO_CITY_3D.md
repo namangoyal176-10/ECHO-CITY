@@ -80,3 +80,19 @@ ctest --preset release -L bench --output-on-failure
 ```
 
 The headless smoke requires populated scene geometry, a stop at a barrier, a jump and landing, a crouch, and both camera poses across 180 simulation ticks.
+
+## Step 3F integrations
+
+`journal.cpp` translates the existing expedition stages into one tracked HUD
+objective, map marker, and distance. The authored Blackout Relay route uses the
+shared collision grid, door, Echo scan, checkpoint, and inventory paths. Save
+version 4 adds the tracked mission and migrates versions 1 through 3, preserving
+their stage and pickup bits.
+
+The ECHO CITY rig opts into adaptive shoulder clearance. It checks an alternate
+shoulder and the central boom when the current boom is obstructed and clips the
+interpolated camera position against solid geometry. `RavenPose` supplies
+presentation inputs to the procedural character and is the handoff for later
+rigged models. The streamed world uses the same mesh and texture cache with
+lightweight street decals, fixed geometry budgets, and reduced detail on Low.
+See the [Step 3F report](ECHO_CITY_STEP_3F.md) for the route and verification.

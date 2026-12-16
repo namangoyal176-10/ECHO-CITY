@@ -152,3 +152,20 @@ TEST_CASE("Turning the camera while jumping keeps the player airborne and the ca
     CHECK(view.eye.z<1.f);
     CHECK(follow.fraction<1);
 }
+
+TEST_CASE("adaptive third-person shoulder clears a nearby side obstacle and preserves first person") {
+    const std::array<Bounds,1> wall{{{{.21f,1.27f,.68f},{1.1f,3.4f,5}}}};
+    const Vec3 feet{};
+    CameraRig rig{.pitch=0};
+    CameraFollow original;
+    const auto clipped=follow_camera(rig,feet,1.55f,wall,original,1.f/60);
+    rig.adaptive_shoulder=true;
+    CameraFollow adaptive;
+    const auto clear=follow_camera(rig,feet,1.55f,wall,adaptive,1.f/60);
+    CHECK(clear.eye.z>clipped.eye.z+.5f);
+    CHECK(clear.eye.x<=.05f);
+    rig.mode=ViewMode::FirstPerson;
+    const auto first=follow_camera(rig,feet,1.55f,wall,adaptive,1.f/60);
+    CHECK(first.eye.y==doctest::Approx(1.55f));
+    CHECK(first.eye.z==0);
+}

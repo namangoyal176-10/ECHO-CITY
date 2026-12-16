@@ -106,10 +106,15 @@ std::vector<float> score(bool danger) {
         const auto &chord=chords[static_cast<std::size_t>(t/4.f)];
         const float fade=std::min({1.f,measure/.40f,(4.f-measure)/.60f});
         const float pulse=.78f+.22f*sine(.5f,t);
+        const float time_in_beat=std::fmod(t,danger ? .38f:.75f);
+        const float envelope=std::min(1.f,time_in_beat*90.f)*std::exp(-(danger ? 11.f:7.f)*time_in_beat);
+        const float arp=chord[(i/(rate*3u/4u))%chord.size()]*(danger ? 2.f:3.f);
+        const float pluck=envelope*(.011f*sine(arp,t)+.004f*sine(2.003f*arp,t));
         clip[i]=danger ? fade*(.066f*sine(chord[0],t)*(.52f+.48f*sine(3.f,t))+
                                .013f*sine(chord[0]*1.416f,t)+.024f*sine(2.01f*chord[0],t)*pulse):
                          fade*(.045f*sine(chord[0],t)*pulse+.024f*sine(chord[1],t)
                               +.019f*sine(chord[2],t)+.006f*sine(2.f*chord[1],t));
+        clip[i]+=fade*pluck;
     }
     return clip;
 }
@@ -168,6 +173,8 @@ void Soundscape::movement(MovementEvents events,Surface surface,bool sprinting,V
                                               : indoors_ ? (sprinting ? SoundCue::IndoorRun:SoundCue::IndoorWalk)
                                                          : (sprinting ? SoundCue::ConcreteRun:SoundCue::ConcreteWalk);
         emit({cue,feet,sprinting ? .75f:.48f,false});
+        if (surface==Surface::Metal && audio_zone(feet)==Zone::Metro)
+            emit({SoundCue::Drip,feet+Vec3{1.8f,.8f,2.3f},.15f,true});
     }
     if (events.jumped) emit({SoundCue::Jump,feet,.40f,false});
     if (events.landed) emit({SoundCue::Land,feet,std::min(.85f,.27f+.045f*events.impact),false});
@@ -200,7 +207,8 @@ void Soundscape::update(const AudioSettings &settings,bool paused,Weather weathe
             environment_clock_=3.f+static_cast<float>(cycle_%6);
             if (indoors_) emit({cycle_%3==0 ? SoundCue::Drip:SoundCue::Machinery,
                                 listener_+Vec3{4,-.4f,-3.f},.31f});
-            else if (zone==Zone::Metro) emit({SoundCue::Drip,listener_+Vec3{3,1,6},.59f});
+            else if (zone==Zone::Metro) emit({cycle_%3==0 ? SoundCue::Machinery:SoundCue::Drip,
+                listener_+Vec3{3,1,6},.59f});
             else if (weather==Weather::Storm && cycle_%3==0) emit({SoundCue::Thunder,listener_+Vec3{11,6,13},.85f});
             else if (zone==Zone::Works) emit({cycle_%3==0 ? SoundCue::Radio:SoundCue::Machinery,
                                             listener_+Vec3{9,.5f,7},.67f});

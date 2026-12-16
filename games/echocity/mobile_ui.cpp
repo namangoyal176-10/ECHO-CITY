@@ -1,4 +1,5 @@
 #include "mobile_ui.h"
+#include "journal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,6 +45,11 @@ const char *label(A action,const MobileSettings &settings,const Expedition &expe
         case A::Rain: return weather_name(settings.weather);
         case A::Help: return "CONTROLS";
         case A::Settings: return "SETTINGS";
+        case A::Journal: return "MISSION LOG";
+        case A::TrackAster: return "ASTER RECOVERY";
+        case A::TrackInfiltration: return "INFILTRATION";
+        case A::TrackSignal: return "FORGOTTEN SIGNAL";
+        case A::TrackBlackout: return "BLACKOUT RELAY";
         case A::Brightness: return TextFormat("LIGHT %d",settings.brightness+1);
         case A::Sensitivity: return TextFormat("LOOK %d",settings.sensitivity+1);
         case A::Opacity: return TextFormat("OPACITY %d",settings.opacity+1);
@@ -105,31 +111,12 @@ void map(const City &city,const Exploration &exploration,const Expedition &exped
         const auto exit=point({28,0,234});
         DrawPolyLines(exit,3,4,0,purple);
     }
-    if (under && expedition.signal!=SignalStage::Complete && district_at(feet)!=6) {
-        const auto relay=point(signal_relay);
-        DrawCircleV(relay,4,purple);
-        if (expanded) text("Rainline relay",relay.x+5,relay.y-3,font,purple);
-    }
-    const auto objective=[&](Vec3 target,const char *title) {
-        const auto p=point(target);
+    const auto tracked=journal_objective(expedition.tracked,expedition,exploration,city.actions,city.practice);
+    if (tracked.point) {
+        const auto p=point(navigation_point(feet,*tracked.point));
         const float size=expanded ? 6.f:4.f;
         DrawPolyLines(p,4,size,0,purple);
-        if (expanded) text(title,p.x+size+3,p.y-3,font,purple);
-    };
-    if (city.practice) objective(practice_checkpoint,"Practice checkpoint");
-    if (!city.practice && !under && expedition.nexus==NexusStage::ReachRelay) objective({53,0,-30},"Relay perimeter");
-    if (!city.practice && !under && expedition.signal==SignalStage::Trace) objective(landmarks[4].location,"Rainline entrance");
-    for (const auto &action:city.actions) {
-        const bool aster=(expedition.mission==Mission::FindCard && action.kind==Use::Card) ||
-                         (expedition.mission==Mission::RecoverData && action.kind==Use::Data);
-        const bool relay=expedition.nexus==NexusStage::RecoverModule && action.kind==Use::Nexus;
-        const bool signal=(expedition.signal==SignalStage::FindCard && action.kind==Use::SignalCard) ||
-                          (expedition.signal==SignalStage::RecoverFragment && action.kind==Use::Fragment);
-        const bool delivery=action.kind==Use::Checkpoint && action.target==exploration.checkpoint_index &&
-            (expedition.mission==Mission::ReturnData || expedition.nexus==NexusStage::ReturnModule ||
-             expedition.signal==SignalStage::ReturnFragment);
-        if ((aster || relay || signal || delivery) && under==(action.point.y<-1.5f))
-            objective(action.point,delivery ? "Deliver here":action.label.data());
+        if (expanded) text("Tracked",p.x+size+3,p.y-3,font,purple);
     }
     const auto here=point(feet);
     DrawCircleV(here,3,WHITE);
@@ -181,19 +168,14 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
              left+120*s,top+85*s,small,purple);
         map(city,exploration,expedition,{right-147*s,top+55*s,128*s,128*s},feet,yaw,false,small);
         const float mission_x=left+244*s;
-        if (city.practice) {
-            compact("PRACTICE RANGE / TRAINING SAVE DISABLED",mission_x,top+56*s,right-155*s-mission_x,cyan);
-            const auto goal=expedition.mission==Mission::FindCard ? "Find the access card near the checkpoint":
-                expedition.mission==Mission::RecoverData ? "Unlock the practice archive and take the module":
-                expedition.mission==Mission::ReturnData ? "Use the checkpoint to deliver the module":
-                                                          "PRACTICE OBJECTIVE COMPLETE";
-            compact(goal,mission_x,top+72*s,right-155*s-mission_x,purple);
-        } else {
-            compact(mission_text(expedition.mission),mission_x,top+56*s,right-155*s-mission_x,cyan);
-            compact(nexus_text(expedition.nexus),mission_x,top+72*s,right-155*s-mission_x,rose);
-            compact(expedition.signal==SignalStage::ScanRoute ? "THE FORGOTTEN SIGNAL / Tap ECHO near the relay":
-                    signal_text(expedition.signal),mission_x,top+88*s,right-155*s-mission_x,purple);
-        }
+        const auto goal=journal_objective(expedition.tracked,expedition,exploration,city.actions,city.practice);
+        const float mission_width=right-155*s-mission_x;
+        compact(city.practice ? "PRACTICE RANGE":journal_title(expedition.tracked),mission_x,top+56*s,mission_width,cyan);
+        if (goal.point) {
+            compact(TextFormat("%.0f m",objective_distance(feet,navigation_point(feet,*goal.point))),
+                    mission_x,top+75*s,mission_width,purple);
+            compact(goal.instruction,mission_x,top+94*s,mission_width,white);
+        } else compact(goal.instruction,mission_x,top+75*s,mission_width,white);
         if (action) {
             const char *hint=expedition.allowed(*action) ? action->label.data():"CLEARANCE REQUIRED";
             text(hint,cx-static_cast<float>(MeasureText(hint,small))*.5f,r.y+r.height-51*s,small,white);
@@ -212,13 +194,23 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
     } else {
         DrawRectangleRec(rect(r),{8,14,25,220});
         if (screen==TouchScreen::Pause) {
-            panel({cx-197*s,cy-163*s,394*s,288*s});
+            panel({cx-197*s,cy-163*s,394*s,300*s});
             text("PAUSED",cx-178*s,cy-153*s,large,cyan);
         } else if (screen==TouchScreen::Settings) {
             panel({cx-197*s,cy-161*s,394*s,300*s});
             text("SETTINGS",cx-178*s,cy-153*s,large,cyan);
             text(notice.empty() ? "Tap a setting to change its value":notice.data(),
                  cx-178*s,cy+133*s,small,white);
+        } else if (screen==TouchScreen::Journal) {
+            panel({cx-288*s,cy-134*s,576*s,274*s});
+            text("MISSION JOURNAL",cx-268*s,cy-120*s,large,cyan);
+            for (std::size_t i=0;i<tracked_missions.size();++i) {
+                const auto mission=tracked_missions[i];
+                const float y=cy-84*s+static_cast<float>(i)*55*s;
+                const auto goal=journal_objective(mission,expedition,exploration,city.actions);
+                if (expedition.tracked==mission) text("TRACKED",cx-75*s,y+4*s,small,cyan);
+                compact(goal.instruction,cx-75*s,y+22*s,346*s,white);
+            }
         } else if (screen==TouchScreen::Camera) {
             panel({cx-197*s,cy-110*s,394*s,199*s});
             text("CAMERA AND INPUT",cx-178*s,cy-98*s,large,cyan);
@@ -248,6 +240,7 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
         }
     }
     for (const auto &button:layout.controls()) {
+        if (city.practice && button.action==A::Journal) continue;
         const auto b=button.rect;
         const char *caption=button.action==A::Tutorial && tutorial.active && tutorial.next!=TutorialStep::Complete ?
             "SKIP TUTORIAL":(screen!=TouchScreen::Play && (button.action==A::Map || button.action==A::Inventory || button.action==A::Pause)) ?

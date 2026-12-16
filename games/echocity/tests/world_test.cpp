@@ -3,6 +3,7 @@
 #include "crew.h"
 #include "echo_vision.h"
 #include "gameplay.h"
+#include "journal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -285,7 +286,7 @@ TEST_CASE("indoor bed attenuation transitions smoothly and restores outdoors") {
 }
 
 TEST_CASE("the live roster spawns on supported patrol geometry and the NEXUS room connects to Relay Freight") {
-    Fixture world;
+    Fixture world(false,true);
     SecurityCrew crew;
     crew.create(world.app.main_world(),world.city,make_art(world.renderer,false),false);
     std::array<unsigned,3> count{};
@@ -295,7 +296,7 @@ TEST_CASE("the live roster spawns on supported patrol geometry and the NEXUS roo
         CHECK(travel_clear(robot.position,robot.position,profile(robot.kind),world.city.solids));
         CHECK(std::hypot(robot.patrol[1].x-robot.home.x,robot.patrol[1].z-robot.home.z) > .5f);
     }
-    CHECK(count[0]==5);
+    CHECK(count[0]==6);
     CHECK(count[1]==2);
     CHECK(count[2]==1);
     std::array<std::size_t,SecurityCrew::population> ids{};
@@ -566,4 +567,81 @@ TEST_CASE("facility interiors and road surfaces follow streaming and weather bud
     REQUIRE(walk(rider,entry+Vec3{-15.35f,upper_level,6},landing));
     REQUIRE(walk(rider,entry+Vec3{-15.35f,4,12.14f},city.solids));
     REQUIRE(walk(rider,entry+Vec3{-11.8f,4,12.14f},city.solids));
+}
+
+TEST_CASE("Blackout Relay connects the authored door, Echo puzzle, reward, and street egress") {
+    Fixture fixture(false,true);
+    const auto &city=fixture.city;
+    const auto find=[&](auto filter)->const Action & {
+        const auto action=std::ranges::find_if(city.actions,filter);
+        REQUIRE(action!=city.actions.end());
+        return *action;
+    };
+    const auto &dispatch=find([](const Action &a){return a.kind==Use::BlackoutNotice;});
+    const auto &power=find([](const Action &a){return a.kind==Use::BlackoutPower;});
+    const auto &hatch=find([](const Action &a){return a.discover_site==blackout_site_index;});
+    const auto &recorder=find([](const Action &a){return a.kind==Use::Cache && a.token==blackout_recorder;});
+    const auto &egress=find([](const Action &a){return a.kind==Use::Checkpoint && a.target==egress_checkpoint_index;});
+    Progress progress;
+    progress.expedition.tracked=TrackedMission::Blackout;
+    auto &state=progress.expedition;
+    OperatorState suit;
+    REQUIRE(state.apply(power,suit)==Reply::Denied);
+    REQUIRE(state.apply(dispatch,suit)==Reply::Granted);
+    REQUIRE(state.apply(power,suit)==Reply::Granted);
+    CHECK_FALSE(state.allowed(hatch));
+    CHECK(state.apply(recorder,suit)==Reply::None);
+
+    CharacterBody raven{{18,-.01f,42}};
+    REQUIRE(walk(raven,{18,-4,58},city.solids));
+    const auto use=select_action(city.actions,state,{17,-4,57.3f},1.57f,city.solids);
+    REQUIRE(use);
+    CHECK(&city.actions[*use]==&power);
+    REQUIRE(walk(raven,{18,-4,65.1f},city.solids));
+    REQUIRE(walk(raven,{43,-4,65.1f},city.solids));
+    ScanIndex scan;
+    scan.build(city.actions);
+    EchoVision pulse;
+    REQUIRE(pulse.activate(suit,raven.feet+Vec3{0,.91f,0})==EchoResult::Activated);
+    scan.reveal(pulse,city.actions,state,25);
+    pulse.step(.81f);
+    const auto hit=std::ranges::find_if(pulse.hits(),[&](const ScanHit &entry) {
+        return entry.kind==ScanKind::Secret && &city.actions[entry.id]==&hatch && pulse.reached(entry);
+    });
+    REQUIRE(hit!=pulse.hits().end());
+    REQUIRE(discover_echo_site(state,progress.exploration,city.actions[hit->id]));
+    CHECK(state.allowed(hatch));
+
+    auto closed=city.solids;
+    auto gate=city.doors[hatch.target].motion;
+    closed.push_back(gate.collider());
+    for (int i=0;i<120;++i) step_character(raven,{}, {.right=1},0,1.f/60,closed);
+    CHECK(raven.feet.x<47.9f);
+    gate.open=true;
+    for (int i=0;i<60;++i) gate.step(1.f/60,raven.feet);
+    CHECK(gate.opening==1.f);
+    REQUIRE(walk(raven,{53.9f,-4,65.1f},city.solids));
+    CHECK(state.apply(recorder,suit)==Reply::Pickup);
+    CHECK(state.apply(recorder,suit)==Reply::None);
+    REQUIRE(walk(raven,{54,-4,62.75f},city.solids));
+    REQUIRE(walk(raven,{54,0,50.4f},city.solids));
+    REQUIRE(walk(raven,{54.4f,0,49.55f},city.solids));
+    const auto upload=select_action(city.actions,state,raven.feet,0,city.solids);
+    REQUIRE(upload);
+    CHECK(&city.actions[*upload]==&egress);
+    REQUIRE(state.apply(egress,suit)==Reply::Complete);
+    CHECK(state.apply(egress,suit)==Reply::Checkpoint);
+    CHECK(state.energy_supplies==1);
+    CHECK(state.mission==Mission::FindCard);
+    CHECK(state.signal==SignalStage::Trace);
+
+    const auto saved=parse_progress(serialize_progress(progress));
+    REQUIRE(saved);
+    CHECK(saved->expedition.tracked==TrackedMission::Blackout);
+    CHECK(saved->expedition.taken(blackout_complete));
+    CHECK_FALSE(journal_objective(state.tracked,state,progress.exploration,city.actions).point);
+    const auto previous=parse_progress("ECHO_PROGRESS_3 0 0 0 0 0 0 1 0 0 0");
+    REQUIRE(previous);
+    CHECK(previous->expedition.tracked==TrackedMission::Aster);
+    CHECK_FALSE(parse_progress("ECHO_PROGRESS_4 0 0 0 0 0 0 1 0 0 0 9"));
 }

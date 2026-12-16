@@ -35,7 +35,7 @@ bool Exploration::visit(Vec3 feet) {
     bool changed = false;
     for (std::size_t i=0;i<landmarks.size();++i) {
         const auto &marker = landmarks[i];
-        if (i==shelter_index) continue;
+        if (i==shelter_index || i==blackout_site_index) continue;
         if (!near_marker(feet,marker.location,marker.secret ? 2.5f : 4.5f,1.5f)) continue;
         changed |= !known(i);
         discovered |= 1u << i;

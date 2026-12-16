@@ -278,3 +278,17 @@ TEST_CASE("An oversized save stays untouched and reports a bounded read failure"
     CHECK(*raw==oversized);
     CHECK_FALSE(writer.take_error().empty());
 }
+
+TEST_CASE("mission journal buttons work independently of the existing gameplay pad") {
+    using echo::TouchAction;
+    const auto play=echo::touch_layout({0,0,940,480},echo::TouchScreen::Play);
+    CHECK(play.controls().size()==9);
+    const auto journal=echo::touch_layout({0,0,940,480},echo::TouchScreen::Journal);
+    REQUIRE(journal.controls().size()==5);
+    echo::TouchMapper mapper;
+    for (const auto &button:journal.controls()) {
+        const auto hit=mapper.input(std::array{echo::TouchPoint{1,button.rect.x+2,button.rect.y+2}},journal);
+        CHECK(hit.hit(button.action));
+        mapper.input({},journal);
+    }
+}

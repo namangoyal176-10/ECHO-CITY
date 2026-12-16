@@ -9,7 +9,7 @@ namespace echo {
 
 enum class TouchAction : std::uint8_t {
     Jump, Sprint, Crouch, Interact, Echo, View, Inventory, Map, Pause,
-    Resume, Quit, Quality, FrameRate, Distance, Master, Music, Effects, Mute, Health, Energy, Rain, Help, Settings, Brightness, Sensitivity, Opacity, Scale, EffectsQuality, Restart, Diagnostics, CameraOptions, Vertical, Invert, Smooth, Boom, DeadZone, AudioTest, Tutorial
+    Resume, Quit, Quality, FrameRate, Distance, Master, Music, Effects, Mute, Health, Energy, Rain, Help, Settings, Brightness, Sensitivity, Opacity, Scale, EffectsQuality, Restart, Diagnostics, CameraOptions, Vertical, Invert, Smooth, Boom, DeadZone, AudioTest, Tutorial, Journal, TrackAster, TrackInfiltration, TrackSignal, TrackBlackout
 };
 
 constexpr std::uint64_t action_bit(TouchAction action) {
@@ -27,7 +27,9 @@ struct TouchButton {
     ScreenRect rect;
 };
 
-enum class TouchScreen { Play, Pause, Inventory, Map, Settings, Help, Camera };
+enum class TouchScreen { Play, Pause, Inventory, Map, Settings, Help, Camera, Journal };
+inline constexpr std::array journal_buttons{TouchAction::TrackAster,TouchAction::TrackInfiltration,
+                                            TouchAction::TrackSignal,TouchAction::TrackBlackout};
 
 struct TouchLayout {
     ScreenRect safe, joystick, camera;

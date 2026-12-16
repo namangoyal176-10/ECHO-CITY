@@ -4,6 +4,7 @@
 #include "echo_vision.h"
 #include "gameplay.h"
 #include "interface.h"
+#include "journal.h"
 #include "mobile_ui.h"
 #ifdef __ANDROID__
 #include "android_bridge.h"
@@ -71,7 +72,7 @@ struct Session {
     std::string progress_path;
     std::string_view notification;
     float notice_until=0;
-    bool inventory=false;
+    bool inventory=false, journal=false;
     bool use_health=false,use_energy=false;
     bool progress_dirty=false;
     CollisionGrid::Query collision_cache, camera_cache;
@@ -80,7 +81,7 @@ struct Session {
     std::array<int,2> dynamic_cell{999,999};
     CharacterSettings movement{.gravity = 22.f, .jump_speed = 7.8f, .acceleration = 25.f, .braking = 31.f, .step_height = .31f};
     CharacterInput input;
-    CameraRig camera{.pitch = -.13f};
+    CameraRig camera{.pitch = -.13f, .adaptive_shoulder=true};
     CameraFollow follow;
     PerspectiveView view;
     RenderStats stats;
@@ -88,7 +89,9 @@ struct Session {
     MenuItem selected = MenuItem::Resume;
     float sensitivity = 1;
     double pose_time = 0;
+    float exposure=-1.f;
     unsigned light_phase=~0u;
+    bool blackout_illuminated=false;
 #ifdef __ANDROID__
     MobileSettings mobile;
     std::unique_ptr<SaveWriter> saves;
@@ -239,6 +242,15 @@ void setup(lam::Ctx &ctx) {
 #endif
 }
 
+void save_progress(Session &session);
+
+void track_mission(Session &session,TrackedMission mission) {
+    if (session.expedition.tracked==mission) return;
+    session.expedition.tracked=mission;
+    session.progress_dirty=true;
+    save_progress(session);
+}
+
 void toggle_pause(lam::App &app, Session &session) {
     app.set_paused(!app.paused());
     session.request_echo=false;
@@ -276,6 +288,7 @@ void desktop_input(lam::Ctx &ctx) {
             session.selected = MenuItem::Resume;
         }
         if (focused) {
+            const bool had_journal=session.journal;
             if (IsKeyPressed(KEY_F1)) session.debug = !session.debug;
             if (IsKeyPressed(KEY_F2)) session.quality=static_cast<Quality>((static_cast<unsigned>(session.quality)+1u)%3u);
             if (IsKeyPressed(KEY_M) && session.sound_enabled)
@@ -285,7 +298,19 @@ void desktop_input(lam::Ctx &ctx) {
                 session.notification=weather_name(session.weather);
                 session.notice_until=3;
             };
-            if (IsKeyPressed(KEY_I)) session.inventory=!session.inventory;
+            if (!session.city.practice && IsKeyPressed(KEY_L) && (!app.paused() || session.journal)) {
+                session.journal=!session.journal;
+                toggle_pause(app,session);
+            }
+            if (session.journal) {
+                const auto current=static_cast<unsigned>(session.expedition.tracked);
+                if (IsKeyPressed(KEY_UP)) track_mission(session,tracked_missions[(current+3u)%4u]);
+                if (IsKeyPressed(KEY_DOWN)) track_mission(session,tracked_missions[(current+1u)%4u]);
+                if (IsKeyPressed(KEY_ESCAPE)) {
+                    session.journal=false;
+                    toggle_pause(app,session);
+                }
+            } else if (IsKeyPressed(KEY_I)) session.inventory=!session.inventory;
             if (!app.paused()) {
                 session.use_health|=IsKeyPressed(KEY_H);
                 session.use_energy|=IsKeyPressed(KEY_J);
@@ -299,8 +324,8 @@ void desktop_input(lam::Ctx &ctx) {
             if (IsKeyPressed(KEY_MINUS)) session.sensitivity = std::max(.40f, session.sensitivity - .15f);
             if (IsKeyPressed(KEY_EQUAL)) session.sensitivity = std::min(2.20f, session.sensitivity + .15f);
 
-            if (IsKeyPressed(KEY_ESCAPE)) toggle_pause(app, session);
-            else if (app.paused()) {
+            if (!session.journal && !had_journal && IsKeyPressed(KEY_ESCAPE)) toggle_pause(app,session);
+            else if (app.paused() && !session.journal && !had_journal) {
                 if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN)) {
                     session.selected=session.selected==MenuItem::Resume ? MenuItem::Quit:MenuItem::Resume;
                     session.audio.emit({SoundCue::Menu,{},.40f,false});
@@ -355,7 +380,6 @@ TouchLayout mobile_layout(TouchScreen screen) {
     return touch_layout(android::safe_area(static_cast<float>(GetScreenWidth()),static_cast<float>(GetScreenHeight())),screen);
 }
 
-void save_progress(Session &session);
 void notify(Session &session,std::string_view message);
 
 void save_mobile_settings(Session &session) {
@@ -428,6 +452,7 @@ void mobile_input(lam::Ctx &ctx) {
             toggle_pause(app,session);
         }
         if (input.hit(A::Help)) session.pause_page=TouchScreen::Help;
+        if (!session.city.practice && input.hit(A::Journal)) session.pause_page=TouchScreen::Journal;
         if (input.hit(A::Settings)) session.pause_page=TouchScreen::Settings;
 #ifndef NDEBUG
         if (input.hit(A::Diagnostics)) {
@@ -436,6 +461,10 @@ void mobile_input(lam::Ctx &ctx) {
             toggle_pause(app,session);
         }
 #endif
+    } else if (screen==TouchScreen::Journal) {
+        if (back || input.hit(A::Pause)) session.pause_page=TouchScreen::Pause;
+        for (std::size_t i=0;i<journal_buttons.size();++i)
+            if (input.hit(journal_buttons[i])) track_mission(session,tracked_missions[i]);
     } else if (screen==TouchScreen::Help) {
         if (back || input.hit(A::Pause)) session.pause_page=TouchScreen::Pause;
         if (input.hit(A::Tutorial)) {
@@ -651,6 +680,7 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
             if (!session.expedition.allowed(action) || (action.nexus_access && !quiet && !occupied)) {
                 reply=Reply::Denied;
                 notify(session,action.required_token==quarantine_card ? "Quarantine access card required":
+                               action.required_token==blackout_scan ? "Restore power, then scan this hatch with Echo Vision":
                                action.required_token==south_shelter_token ? "Use Echo Vision to decode this gate":
                                action.signal_gate ? "Rainline access card required":
                                action.nexus_access ? "NEXUS interlock engaged. Break surveillance.":
@@ -688,8 +718,17 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
             notify(session,group.on ? "Work lights on":"Work lights off");
             break;
         }
+        case Use::BlackoutNotice: case Use::BlackoutPower:
+            reply=session.expedition.apply(action,player.operator_state,quiet);
+            if (reply==Reply::Granted) {
+                if (action.kind==Use::BlackoutNotice) track_mission(session,TrackedMission::Blackout);
+                session.progress_dirty=true;
+            }
+            notify(session,reply==Reply::Denied ? "Read the emergency dispatch at Meridian first":action.message);
+            break;
         default:
             {
+            const bool blackout_complete_before=session.expedition.taken(blackout_complete);
             const auto previous_signal=session.expedition.signal;
             const auto previous_nexus=session.expedition.nexus;
             reply=session.expedition.apply(action,player.operator_state,quiet);
@@ -710,7 +749,9 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                     action.kind==Use::SignalCard ? "Rainline card acquired. Unlock the archive bulkhead.":
                     action.kind==Use::Fragment ? "Fragment recovered. Return to a checkpoint.":
                     "The Forgotten Signal complete. NEXUS fragment delivered.");
-            } else if (reply==Reply::Complete) notify(session,previous_nexus==NexusStage::ReturnModule &&
+            } else if (!blackout_complete_before && session.expedition.taken(blackout_complete))
+                notify(session,"Blackout Relay complete. Recorder uploaded and energy cell recovered.");
+            else if (reply==Reply::Complete) notify(session,previous_nexus==NexusStage::ReturnModule &&
                  session.expedition.nexus==NexusStage::Complete ? "Silent Infiltration complete. NEXUS has been delivered.":
                  "Aster Recovery complete. Data delivered and suit restored.");
             else if (reply==Reply::Checkpoint) notify(session,"Checkpoint activated");
@@ -830,6 +871,7 @@ void tick_echo(Session &session,Player &player,float dt) {
             const bool route=action && action->signal_gate==1;
             if (!route && action && action->discover_site && discover_echo_site(session.expedition,session.exploration,*action)) {
                 echo_feedback(session,action->discover_site==shelter_index ? "Hidden shelter unlocked. Use the gate.":
+                    action->discover_site==blackout_site_index ? "Blackout hatch decoded. Open it from either side.":
                     "Rooftop cache mapped.",SoundCue::EchoSecret,hit.point,true);
                 session.progress_dirty=true;
                 save_progress(session);
@@ -1004,10 +1046,11 @@ void update_view(lam::Ctx &ctx) {
     session.pose_time += static_cast<double>(dt);
     const auto near=near_solids(session,feet);
     auto camera=session.camera;
-    if (locate_interior(feet).indoors || expansion_shelter(feet) || feet.y<-1.5f) camera.boom=2.10f;
+    const bool enclosed=locate_interior(feet).indoors || expansion_shelter(feet) || feet.y<-1.5f;
+    if (enclosed) camera.boom=2.28f;
 #ifdef __ANDROID__
     camera.rotation_rate=session.mobile.camera_rate();
-    if (!locate_interior(feet).indoors && !expansion_shelter(feet) && feet.y>=-.4f) camera.boom=session.mobile.camera_boom();
+    if (!enclosed && feet.y>=-.4f) camera.boom=session.mobile.camera_boom();
 #endif
     session.view=follow_camera(camera,feet,height-.10f,near,session.follow,dt);
     const bool body_visible=!first_person && session.follow.fraction>=.20f;
@@ -1017,9 +1060,15 @@ void update_view(lam::Ctx &ctx) {
             if (feet.x>=b.min.x && feet.x<=b.max.x && feet.z>=b.min.z && feet.z<=b.max.z &&
                 b.max.y<=feet.y+.035f) ground=std::max(ground,b.max.y);
     }
-    session.raven.pose(world,feet,first_person ? session.camera.yaw:player.facing,height,player.body,player.operator_state,
-                       session.pose_time,body_visible,ground);
+    session.raven.pose(world,{feet,first_person ? session.camera.yaw:player.facing,height,player.body,player.operator_state,
+                             session.pose_time,body_visible,ground});
     session.security.pose(world,feet,session.pose_time);
+    const bool blackout_powered=session.expedition.taken(blackout_power);
+    if (session.blackout_illuminated!=blackout_powered) {
+        session.blackout_illuminated=blackout_powered;
+        for (const auto lamp:session.city.blackout_lamps)
+            world.get<MeshInstance>(lamp).material.emission=blackout_powered ? .91f:.24f;
+    }
     const auto pulse=static_cast<unsigned>(session.pose_time*24.0);
     if (ctx.app().platform().has_gpu() && session.light_phase!=pulse) {
         session.light_phase=pulse;
@@ -1051,7 +1100,7 @@ void render(lam::Ctx &ctx) {
     const auto p=ctx.world().get<Player>(session.player).body.feet;
     const auto place=locate_interior(p);
     const bool power=!place.indoors || session.city.interior_lights[static_cast<std::size_t>(place.building)].on;
-    float ambient=place.indoors ? (power ? .70f:.42f):(underground ? .68f:.62f);
+    float ambient=place.indoors ? (power ? .76f:.47f):(underground ? .73f:.65f);
     Rgb fog=underground ? Rgb{22,28,37}:Rgb{44,56,80};
     float resolution_scale=1.f;
     Quality effects=session.quality;
@@ -1075,8 +1124,11 @@ void render(lam::Ctx &ctx) {
             if (phase>18.95) ambient+=static_cast<float>((19.2-phase)*.32);
         }
     }
+    if (session.exposure<0) session.exposure=ambient;
+    session.exposure=std::lerp(session.exposure,ambient,1.f-std::exp(-7.f*std::clamp(ctx.time().frame_dt,0.f,.10f)));
+    const Vec3 light=inside || underground ? Vec3{-.21f,.91f,-.39f}:Vec3{-.57f,.74f,-.35f};
     Atmosphere air{.fog = fog,
-                         .toward_light = {-.44f,.81f,-.35f}, .ambient = ambient,
+                         .toward_light = light, .ambient = session.exposure,
                          .fog_start = underground ? 8.f:23.f,
                          .fog_end = underground ? 39.f:inside ? fog_distance:std::max(36.f,fog_distance*weather.range),
                          .night_sky = !underground && !inside, .low_detail = session.quality==Quality::Low,
@@ -1163,8 +1215,9 @@ void overlay(lam::Ctx &ctx) {
     }
 #endif
 #else
-    draw_mission(session.expedition,player.body.feet,action,session.notice_until>0 ? session.notification:std::string_view{},
-                 session.inventory,ctx.app().paused());
+    draw_mission(session.city,session.expedition,session.exploration,player.body.feet,action,
+                 session.notice_until>0 ? session.notification:std::string_view{},session.inventory,ctx.app().paused());
+    if (session.journal) draw_journal(session.city,session.expedition,session.exploration);
     if (!ctx.app().paused()) {
         draw_security(session.security.threat(),session.hit_flash,session.debug,session.security.active());
         if (!session.expanded_map && !session.inventory)
