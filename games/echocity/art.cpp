@@ -178,8 +178,37 @@ Art make_art(Renderer &renderer, bool graphics) {
     constexpr std::array<Vertex, 6> plane{{
         {{-.5f,0,-.5f},up,0,0}, {{-.5f,0,.5f},up,0,1}, {{.5f,0,.5f},up,1,1},
         {{-.5f,0,-.5f},up,0,0}, {{.5f,0,.5f},up,1,1}, {{.5f,0,-.5f},up,1,0}}};
+    const auto ring=[&](float hole) {
+        constexpr int segments=8;
+        std::vector<Vertex> mesh;
+        for (int i=0;i<segments;++i) {
+            const auto radial=[&](int sector,float radius,float height) {
+                const float angle=static_cast<float>(sector)*6.2831853f/segments;
+                return Vec3{std::cos(angle)*radius,height,std::sin(angle)*radius};
+            };
+            const auto quads=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d) {
+                triangle(mesh,a,b,c);
+                triangle(mesh,a,c,d);
+            };
+            const Vec3 a=radial(i,.5f,.5f), b=radial(i+1,.5f,.5f);
+            const Vec3 c=radial(i,.5f,-.5f), d=radial(i+1,.5f,-.5f);
+            const Vec3 e=radial(i,hole,.5f), f=radial(i+1,hole,.5f);
+            const Vec3 g=radial(i,hole,-.5f), h=radial(i+1,hole,-.5f);
+            quads(a,b,d,c);
+            if (hole>0) {
+                quads(e,g,h,f);
+                quads(a,e,f,b);
+                quads(c,d,h,g);
+            } else {
+                triangle(mesh,a,e,b);
+                triangle(mesh,c,d,g);
+            }
+        }
+        return renderer.add_mesh(mesh);
+    };
     Art art{.box = renderer.add_mesh(cube), .armor = beveled(renderer, 0.90f),
             .slope = beveled(renderer, 0.62f), .plane = renderer.add_mesh(plane),
+            .actuator=ring(0.f), .duct=ring(.35f),
             .asphalt = {}, .paving = {}, .cyan_facade = {}, .violet_facade = {}, .industrial_facade = {}, .sign = {}, .shadow = {}, .reflection={}, .rail_sign={}, .dispatch_sign={}};
     if (graphics) {
         art.asphalt = street_texture(renderer, false);

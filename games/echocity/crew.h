@@ -8,9 +8,9 @@ namespace echo {
 
 class SecurityCrew {
 public:
-    static constexpr std::size_t population=9;
+    static constexpr std::size_t population=10;
     void create(lam::World &world,const City &city,const Art &art,bool models);
-    float step(const City &city,PlayerContact player,float seconds,Soundscape &audio,bool relay_jammed=false);
+    float step(const City &city,PlayerContact player,float seconds,Soundscape &audio,float relay_jam=0.f,float machine_jam=0.f);
     void pose(lam::World &world,Vec3 player,double time);
     void reset();
     void noise(Vec3 position,NoiseKind kind) { noises_.emit(position,kind); }
@@ -23,7 +23,7 @@ public:
     void clear_highlights();
 private:
     struct Model {
-        std::array<lam::Entity,26> parts{};
+        std::array<lam::Entity,40> parts{};
         std::size_t count=0;
         int last_distant_pose=-1;
         bool visible=false;
@@ -34,12 +34,12 @@ private:
     std::array<int,2> player_cell_{9999,9999};
     std::uint32_t active_regions_=0;
     std::array<Model,population> models_{};
-    std::array<std::vector<std::size_t>,population> regional_doors_;
+    std::array<std::vector<std::size_t>,population> regional_doors_,regional_lifts_;
     std::vector<Bounds> moving_solids_;
     NoiseField noises_;
     Detection threat_=Detection::Hidden;
     std::size_t active_=0;
-    std::size_t first_post_=0;
+    std::size_t first_post_=0,last_post_=population;
     bool have_models_=false,contact_=false;
 };
 

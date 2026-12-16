@@ -130,11 +130,11 @@ TEST_CASE("ability upgrades persist with valid saves and migrated saves retain d
     CHECK(progress.expedition.abilities.equip(Ability::Shield));
     CHECK(progress.expedition.abilities.upgrade(Ability::EchoRange));
     CHECK_FALSE(progress.expedition.abilities.equip(Ability::EchoRange));
-    progress.expedition.tracked=TrackedMission::Above;
+    progress.expedition.tracked=TrackedMission::Machine;
     const auto saved=parse_progress(serialize_progress(progress));
     REQUIRE(saved);
     CHECK(saved->expedition.abilities.equipped==Ability::Shield);
-    CHECK(saved->expedition.tracked==TrackedMission::Above);
+    CHECK(saved->expedition.tracked==TrackedMission::Machine);
     CHECK(saved->expedition.abilities.levels==progress.expedition.abilities.levels);
     CHECK_FALSE(parse_progress("ECHO_PROGRESS_5 0 0 0 0 0 0 1 0 0 0 4 0 2 1 1 0 0 0 0"));
 }

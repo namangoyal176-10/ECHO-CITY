@@ -4,10 +4,10 @@
 #include <optional>
 
 namespace echo {
-enum class RobotKind { Sentinel, Watcher, Hunter };
-enum class Behavior { Idle, Patrol, Suspicious, Investigate, Alert, Chase, Attack, Search, Return };
+enum class RobotKind { Sentinel, Watcher, Hunter, Stalker };
+enum class Behavior { Idle, Patrol, Suspicious, Investigate, Alert, Chase, Attack, Search, Return, Retreat, Shutdown, Recover };
 enum class Detection { Hidden, Suspicious, Detected, Pursued };
-enum class NoiseKind { Walk, Sprint, Crouch, Jump, Land, Echo };
+enum class NoiseKind { Walk, Sprint, Crouch, Jump, Land, Echo, Slide, Dodge, Climb, Circuit };
 
 struct NoisePulse {
     Vec3 position;
@@ -31,16 +31,19 @@ private:
 
 struct RobotProfile {
     float vision,cone,eye,radius,height,patrol_speed,chase_speed,reach,windup,cooldown,damage;
+    float acquisition=1.f, persistence=1.35f, hearing=1.f;
 };
 RobotProfile profile(RobotKind kind);
 
 struct Robot {
     RobotKind kind=RobotKind::Sentinel;
     Behavior behavior=Behavior::Idle;
-    Vec3 position,home,last_known,goal;
+    Vec3 position,home,last_known,goal,attack_target,search_offset;
     float yaw=0,awareness=0,timer=.55f,cooldown=0,hidden_time=0;
     float route_time=0,phase=0,ping=0,outlined=0,sense_clock=0;
-    bool sensed=false,was_near=false;
+    float radio_lock=0, impact=0, disrupted=0, detour=0;
+    Vec3 blocked_target;
+    bool sensed=false,was_near=false,has_search_offset=false;
     bool strike_applied=false;
     unsigned patrol_index=0;
     std::array<Vec3,4> patrol{};
@@ -52,16 +55,19 @@ struct PlayerContact {
     Vec3 feet;
     bool crouched=false;
     bool sprinting=false;
+    bool evasive=false, climbing=false;
 };
 struct RobotEvent {
-    bool warned=false,raised_alarm=false,footstep=false;
+    bool warned=false,raised_alarm=false,footstep=false,struck=false;
     float damage=0;
 };
 
 bool ray_clear(Vec3 from,Vec3 to,std::span<const Bounds> blockers);
 bool travel_clear(Vec3 from,Vec3 to,const RobotProfile &r,std::span<const Bounds> blockers);
 bool sees(const Robot &robot,PlayerContact player,std::span<const Bounds> blockers);
-void receive_alert(Robot &listener,Vec3 point);
+void receive_alert(Robot &listener,Vec3 point,Vec3 sweep_offset={});
+bool jam_robot(Robot &robot,float duration);
+float hunter_core_exposure(const Robot &robot);
 void highlight_robot(Robot &robot,float duration);
 Detection detection(const Robot &robot);
 std::string_view behavior_name(Behavior behavior);
@@ -69,9 +75,10 @@ std::string_view behavior_name(Behavior behavior);
 class Navigation {
 public:
     void bake(Bounds area,float y,RobotProfile kind,std::span<const Bounds> blockers,bool airborne);
-    std::size_t route(Vec3 from,Vec3 to,std::span<Vec3> output);
+    std::size_t route(Vec3 from,Vec3 to,std::span<Vec3> output,std::optional<Vec3> avoid={});
     bool contains(Vec3 point) const;
     std::optional<Vec3> snap(Vec3 point) const;
+    bool supported(Vec3 point) const;
     Bounds area() const { return area_; }
 private:
     int closest(Vec3 p) const;
@@ -80,7 +87,10 @@ private:
     float y_=0;
     int columns_=0,rows_=0;
     std::vector<unsigned char> links_;
-    std::vector<int> queue_,parents_,reverse_;
+    struct Frontier {int cell, cost, estimate;};
+    std::vector<Frontier> frontier_;
+    std::vector<int> parents_,costs_,reverse_;
+    int cached_first_=-1,cached_last_=-1,cached_avoid_=-1;
 };
 
 RobotEvent update_robot(Robot &robot,Navigation &nav,PlayerContact player,const NoiseField &sound,

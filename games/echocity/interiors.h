@@ -66,9 +66,12 @@ inline constexpr unsigned above_brief=51, above_mast=52, above_hack=53, above_sc
 inline constexpr Vec3 relay_brief_point{12.5f,1.15f,-50.8f},relay_ladder_point{12.5f,0,-53.05f},
                       relay_mast_point{14.25f,4.6f,-56.2f},relay_terminal_point{15.85f,4.70f,-65.6f},
                       relay_archive_point{17.3f,4.70f,-65.6f},relay_cache_point{20.5f,4.33f,-65.6f};
-enum class TrackedMission : std::uint8_t { Aster, Infiltration, Signal, Blackout, Above };
+inline constexpr unsigned machine_power=59, machine_scan=60, machine_data=61, machine_complete=63;
+inline constexpr Vec3 machine_terminal{26.6f,1.15f,-52.15f}, machine_hatch{32.8f,1.15f,-53.9f},
+                      machine_module{33.9f,1.04f,-56.5f};
+enum class TrackedMission : std::uint8_t { Aster, Infiltration, Signal, Blackout, Above, Machine };
 inline constexpr std::array tracked_missions{TrackedMission::Aster,TrackedMission::Infiltration,
-                                             TrackedMission::Signal,TrackedMission::Blackout,TrackedMission::Above};
+                                             TrackedMission::Signal,TrackedMission::Blackout,TrackedMission::Above,TrackedMission::Machine};
 
 struct Expedition {
     std::uint64_t collected=0;

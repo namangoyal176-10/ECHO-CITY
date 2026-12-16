@@ -108,6 +108,11 @@ Reply Expedition::apply(const Action &action,OperatorState &state,bool quiet) {
     }
     if (action.kind==Use::Checkpoint) {
         const bool above=taken(above_transmission) && award(above_complete,2);
+        const bool machine=quiet && taken(machine_data) && award(machine_complete,2);
+        if (machine) {
+            health_supplies=std::min(64u,health_supplies+1);
+            energy_supplies=std::min(64u,energy_supplies+1);
+        }
         const bool blackout=action.target==egress_checkpoint_index && taken(blackout_recorder) && !taken(blackout_complete);
         if (blackout) {
             collected|=std::uint64_t{1}<<blackout_complete;
@@ -116,7 +121,7 @@ Reply Expedition::apply(const Action &action,OperatorState &state,bool quiet) {
         const bool aster=mission==Mission::ReturnData, relay=quiet && nexus==NexusStage::ReturnModule;
         const bool forgotten=quiet && signal==SignalStage::ReturnFragment;
         if (!aster && !relay && !forgotten)
-            return (blackout || above) ? Reply::Complete:(nexus==NexusStage::ReturnModule || signal==SignalStage::ReturnFragment ? Reply::Denied:Reply::Checkpoint);
+            return (blackout || above || machine) ? Reply::Complete:(nexus==NexusStage::ReturnModule || signal==SignalStage::ReturnFragment || (taken(machine_data) && !taken(machine_complete)) ? Reply::Denied:Reply::Checkpoint);
         if (aster) { mission=Mission::Complete; ++recovered; }
         if (relay) { nexus=NexusStage::Complete; ++recovered; }
         if (forgotten) { signal=SignalStage::Complete; ++recovered; }
@@ -160,6 +165,10 @@ bool discover_echo_site(Expedition &expedition,Exploration &exploration,const Ac
     if (action.discover_site==relay_archive_index) {
         if (!expedition.taken(above_hack)) return false;
         expedition.award(above_scan,0);
+    }
+    if (action.discover_site==machine_archive_index) {
+        if (!expedition.taken(machine_power)) return false;
+        expedition.award(machine_scan,0);
     }
     if (action.discover_site==shelter_index)
         expedition.collected|=std::uint64_t{1}<<south_shelter_token;
@@ -243,7 +252,7 @@ Bounds Lift::car_gate() const {
 
 std::string serialize_progress(const Progress &p) {
     std::ostringstream stream;
-    stream << "ECHO_PROGRESS_5 " << p.expedition.collected << ' ' << p.expedition.buildings << ' '
+    stream << "ECHO_PROGRESS_6 " << p.expedition.collected << ' ' << p.expedition.buildings << ' '
            << static_cast<unsigned>(p.expedition.mission) << ' ' << p.expedition.recovered << ' '
            << p.expedition.health_supplies << ' ' << p.expedition.energy_supplies << ' '
            << p.exploration.discovered << ' ' << p.exploration.checkpoint_index << ' '
@@ -263,16 +272,16 @@ std::optional<Progress> parse_progress(std::string_view text) {
     if (!(stream >> version >> p.expedition.collected >> p.expedition.buildings >> state >>
           p.expedition.recovered >> p.expedition.health_supplies >> p.expedition.energy_supplies >>
           p.exploration.discovered >> p.exploration.checkpoint_index) ||
-        (version!="ECHO_PROGRESS_1" && version!="ECHO_PROGRESS_2" && version!="ECHO_PROGRESS_3" && version!="ECHO_PROGRESS_4" && version!="ECHO_PROGRESS_5") || state>static_cast<unsigned>(Mission::Complete) ||
+        (version!="ECHO_PROGRESS_1" && version!="ECHO_PROGRESS_2" && version!="ECHO_PROGRESS_3" && version!="ECHO_PROGRESS_4" && version!="ECHO_PROGRESS_5" && version!="ECHO_PROGRESS_6") || state>static_cast<unsigned>(Mission::Complete) ||
         p.exploration.checkpoint_index>=landmarks.size() || !landmarks[p.exploration.checkpoint_index].checkpoint ||
         p.expedition.buildings>=(1u<<building_plans.size()) || p.exploration.discovered>=(1u<<landmarks.size()) ||
         p.expedition.health_supplies>64u || p.expedition.energy_supplies>64u || p.expedition.recovered>64u ||
         (version!="ECHO_PROGRESS_1" && (!(stream >> nexus) || nexus>static_cast<unsigned>(NexusStage::Complete))) ||
-        ((version=="ECHO_PROGRESS_3" || version=="ECHO_PROGRESS_4" || version=="ECHO_PROGRESS_5") &&
+        ((version=="ECHO_PROGRESS_3" || version=="ECHO_PROGRESS_4" || version=="ECHO_PROGRESS_5" || version=="ECHO_PROGRESS_6") &&
          (!(stream >> signal) || signal>static_cast<unsigned>(SignalStage::Complete))) ||
-        ((version=="ECHO_PROGRESS_4" || version=="ECHO_PROGRESS_5") &&
-         (!(stream >> tracked) || tracked>=(version=="ECHO_PROGRESS_4" ? 4u:tracked_missions.size())))) return std::nullopt;
-    if (version=="ECHO_PROGRESS_5") {
+        ((version=="ECHO_PROGRESS_4" || version=="ECHO_PROGRESS_5" || version=="ECHO_PROGRESS_6") &&
+         (!(stream >> tracked) || tracked>=(version=="ECHO_PROGRESS_4" ? 4u:version=="ECHO_PROGRESS_5" ? 5u:tracked_missions.size())))) return std::nullopt;
+    if (version=="ECHO_PROGRESS_5" || version=="ECHO_PROGRESS_6") {
         unsigned equipped=0;
         if (!(stream>>p.expedition.abilities.credits>>equipped) || equipped>=ability_catalog.size()) return {};
         p.expedition.abilities.equipped=static_cast<Ability>(equipped);

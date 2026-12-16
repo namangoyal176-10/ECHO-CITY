@@ -9,7 +9,7 @@ namespace echo {
 
 enum class TouchAction : std::uint8_t {
     Jump, Sprint, Crouch, Interact, Echo, View, Inventory, Map, Pause,
-    Resume, Quit, Quality, FrameRate, Distance, Master, Music, Effects, Mute, Health, Energy, Rain, Help, Settings, Brightness, Sensitivity, Opacity, Scale, EffectsQuality, Restart, Diagnostics, CameraOptions, Vertical, Invert, Smooth, Boom, DeadZone, AudioTest, Tutorial, Journal, TrackAster, TrackInfiltration, TrackSignal, TrackBlackout, Wardrobe, ArmorStyle, VisorStyle, HelmetStyle, TurnLeft, TurnRight, TrackAbove, Ability, OptionOne, OptionTwo, OptionThree, OptionFour, OptionFive, OptionSix
+    Resume, Quit, Quality, FrameRate, Distance, Master, Music, Effects, Mute, Health, Energy, Rain, Help, Settings, Brightness, Sensitivity, Opacity, Scale, EffectsQuality, Restart, Diagnostics, CameraOptions, Vertical, Invert, Smooth, Boom, DeadZone, AudioTest, Tutorial, Journal, TrackAster, TrackInfiltration, TrackSignal, TrackBlackout, Wardrobe, ArmorStyle, VisorStyle, HelmetStyle, TurnLeft, TurnRight, TrackAbove, Ability, OptionOne, OptionTwo, OptionThree, OptionFour, OptionFive, OptionSix, TrackMachine
 };
 
 constexpr std::uint64_t action_bit(TouchAction action) {
@@ -29,10 +29,10 @@ struct TouchButton {
 
 enum class TouchScreen { Play, Pause, Inventory, Map, Settings, Help, Camera, Journal, Wardrobe, Abilities, Circuit };
 inline constexpr std::array journal_buttons{TouchAction::TrackAster,TouchAction::TrackInfiltration,
-                                            TouchAction::TrackSignal,TouchAction::TrackBlackout,TouchAction::TrackAbove};
+                                            TouchAction::TrackSignal,TouchAction::TrackBlackout,TouchAction::TrackAbove,TouchAction::TrackMachine};
 inline constexpr std::array operation_buttons{TouchAction::OptionOne,TouchAction::OptionTwo,TouchAction::OptionThree,
     TouchAction::OptionFour,TouchAction::OptionFive,TouchAction::OptionSix};
-static_assert(static_cast<unsigned>(TouchAction::OptionSix)<64);
+static_assert(static_cast<unsigned>(TouchAction::TrackMachine)<64);
 
 struct TouchLayout {
     ScreenRect safe, joystick, camera;

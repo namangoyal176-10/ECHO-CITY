@@ -36,6 +36,7 @@ struct CityChunk {
 struct CircuitFixture {
     unsigned difficulty, seed, token, reward;
     bool relay_network=false;
+    bool machine_network=false;
 };
 
 struct City {
@@ -49,7 +50,7 @@ struct City {
     std::vector<Action> actions;
     std::vector<Ladder> ladders;
     std::vector<CircuitFixture> circuits;
-    lam::Entity relay_camera{}, relay_light{};
+    lam::Entity relay_camera{}, relay_light{}, machine_light{};
     bool relay_installed=false;
     std::vector<lam::Entity> action_models;
     std::vector<LiftFixture> lifts;

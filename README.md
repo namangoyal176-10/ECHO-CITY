@@ -26,6 +26,12 @@ disable its camera, power the lift, and find the concealed NEXUS archive.
 The suit menu lets Raven spend mission credits on an energy shield and Echo Vision
 upgrades. See the [Step 5 play and verification guide](docs/ECHO_CITY_STEP_5.md).
 
+Step 6 adds **The Machine Hunt**, a weapon-free mission in Signal Heights. Restore
+the dispatch terminal, slip past the Stalker, scan the concealed archive, and
+bring the patrol ledger to a checkpoint after losing pursuit. Sentinels share
+alerts, Watchers inspect rooftops, and Hunters telegraph energy strikes.
+See the [Step 6 play and AI guide](docs/ECHO_CITY_STEP_6.md).
+
 ## Launch ECHO CITY on macOS
 
 Run these commands from the repository root in the macOS Terminal app.
@@ -75,7 +81,8 @@ Suit upgrades add 9 units of range, lower activation cost by 5 energy, or extend
 highlights by 3 seconds.
 Use `--yard-drill` to start south of Relay Freight or `--signal-drill` to begin inside Rainline
 without loading or changing saved progress. Run with `--relay-drill` to start at
-the Signal Heights dispatch with a separate temporary session.
+the Signal Heights dispatch with a separate temporary session. Run with
+`--machine-drill` to start at the Machine Hunt safehouse with temporary progress.
 
 The [Step 1H guide](docs/ECHO_CITY_STEP_1H.md) covers Echo Vision, The Forgotten Signal and manual testing.
 The [Step 1G guide](docs/ECHO_CITY_STEP_1G.md) covers patrols, stealth, Silent Infiltration and benchmarks.

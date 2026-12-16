@@ -80,7 +80,7 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::Pause,right-110*s,safe.y+15*s,92,50);
         const float cx=safe.x+safe.width*.5f,cy=safe.y+safe.height*.5f;
         for (std::size_t i=0;i<journal_buttons.size();++i)
-            add(journal_buttons[i],cx-270*s,cy-100*s+static_cast<float>(i)*46*s,184,38);
+            add(journal_buttons[i],cx-270*s,cy-108*s+static_cast<float>(i)*43*s,184,38);
     } else if (screen==TouchScreen::Camera) {
         const float left=safe.x+safe.width*.5f-178*s,top=safe.y+safe.height*.5f-62*s;
         constexpr std::array controls{A::Sensitivity,A::Vertical,A::Invert,A::Smooth,A::Boom,A::DeadZone};

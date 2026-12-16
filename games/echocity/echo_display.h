@@ -20,6 +20,7 @@ private:
     int target_width_=0,target_height_=0;
 };
 
+void draw_attack_telegraphs(const SecurityCrew &crew,const lam::three::PerspectiveView &view);
 void draw_echo_world(const EchoVision &vision,const lam::three::PerspectiveView &view,
                      std::span<const Bounds> edges,Quality quality);
 unsigned draw_echo_markers(const EchoVision &vision,const SecurityCrew &crew,const Expedition &expedition,

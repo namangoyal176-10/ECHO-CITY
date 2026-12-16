@@ -1,6 +1,7 @@
 #include "crew.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 
 namespace echo {
@@ -33,9 +34,13 @@ constexpr std::array posts{
          {{{58.1f,0,63.15f},{51.85f,0,63.2f},{51.1f,0,65.55f},{58,0,64.6f}}}},
     Post{RobotKind::Sentinel,{{25.2f,.07f,32.3f},{42.7f,2.8f,49.7f}},ground_level,
          {{{34,0,34.7f},{34.5f,0,39.9f},{34,0,46.8f},{33.4f,0,42.8f}}}},
+    Post{RobotKind::Stalker,{{24.1f,0,-58.1f},{37.9f,2.7f,-48.5f}},-.01f,
+         {{{27.3f,0,-56.8f},{25.6f,0,-54.1f},{31.4f,0,-51.4f},{35.5f,0,-52.8f}}}},
 };
 
-constexpr Rgb ink{37,43,53}, gunmetal{76,84,96}, red{255,75,86}, steel{107,112,123};
+constexpr Rgb ink{35,43,55}, gunmetal{77,96,111}, red{255,75,86}, steel{127,150,160};
+constexpr std::size_t relay_watcher=1, yard_stalker=9, range_guard=8;
+static_assert(posts.size()==SecurityCrew::population);
 constexpr float active_radius=29.f, idle_radius=42.f;
 
 float region_distance(Bounds b,Vec3 p) {
@@ -48,14 +53,17 @@ float region_distance(Bounds b,Vec3 p) {
 
 void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool models) {
     have_models_=models;
-    first_post_=city.practice ? population-1:0;
+    first_post_=city.practice ? range_guard:0;
+    last_post_=city.practice || !city.expanded ? yard_stalker:population;
     moving_solids_.reserve(120);
-    for (std::size_t i=first_post_;i<population;++i) {
+    for (std::size_t i=first_post_;i<last_post_;++i) {
         const auto &post=posts[i];
         travel_queries_[i].nearby.reserve(32);
         sensor_queries_[i].nearby.reserve(120);
         for (std::size_t j=0;j<city.doors.size();++j)
             if (region_distance(post.area,city.doors[j].motion.closed.min)<25.f*25.f) regional_doors_[i].push_back(j);
+        for (std::size_t j=0;j<city.lifts.size();++j)
+            if (region_distance(post.area,city.lifts[j].motion.shaft.min)<25.f*25.f) regional_lifts_[i].push_back(j);
         nav_[i].bake(post.area,post.level,profile(post.kind),city.solids,post.kind==RobotKind::Watcher);
         auto &robot=robots_[i];
         robot.kind=post.kind;
@@ -77,27 +85,43 @@ void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool
             model.parts[model.count++]=entity;
         };
         if (robot.kind==RobotKind::Watcher) {
-            part(art.slope,gunmetal); part(art.armor,ink); part(art.armor,red,.98f);
+            part(art.slope,gunmetal); part(art.armor,ink); part(art.actuator,red,.98f);
             for (int s=0;s<2;++s) {
-                part(art.slope,steel); part(art.armor,ink); part(art.armor,red,.90f);
+                part(art.slope,steel); part(art.duct,ink); part(art.armor,red,.90f);
             }
             part(art.slope,red,.80f);
-            for (int side=0;side<2;++side) part(art.armor,steel,.25f);
+            for (int side=0;side<2;++side) {
+                part(art.armor,steel,.25f); part(art.actuator,steel); part(art.armor,gunmetal);
+                part(art.slope,ink); part(art.armor,red,.80f);
+            }
+        } else if (robot.kind==RobotKind::Stalker) {
+            part(art.slope,ink); part(art.armor,gunmetal); part(art.slope,steel); part(art.armor,red,.96f);
+            part(art.armor,ink); part(art.armor,red,.80f);
+            for (int side=0;side<2;++side) {
+                part(art.armor,gunmetal); part(art.actuator,steel); part(art.slope,ink);
+                part(art.actuator,steel); part(art.armor,gunmetal); part(art.slope,steel);
+                part(art.armor,red,.75f); part(art.slope,ink);
+            }
         } else {
             part(art.slope,gunmetal); part(art.armor,ink); part(art.armor,steel);
             part(art.slope,ink); part(art.armor,red,1.f); part(art.slope,gunmetal);
             for (int side=0;side<2;++side) { part(art.armor,steel); part(art.armor,red,.90f); }
             for (int s=0;s<2;++s) {
                 part(art.slope,gunmetal); part(art.armor,ink); part(art.slope,steel); part(art.armor,ink);
-                part(art.armor,gunmetal); part(art.armor,ink); part(art.slope,gunmetal); part(art.armor,steel);
+                part(art.armor,gunmetal); part(art.actuator,ink); part(art.slope,gunmetal); part(art.armor,steel);
             }
+            for (int side=0;side<2;++side) {
+                part(art.actuator,steel); part(art.armor,ink); part(art.slope,gunmetal); part(art.armor,red,.85f);
+            }
+            part(art.actuator,steel);
+            part(art.armor,red,.82f);
         }
     }
 }
 
 std::size_t SecurityCrew::nearby(Vec3 p,float radius,std::span<std::size_t> ids) const {
     std::size_t count=0;
-    for (std::size_t i=first_post_;i<population && count<ids.size();++i) {
+    for (std::size_t i=first_post_;i<last_post_ && count<ids.size();++i) {
         if (region_distance(posts[i].area,p)>radius*radius) continue;
         const auto offset=robots_[i].position-p;
         if (dot(offset,offset)<=radius*radius) ids[count++]=i;
@@ -106,7 +130,7 @@ std::size_t SecurityCrew::nearby(Vec3 p,float radius,std::span<std::size_t> ids)
 }
 
 void SecurityCrew::highlight(std::size_t id,float duration) {
-    if (id<population) highlight_robot(robots_[id],duration);
+    if (id>=first_post_ && id<last_post_) highlight_robot(robots_[id],duration);
 }
 
 void SecurityCrew::clear_highlights() {
@@ -131,7 +155,7 @@ void SecurityCrew::reset() {
     }
 }
 
-float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundscape &audio,bool relay_jammed) {
+float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundscape &audio,float relay_jam,float machine_jam) {
     noises_.step(dt);
     constexpr float size=12;
     const std::array cell{static_cast<int>(std::floor(player.feet.x/size)),
@@ -139,14 +163,15 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
     if (cell!=player_cell_) {
         const Vec3 center{(static_cast<float>(cell[0])+.5f)*size,0,(static_cast<float>(cell[1])+.5f)*size};
         std::uint32_t mask=0;
-        for (std::size_t i=first_post_;i<population;++i) {
+        for (std::size_t i=first_post_;i<last_post_;++i) {
             if (region_distance(posts[i].area,center)<(idle_radius+9.f)*(idle_radius+9.f)) mask|=1u<<i;
             else if ((active_regions_&(1u<<i))!=0) {
                 auto &robot=robots_[i];
                 robot.was_near=false;
                 robot.sensed=false;
                 robot.awareness=0;
-                if (robot.behavior!=Behavior::Patrol && robot.behavior!=Behavior::Idle) {
+                if (robot.behavior!=Behavior::Patrol && robot.behavior!=Behavior::Idle &&
+                    robot.behavior!=Behavior::Shutdown && robot.behavior!=Behavior::Recover) {
                     robot.behavior=Behavior::Return;
                     robot.path_index=robot.path_size=0;
                     robot.route_time=0;
@@ -159,22 +184,24 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
     threat_=Detection::Hidden;
     active_=0;
     float damage=0;
-    for (std::size_t i=first_post_;i<population;++i) {
+    std::array<std::size_t,population> radio;
+    std::size_t radio_count=0;
+    for (std::size_t i=first_post_;i<last_post_;++i) {
         if ((active_regions_&(1u<<i))==0) continue;
         auto &robot=robots_[i];
-        if (relay_jammed && i==1) {
-            robot.sensed=false;
-            robot.awareness=0;
-            robot.behavior=Behavior::Return;
-            robot.outlined=std::max(0.f,robot.outlined-dt);
-            continue;
-        }
+        const float jam=i==relay_watcher ? relay_jam:i==yard_stalker ? machine_jam:0.f;
+        if (jam_robot(robot,jam)) audio.emit({SoundCue::RobotShutdown,robot.position,.75f});
         const Vec3 offset=player.feet-robot.position;
         const float squared=dot(offset,offset);
         robot.was_near=squared<idle_radius*idle_radius;
         if (!robot.was_near) {
+            if (robot.behavior==Behavior::Shutdown && jam<=0) {
+                robot.behavior=Behavior::Return;
+                robot.timer=0;
+            }
             // Forget stale alerts while this patrol is dormant, without teleporting the unit.
-            if (robot.behavior!=Behavior::Patrol && robot.behavior!=Behavior::Idle) {
+            if (robot.behavior!=Behavior::Patrol && robot.behavior!=Behavior::Idle &&
+                    robot.behavior!=Behavior::Shutdown && robot.behavior!=Behavior::Recover) {
                 robot.behavior=Behavior::Return;
                 robot.path_index=robot.path_size=0;
                 robot.route_time=0;
@@ -187,7 +214,8 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
         const bool close=squared<active_radius*active_radius;
         if (close) ++active_;
         robot.sense_clock+=dt;
-        const float interval=close ? .115f:.26f;
+        const float interval=close ? (robot.behavior==Behavior::Chase || robot.behavior==Behavior::Attack ? .095f:.13f):
+                             .30f;
         const bool sense=robot.sense_clock>=interval;
         if (!close && !sense) {
             threat_=std::max(threat_,detection(robot));
@@ -195,37 +223,49 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
         }
         const float sensor_dt=sense ? robot.sense_clock:0.f;
         if (sense) robot.sense_clock=0;
-        const float sensor_radius=sense && noises_.echo_recent() ? 24.f:14.f;
+        const float sensor_radius=noises_.echo_recent() ? 24.f:robot.kind==RobotKind::Stalker ? 18.f:16.f;
         const auto stable=city.collision.query(robot.position,sense ? sensor_radius:2.1f,
                                                sense ? sensor_queries_[i]:travel_queries_[i]);
         auto blockers=stable;
         bool copied=false;
+        const auto append=[&](Bounds bounds) {
+            if (!copied) { moving_solids_.assign(stable.begin(),stable.end()); copied=true; }
+            moving_solids_.push_back(bounds);
+        };
         for (const auto index:regional_doors_[i]) {
             const auto &door=city.doors[index].motion;
             const auto near=door.closed.min-robot.position;
             if (door.opening>=1.f || dot(near,near)> (sense ? sensor_radius*sensor_radius:12.f)) continue;
-            if (!copied) { moving_solids_.assign(stable.begin(),stable.end()); copied=true; }
-            moving_solids_.push_back(door.collider());
+            append(door.collider());
+        }
+        for (const auto index:regional_lifts_[i]) {
+            const auto &lift=city.lifts[index].motion;
+            const float radius=sense ? sensor_radius:4.f;
+            if (region_distance(lift.shaft,robot.position)>radius*radius) continue;
+            append(lift.deck());
+            for (unsigned floor=0;floor<2;++floor)
+                if (!lift.at(floor)) append(lift.landing_gate(floor));
+            if (lift.moving()) append(lift.car_gate());
         }
         if (copied) blockers=moving_solids_;
         const auto state=robot.behavior;
         const auto event=update_robot(robot,nav_[i],player,noises_,blockers,close ? dt:sensor_dt,sensor_dt);
         if (event.raised_alarm) {
-            std::array<std::size_t,population> ids;
-            const auto count=nearby(robot.position,16.f,ids);
-            for (std::size_t n=0;n<count;++n)
-                if (ids[n]!=i) receive_alert(robots_[ids[n]],robot.last_known);
+            radio[radio_count++]=i;
             audio.emit({SoundCue::Detection,robot.position,.89f});
             if (robot.kind==RobotKind::Watcher) audio.emit({SoundCue::Alert,robot.position,.74f});
         }
-        if (event.warned) audio.emit({SoundCue::EnemyWarn,robot.position,.88f});
+        if (event.warned) audio.emit({robot.kind==RobotKind::Hunter ? SoundCue::HunterCharge:SoundCue::EnemyWarn,robot.position,.88f});
+        if (event.struck && robot.kind==RobotKind::Hunter) audio.emit({SoundCue::HunterPulse,robot.attack_target,.87f});
+        if (state==Behavior::Shutdown && robot.behavior==Behavior::Recover)
+            audio.emit({SoundCue::RobotRecover,robot.position,.67f});
         if (event.damage>0) {
             damage=std::max(damage,event.damage);
             audio.emit({SoundCue::EnemyStrike,robot.position,.9f});
         }
         if (event.footstep) audio.emit({robot.kind==RobotKind::Watcher ?
             (static_cast<unsigned>(robot.phase)%7u<2u ? SoundCue::Scan:SoundCue::Drone) :
-            robot.kind==RobotKind::Hunter ? SoundCue::HeavyStep:SoundCue::RobotStep,robot.position,.50f});
+            robot.kind==RobotKind::Hunter ? SoundCue::HeavyStep:robot.kind==RobotKind::Stalker ? SoundCue::StalkerStep:SoundCue::RobotStep,robot.position,.50f});
         if (state!=robot.behavior && robot.behavior==Behavior::Suspicious)
             audio.emit({SoundCue::Suspicion,robot.position,.74f});
         if (state!=robot.behavior && robot.behavior==Behavior::Chase)
@@ -233,6 +273,18 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
         if (state!=robot.behavior && robot.kind==RobotKind::Watcher && robot.behavior==Behavior::Investigate)
             audio.emit({SoundCue::Scan,robot.position,.52f});
         threat_=std::max(threat_,detection(robot));
+    }
+    // Dispatch after updating every unit. Receivers take separate search lanes and do not retransmit.
+    for (const auto source:std::span(radio).first(radio_count)) {
+        std::array<std::size_t,population> ids;
+        const auto &sender=robots_[source];
+        const auto count=nearby(sender.position,sender.kind==RobotKind::Watcher ? 23.f:17.f,ids);
+        for (std::size_t n=0;n<count;++n) {
+            const auto id=ids[n];
+            if (id==source || std::abs(robots_[id].position.y-sender.position.y)>5.f) continue;
+            const float side=(id%2u ? -1.f:1.f)*(2.3f+.7f*static_cast<float>(id%3u));
+            receive_alert(robots_[id],sender.last_known,{side,0,2.f});
+        }
     }
     if (threat_>=Detection::Detected) contact_=true;
     if (threat_==Detection::Hidden && contact_) {
@@ -245,8 +297,8 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
 void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
     if (!have_models_) return;
     const auto clock=static_cast<float>(time);
-    const auto distant_pose=static_cast<int>(time*8.0);
-    for (std::size_t i=first_post_;i<population;++i) {
+
+    for (std::size_t i=first_post_;i<last_post_;++i) {
         const Robot &r=robots_[i];
         auto &model=models_[i];
         const Vec3 delta=player-r.position;
@@ -258,45 +310,76 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
             }
             continue;
         }
-        if (distance>42.f*42.f && model.visible && model.last_distant_pose==distant_pose) continue;
+        const bool urgent=r.behavior==Behavior::Attack || r.impact>0;
+        const int pose_tick=static_cast<int>(time*(distance>41.f*41.f ? 8.0:urgent ? 60.0:distance>21.f*21.f ? 16.0:28.0));
+        if (model.visible && model.last_distant_pose==pose_tick) continue;
         model.visible=true;
-        model.last_distant_pose=distant_pose;
+        model.last_distant_pose=pose_tick;
         std::size_t cursor=0;
         const bool alerted=r.behavior==Behavior::Alert || r.behavior==Behavior::Attack || r.behavior==Behavior::Chase;
         const float flash=alerted ? .60f+.39f*std::abs(std::sin(clock*14.f)):.76f;
-        const float scale=r.kind==RobotKind::Hunter ? 1.18f:1.f;
+        const bool offline=r.behavior==Behavior::Shutdown, waking=r.behavior==Behavior::Recover;
+        const bool detail=distance<33.f*33.f;
+        const float scale=r.kind==RobotKind::Hunter ? 1.21f:1.f;
         const float scan=alerted ? 0.f:.29f*std::sin(clock*(r.kind==RobotKind::Watcher ? 2.7f:1.8f)+static_cast<float>(i));
         const Rgb optic=alerted ? red:r.outlined>0 ? Rgb{105,216,251}:Rgb{243,183,94};
-        const float bob=r.kind==RobotKind::Watcher ? .18f*std::sin(clock*3.2f+static_cast<float>(i)):
+        const float bob=offline ? -.22f+.36f*r.disrupted:r.kind==RobotKind::Watcher ? .12f*std::sin(clock*3.2f+static_cast<float>(i)):
                         .014f*std::sin(clock*3.4f+static_cast<float>(i));
         const float cy=std::cos(r.yaw), sy=std::sin(r.yaw);
         const auto part=[&](Vec3 offset,Vec3 size,float tilt=0,float glow=-1.f,float twist=0.f,bool shown=true) {
             const auto id=model.parts[cursor++];
             const Vec3 turned{offset.x*cy+offset.z*sy,offset.y,-offset.x*sy+offset.z*cy};
             const Vec3 world_pos=r.position+Vec3{0,bob,0}+turned*scale;
-            world.get<Transform3D>(id)={world_pos,{tilt,r.yaw+twist,0},size*scale};
+            world.get<Transform3D>(id)={world_pos,{tilt+(offline ? .27f:waking ? .16f*r.timer:0.f),r.yaw+twist,0},size*scale};
             auto &mesh=world.get<MeshInstance>(id);
             mesh.visible=shown;
             mesh.echo_enemy=std::min(1.f,r.outlined*2.8f);
-            if (glow>=0) { mesh.material.emission=glow; mesh.material.tint=optic; }
+            if (glow>=0) { mesh.material.emission=offline ? .025f:glow; mesh.material.tint=optic; }
             else if (cursor==1u) mesh.material.emission=r.outlined>0 ? .85f:0.f;
         };
         if (r.kind==RobotKind::Watcher) {
             part({0,0,0},{.92f,.29f,.83f});
             part({0,-.17f,-.09f},{.57f,.23f,.44f});
-            part({0,-.10f,-.44f},{.39f,.18f,.19f},0,flash,scan);
+            part({0,-.10f,-.44f},{.25f,.14f,.24f},1.57f,flash,scan);
             for (float s:{-1.f,1.f}) {
                 part({s*.49f,-.01f,.13f},{.62f,.11f,.28f},0,-1,s*.42f);
-                part({s*.73f,.01f,.09f},{.46f,.19f,.41f},0,-1,clock*9.f*s);
+                part({s*.76f,.06f,.09f},{.62f,.15f,.61f},0,-1,s*.3f);
                 part({s*.74f,-.12f,.10f},{.34f,.065f,.34f},0,flash);
             }
             part({0,-.40f,-.17f},{.10f,.40f,.10f},.22f,flash,0,
                  alerted || std::sin(clock*4.f+static_cast<float>(i))>.15f);
-            for (float s : {-1.f,1.f})
+            for (float s : {-1.f,1.f}) {
                 part({s*.31f,.21f,.24f},{.13f,.38f,.22f},-.48f,-1,s*.33f);
+                part({s*.76f,.07f,.09f},{.16f,.115f,.16f},0,-1,clock*6.f*s,detail);
+                part({s*.76f,.082f,.09f},{.41f,.027f,.078f},0,-1,offline ? s:clock*17.f*s,detail);
+                part({s*.41f,-.104f,-.26f},{.22f,.20f,.37f},-.28f,-1,s*.38f);
+                part({s*.54f,-.17f,-.33f},{.104f,.061f,.12f},0,flash,0,detail);
+            }
+            assert(cursor==model.count);
             continue;
         }
-        const float gait=std::sin(r.phase*6.f)*(r.behavior==Behavior::Idle ? .04f:.42f);
+        const float gait=offline ? 0.f:std::sin(r.phase*6.f)*(r.behavior==Behavior::Idle ? .04f:.42f);
+        if (r.kind==RobotKind::Stalker) {
+            const float pitch=r.behavior==Behavior::Attack ? -.30f:0.f;
+            part({0,.88f,.09f},{.42f,.37f,.92f},pitch);
+            part({0,1.04f,.08f},{.51f,.18f,.68f},pitch);
+            part({0,.94f,-.37f},{.40f,.24f,.34f},pitch);
+            part({0,.96f,-.55f},{.25f,.075f,.08f},pitch,flash,scan);
+            part({0,.70f,.48f},{.25f,.21f,.31f});
+            part({0,.73f,.65f},{.14f,.065f,.035f},0,flash);
+            for (const float side:{-1.f,1.f}) {
+                for (const float fore:{-1.f,1.f}) {
+                    const float step=gait*side*fore;
+                    part({side*.27f,.74f,fore*.27f},{.36f,.14f,.24f},step);
+                    part({side*.42f,.57f,fore*.36f},{.20f,.17f,.20f},1.57f);
+                    part({side*.50f,.39f,fore*.36f+step*.20f},{.15f,.45f,.16f},fore*.46f+step);
+                }
+                part({side*.47f,.18f,-.49f+side*gait*.26f},{.19f,.13f,.30f},0,flash,0,detail);
+                part({side*.44f,.17f,.48f-side*gait*.24f},{.21f,.15f,.29f},0);
+            }
+            assert(cursor==model.count);
+            continue;
+        }
         const float strike=r.behavior==Behavior::Attack ?
             std::clamp(r.timer/profile(r.kind).windup,0.f,1.f):0.f;
         part({0,1.23f,.03f},{.65f,.58f,.40f},-.06f-strike*.12f);
@@ -328,6 +411,18 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
             part(knee+Vec3{0,-.19f,.02f},{.21f,.40f,.23f},leg*.25f);
             part(knee+Vec3{0,-.38f,-.068f},{.24f,.175f,.35f});
         }
+        const bool hunter=r.kind==RobotKind::Hunter;
+        for (const float s:{-1.f,1.f}) {
+            part({s*.26f,1.16f,.08f},{.20f,.15f,.19f},1.57f, -1,0,detail);
+            part({s*(hunter ? .48f:.34f),1.44f,-.08f},{.26f,.20f,.33f},-.23f);
+            part({s*(hunter ? .52f:.40f),1.53f,.08f},{hunter ? .43f:.25f,.22f,.53f},-.37f);
+            part({s*(hunter ? .52f:.40f),1.53f,-.20f},{.17f,.07f,.045f},-.24f,flash,0,detail);
+        }
+        const float exposed=hunter_core_exposure(r);
+        part({0,1.28f,.32f},{hunter ? .36f:.18f,.10f,.35f},1.57f);
+        part({0,1.28f,.39f},{hunter ? .18f:.09f,.10f,.088f},0,
+             hunter && r.outlined>0 ? exposed:flash*.55f,0,hunter || detail);
+        assert(cursor==model.count);
     }
 }
 

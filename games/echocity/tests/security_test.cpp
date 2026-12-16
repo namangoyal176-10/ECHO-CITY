@@ -194,3 +194,104 @@ TEST_CASE("Silent Infiltration is independently saved and requires breaking cont
     CHECK(older->expedition.has_card());
     CHECK(older->expedition.nexus==NexusStage::ReachRelay);
 }
+
+TEST_CASE("A Watcher climbs to inspect a roof and stops below solid overhead cover") {
+    constexpr Bounds canopy{{-8,4.5f,-8},{8,4.8f,8}};
+    constexpr std::array covered{ground,canopy};
+    constexpr std::array clear{ground};
+    const auto configure=[] {
+        auto watcher=guard({0,3.4f,2});
+        watcher.kind=RobotKind::Watcher;
+        watcher.behavior=Behavior::Chase;
+        watcher.last_known={0,3.3f,-1.8f};
+        return watcher;
+    };
+    Navigation open_grid,covered_grid;
+    open_grid.bake(area,3.4f,profile(RobotKind::Watcher),clear,true);
+    covered_grid.bake(area,3.4f,profile(RobotKind::Watcher),covered,true);
+    auto open=configure(), blocked=configure();
+    NoiseField sound;
+    for (int i=0;i<46;++i) {
+        update_robot(open,open_grid,{{0,3.3f,-1.8f}},sound,clear,tick,0);
+        update_robot(blocked,covered_grid,{{0,3.3f,-1.8f}},sound,covered,tick,0);
+    }
+    CHECK(open.position.y>5.5f);
+    CHECK(blocked.position.y+profile(RobotKind::Watcher).height<=4.501f);
+}
+
+TEST_CASE("Hunter pulse locks the warning point and cover or a dodge can avoid it") {
+    constexpr std::array clear{ground};
+    constexpr Bounds cover{{-.45f,0,-1.17f},{.45f,2.6f,-.95f}};
+    constexpr std::array blocked{ground,cover};
+    const auto configure=[] {
+        auto hunter=guard();
+        hunter.kind=RobotKind::Hunter;
+        hunter.behavior=Behavior::Chase;
+        hunter.awareness=1;
+        return hunter;
+    };
+    Navigation grid;
+    grid.bake(area,0,profile(RobotKind::Hunter),clear,false);
+    NoiseField sound;
+    for (const bool dodge:{false,true}) {
+        auto hunter=configure();
+        REQUIRE(update_robot(hunter,grid,{{0,0,-2.1f}},sound,clear,tick,tick).warned);
+        CHECK(hunter.attack_target.z==doctest::Approx(-2.1f));
+        CHECK(hunter_core_exposure(hunter)==1);
+        unsigned pulses=0;
+        for (int i=0;i<24;++i) {
+            const PlayerContact raven{dodge ? Vec3{1.8f,0,-2.1f}:Vec3{0,0,-2.1f},false,false,dodge};
+            const auto event=update_robot(hunter,grid,raven,sound,dodge ? std::span<const Bounds>(clear):std::span<const Bounds>(blocked),tick,tick);
+            CHECK(event.damage==0);
+            pulses+=event.struck;
+        }
+        CHECK(pulses==1);
+    }
+    auto hunter=configure();
+    OperatorState raven;
+    AbilityProgress progress;
+    progress.credits=1;
+    REQUIRE(progress.upgrade(Ability::Shield));
+    SuitAbilities shield;
+    REQUIRE(shield.activate(Ability::Shield,progress,raven)==OperationEvent::Accepted);
+    for (int i=0;i<25;++i) {
+        const auto event=update_robot(hunter,grid,{{0,0,-2.1f}},sound,clear,tick,tick);
+        apply_damage(raven,{event.damage*shield.protection(progress)});
+    }
+    CHECK(raven.health==doctest::Approx(88.6f));
+}
+
+TEST_CASE("shutdown blocks alerts and attacks until recovery while Stalker hears quiet movement") {
+    constexpr std::array solids{ground};
+    auto r=guard();
+    r.kind=RobotKind::Stalker;
+    r.behavior=Behavior::Chase;
+    Navigation grid;
+    grid.bake(area,0,profile(r.kind),solids,false);
+    NoiseField field;
+    field.emit({0,0,-2.5f},NoiseKind::Crouch);
+    CHECK(field.hear({0,1,0},{},r.kind));
+    CHECK_FALSE(field.hear({0,1,0},{},RobotKind::Sentinel));
+    field.emit({0,0,-9.f},NoiseKind::Slide);
+    CHECK(field.hear({0,1,0},{},r.kind));
+    CHECK_FALSE(field.hear({0,1,0},{},RobotKind::Watcher));
+    CHECK(jam_robot(r,.2f));
+    receive_alert(r,{0,0,-2});
+    CHECK(r.behavior==Behavior::Shutdown);
+    for (int i=0;i<9;++i) CHECK(update_robot(r,grid,{{0,0,-1}},field,solids,tick,tick).damage==0);
+    CHECK(r.behavior==Behavior::Recover);
+    for (int i=0;i<20;++i) update_robot(r,grid,{{0,8,-1}},field,solids,tick,tick);
+    CHECK(r.behavior!=Behavior::Shutdown);
+    CHECK(r.behavior!=Behavior::Recover);
+}
+
+TEST_CASE("a received alarm retains last sight and assigns a separate search lane") {
+    auto r=guard();
+    receive_alert(r,{2,0,-3},{2.5f,0,2});
+    CHECK(r.behavior==Behavior::Investigate);
+    CHECK(r.has_search_offset);
+    CHECK(r.search_offset.x==2.5f);
+    receive_alert(r,{0,0,0});
+    CHECK(r.last_known.z==-3);
+    CHECK(r.radio_lock>0);
+}

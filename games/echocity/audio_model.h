@@ -10,7 +10,8 @@ enum class SoundCue {
     Pickup, Denied, Granted, Terminal, Switch, IndoorWalk, IndoorRun, RobotStep, Drone, HeavyStep, Scan, Suspicion, Detection,
     Alert, Pursuit, EnemyWarn, EnemyStrike, DamageHit, Escape, EchoStart, EchoWave, EchoEnemy, EchoResource, EchoSecret, EchoLow, EchoReady, EchoEnd,
     ClimbStart, VaultStart, SlideStart, DodgeStart, HackPrompt, HackSuccess, HackFailure,
-    ShieldOn, ShieldOff, ShieldImpact, Upgrade, RelayComplete, Count
+    ShieldOn, ShieldOff, ShieldImpact, Upgrade, RelayComplete,
+    RobotShutdown, RobotRecover, HunterCharge, HunterPulse, StalkerStep, Count
 };
 
 struct SoundEvent {

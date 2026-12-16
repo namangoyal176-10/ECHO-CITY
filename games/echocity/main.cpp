@@ -62,13 +62,14 @@ struct Session {
     Exploration exploration;
     Expedition expedition;
     Parkour traversal;
+    Traversal last_robot_noise_motion=Traversal::Ground;
     SuitAbilities suit;
     Circuit circuit;
     std::optional<std::size_t> circuit_action;
     std::optional<Ability> requested_ability;
     int circuit_input=-1;
     bool ability_menu=false;
-    float surveillance=0, relay_jam=0;
+    float surveillance=0, relay_jam=0, machine_jam=0;
 
     SecurityCrew security;
     EchoVision vision;
@@ -85,7 +86,7 @@ struct Session {
     bool request_echo=false;
     bool echo_can_use=true;
     bool signal_drill=false;
-    bool relay_drill=false;
+    bool relay_drill=false,machine_drill=false;
     bool echo_smoke=false;
     bool echo_spent_energy=false;
     float hit_flash=0;
@@ -161,6 +162,7 @@ void setup(lam::Ctx &ctx) {
     session.signal_drill=options.has("--signal-drill") || session.echo_smoke;
     session.include_pose=options.has("--include-pose");
     session.relay_drill=options.has("--relay-drill");
+    session.machine_drill=options.has("--machine-drill");
     const bool graphics = ctx.app().platform().has_gpu();
 #ifdef __ANDROID__
     const auto data_dir=android::storage();
@@ -234,11 +236,16 @@ void setup(lam::Ctx &ctx) {
     }
 
     session.exploration.visit(checkpoint);
+    if (session.machine_drill && session.city.expanded) {
+        raven.body.feet=raven.previous=landmarks[machine_checkpoint_index].respawn;
+        session.exploration.visit(raven.body.feet);
+        session.expedition.tracked=TrackedMission::Machine;
+    }
     if (session.signal_drill) {
         raven.body.feet=raven.previous=session.echo_smoke ? Vec3{38.5f,-4.f,66.6f}:Vec3{35.5f,-4.f,65.2f};
         session.exploration.visit(landmarks[4].respawn);
     }
-    if (graphics && !practice && !options.scripted() && !session.yard_drill && !session.signal_drill && !session.relay_drill) {
+    if (graphics && !practice && !options.scripted() && !session.yard_drill && !session.signal_drill && !session.relay_drill && !session.machine_drill) {
 #ifdef __ANDROID__
         const auto &folder=data_dir;
 #else
@@ -872,6 +879,7 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                 notify(session,"Surveillance lockout. Break the camera's line of sight.");
                 reply=Reply::Denied;
             } else {
+                if (fixture.machine_network) track_mission(session,TrackedMission::Machine);
                 session.circuit.start(fixture.difficulty,fixture.seed);
                 session.circuit_action=index;
                 session.circuit_input=-1;
@@ -887,6 +895,7 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
             if (!session.expedition.allowed(action) || (action.nexus_access && !quiet && !occupied)) {
                 reply=Reply::Denied;
                 notify(session,action.required_token==quarantine_card ? "Quarantine access card required":
+                               action.required_token==machine_scan ? "Restore dispatch power and scan the archive with Echo Vision":
                                action.required_token==above_scan ? "Disable the roof camera, then scan the archive with Echo Vision":
                                action.required_token==blackout_scan ? "Restore power, then scan this hatch with Echo Vision":
                                action.required_token==south_shelter_token ? "Use Echo Vision to decode this gate":
@@ -941,6 +950,7 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
             break;
         default:
             {
+            const bool machine_complete_before=session.expedition.taken(machine_complete);
             const bool above_complete_before=session.expedition.taken(above_complete);
             const bool blackout_complete_before=session.expedition.taken(blackout_complete);
             const auto previous_signal=session.expedition.signal;
@@ -957,7 +967,10 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                 session.exploration.discovered|=1u<<action.target;
                 session.progress_dirty=true;
             }
-            if (!above_complete_before && session.expedition.taken(above_complete)) {
+            if (!machine_complete_before && session.expedition.taken(machine_complete)) {
+                notify(session,"The Machine Hunt complete. Patrol ledger uploaded.");
+                session.audio.emit({SoundCue::RelayComplete,{},.87f,false});
+            } else if (!above_complete_before && session.expedition.taken(above_complete)) {
                 notify(session,"Above the Silence complete. NEXUS transmission uploaded.");
                 session.audio.emit({SoundCue::RelayComplete,{},.87f,false});
             } else if (session.expedition.signal!=previous_signal) {
@@ -972,7 +985,9 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                  session.expedition.nexus==NexusStage::Complete ? "Silent Infiltration complete. NEXUS has been delivered.":
                  "Aster Recovery complete. Data delivered and suit restored.");
             else if (reply==Reply::Checkpoint) notify(session,"Checkpoint activated");
-            else if (reply==Reply::Denied) notify(session,action.kind==Use::Data ? "Archive clearance required":
+            else if (reply==Reply::Denied) notify(session,action.kind==Use::Checkpoint && session.expedition.taken(machine_data) &&
+                                                   !session.expedition.taken(machine_complete) ? "Lose the patrol before uploading the ledger":
+                                                   action.kind==Use::Data ? "Archive clearance required":
                                                    "Break enemy contact before handling NEXUS");
             else if (reply==Reply::Granted) notify(session,action.kind==Use::Nexus ? "NEXUS recovered. Reach a checkpoint undetected.":
                    session.expedition.has_data() ? "Data module secured. Return to a checkpoint.":
@@ -1092,6 +1107,7 @@ void tick_echo(Session &session,Player &player,float dt) {
             if (!route && action && action->discover_site && discover_echo_site(session.expedition,session.exploration,*action)) {
                 echo_feedback(session,action->discover_site==shelter_index ? "Hidden shelter unlocked. Use the gate.":
                     action->discover_site==blackout_site_index ? "Blackout hatch decoded. Open it from either side.":
+                    action->discover_site==machine_archive_index ? "Machine archive located. Open the marked hatch.":
                     action->discover_site==relay_archive_index ? "Concealed NEXUS archive decoded. Open it from the rooftop.":
                     "Rooftop cache mapped.",SoundCue::EchoSecret,hit.point,true);
                 session.progress_dirty=true;
@@ -1117,6 +1133,7 @@ void tick_echo(Session &session,Player &player,float dt) {
 void tick_operations(Session &session,Player &player,float dt) {
     if (session.suit.tick(dt)) session.audio.emit({SoundCue::ShieldOff,{},.58f,false});
     session.relay_jam=std::max(0.f,session.relay_jam-dt);
+    session.machine_jam=std::max(0.f,session.machine_jam-dt);
     const bool network_live=session.city.relay_installed && !session.expedition.taken(above_hack);
     constexpr Vec3 sensor{12.1f,6.12f,-68.56f};
     const Vec3 eye=player.body.feet+Vec3{0,player.body.crouched ? .94f:1.56f,0};
@@ -1147,6 +1164,8 @@ void tick_operations(Session &session,Player &player,float dt) {
         case Circuit::Result::Solved:
             if (session.expedition.award(fixture.token,fixture.reward)) {
                 if (fixture.relay_network) session.relay_jam=18.f;
+                if (fixture.machine_network) session.machine_jam=22.f;
+                session.security.noise(action.point,NoiseKind::Circuit);
                 if (fixture.token==roof_cache) ++session.expedition.energy_supplies;
                 session.progress_dirty=true;
                 save_progress(session);
@@ -1291,6 +1310,13 @@ void physics(lam::Ctx &ctx) {
         if (session.traversal.state==Traversal::Hang) notify(session,"Ledge caught. Use or jump to climb / crouch to drop");
     }
     const auto motion=session.traversal.state;
+    if (motion!=session.last_robot_noise_motion) {
+        if (motion==Traversal::Ladder || motion==Traversal::Mantle || motion==Traversal::Vault)
+            session.security.noise(player.body.feet,NoiseKind::Climb);
+        else if (motion==Traversal::Slide) session.security.noise(player.body.feet,NoiseKind::Slide);
+        else if (motion==Traversal::Dodge) session.security.noise(player.body.feet,NoiseKind::Dodge);
+        session.last_robot_noise_motion=motion;
+    }
     MovementEvents events;
     const bool guided=session.traversal.guided() && player.operator_state.health>0 &&
         session.traversal.tick(player.body,session.movement,dt,input.crouch,near_solids(session,player.body.feet,5.2f));
@@ -1315,6 +1341,8 @@ void physics(lam::Ctx &ctx) {
         player.facing=session.camera.yaw;
         if (session.hit_cooldown>0) notify(session,"Raven defeated. Recovered at the active checkpoint.");
         session.security.reset();
+        session.relay_jam=session.machine_jam=0;
+        session.last_robot_noise_motion=Traversal::Ground;
         session.vision.cancel();
         session.traversal={};
         session.suit={};
@@ -1346,7 +1374,9 @@ void physics(lam::Ctx &ctx) {
     tick_echo(session,player,dt);
     if (session.echo_smoke) session.echo_spent_energy|=player.operator_state.energy<=80.01f;
     const float damage=session.security.step(session.city,{player.body.feet,player.body.crouched,
-                                              player.operator_state.sprinting},dt,session.audio,session.relay_jam>0);
+                                              player.operator_state.sprinting,motion==Traversal::Dodge || motion==Traversal::Slide,
+                                              motion==Traversal::Ladder || motion==Traversal::Hang || motion==Traversal::Mantle},
+                                              dt,session.audio,session.relay_jam,session.machine_jam);
     if (session.hit_cooldown<=0 && apply_damage(player.operator_state,{damage*session.suit.protection(session.expedition.abilities)})) {
         session.hit_cooldown=.55f;
         session.hit_flash=.48f;
@@ -1453,6 +1483,8 @@ void update_view(lam::Ctx &ctx) {
         camera_mesh.material.emission=ready ? .13f:.95f;
         world.get<MeshInstance>(session.city.relay_light).material.emission=ready ? .94f:.21f;
     }
+    if (session.city.machine_light)
+        world.get<MeshInstance>(session.city.machine_light).material.emission=session.expedition.taken(machine_power) ? .96f:.12f;
     const auto pulse=static_cast<unsigned>(session.pose_time*24.0);
     if (ctx.app().platform().has_gpu() && session.light_phase!=pulse) {
         session.light_phase=pulse;
@@ -1551,6 +1583,7 @@ void render(lam::Ctx &ctx) {
         rlEnd();
         EndMode3D();
     }
+    draw_attack_telegraphs(session.security,session.view);
     if (distort) session.echo_distortion.end(session.vision);
     if (session.suit.shield>0 && session.camera.mode==ViewMode::FirstPerson)
         DrawRectangleLinesEx({2,2,static_cast<float>(GetScreenWidth()-4),static_cast<float>(GetScreenHeight()-4)},

@@ -78,6 +78,9 @@ void ScanIndex::reveal(EchoVision &echo,std::span<const Action> actions,const Ex
                     continue;
                 if (a.discover_site==relay_archive_index &&
                     (!expedition.taken(above_hack) || p.y<3.5f || std::abs(p.z+65.f)>12.f)) continue;
+                if (a.discover_site==machine_archive_index &&
+                    (!expedition.taken(machine_power) || p.y>2.6f || lam::three::dot(a.point-p,a.point-p)>16.f*16.f)) continue;
+                if (a.kind==Use::Cache && a.token==machine_data && !expedition.allowed(a)) continue;
                 if (a.kind==Use::Cache && a.token==above_transmission && !expedition.allowed(a)) continue;
                 if (a.discover_site==blackout_site_index && !expedition.taken(blackout_power)) continue;
                 if (a.kind==Use::Cache && a.token==blackout_recorder && !expedition.allowed(a)) continue;

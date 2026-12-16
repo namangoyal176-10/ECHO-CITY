@@ -530,6 +530,56 @@ public:
         city.lifts.push_back({Lift{.shaft=shaft,.upper=top_deck},platform,gates});
     }
 
+    void machine_yard() {
+        constexpr Rgb trim{119,195,158};
+        // Gaps on both sides stay open. The crate rows interrupt surveillance across the yard.
+        for (const float x:{24.1f,36.8f}) {
+            box({x,.93f,-56.6f},{.24f,1.86f,3.5f},{gunmetal,art_.industrial_facade},true);
+            box({x,.93f,-49.75f},{.24f,1.86f,3.f},{gunmetal,art_.industrial_facade},true);
+        }
+        for (const float x:{26.1f,34.9f}) {
+            box({x,.85f,-48.25f},{3.6f,1.7f,.32f},{gunmetal},true);
+            box({x,1.73f,-48.25f},{3.65f,.07f,.35f},{trim,{},.78f});
+        }
+        for (const Vec3 p:std::array<Vec3,3>{{{29.3f,0,-54.8f},{35.35f,0,-51.25f},{28.1f,0,-46.5f}}}) {
+            box(p+Vec3{0,.88f,0},{1.62f,1.76f,.94f},{gunmetal,art_.industrial_facade},true);
+            box(p+Vec3{0,1.49f,.49f},{1.47f,.09f,.05f},{amber,{},.74f});
+        }
+        for (const float x:{30.5f,35.6f})
+            box({x,1.37f,-55.75f},{.25f,2.74f,3.95f},{gunmetal},true);
+        box({33.05f,1.37f,-57.7f},{5.32f,2.74f,.23f},{gunmetal},true);
+        for (const float x:{31.04f,34.83f})
+            box({x,1.37f,-53.9f},{x<32.f ? 1.15f:1.67f,2.74f,.24f},{gunmetal,art_.industrial_facade},true);
+        box({33.05f,2.57f,-53.9f},{4.06f,.54f,.25f},{gunmetal},true);
+        slab(30.37f,35.73f,-57.82f,-53.77f,3.11f,gunmetal);
+        door(machine_hatch,2.40f);
+        auto &hatch=city.actions.back();
+        hatch.label="Concealed machine archive";
+        hatch.required_token=machine_scan;
+        hatch.discover_site=machine_archive_index;
+
+        box(machine_module-Vec3{0,.61f,0},{1.15f,.86f,.82f},{gunmetal},true);
+        const auto payload=mesh(art_.armor,machine_module,{.48f,.20f,.33f},{cyan,{},.98f});
+        attach_action(city,{Use::Cache,machine_module,"Recover patrol data",
+            "Patrol data recovered. Break pursuit and reach a checkpoint.",0,machine_data,false,false,0,machine_scan},payload);
+        city.machine_light=mesh(art_.box,{33.05f,2.45f,-56.1f},{2.85f,.09f,.28f},{trim,{},.12f});
+
+        box(machine_terminal-Vec3{0,.66f,0},{.76f,1.00f,.54f},{gunmetal},true);
+        const auto console=mesh(art_.slope,machine_terminal,{.80f,.38f,.42f},{amber,{},.45f});
+        const auto circuit=city.circuits.size();
+        city.circuits.push_back({1,9121,machine_power,1,false,true});
+        attach_action(city,{Use::Hack,machine_terminal,"Restore the disabled dispatch terminal",
+            "Dispatch restored. Stalker offline briefly. Use Echo to trace the archive.",circuit},console);
+        attach_action(city,{Use::Terminal,{25.4f,1.19f,-50.52f},"Read the last maintenance dispatch",
+            "Dispatch 084: the machines rewrote their patrol ledger. Copy the original from the sealed bay."});
+
+        const auto safe=landmarks[machine_checkpoint_index].location+Vec3{0,1.08f,0};
+        box(safe-Vec3{0,.64f,0},{.62f,.88f,.46f},{gunmetal},true);
+        const auto beacon=mesh(art_.armor,safe,{.58f,.29f,.28f},{cyan,{},.96f});
+        attach_action(city,{Use::Checkpoint,safe,"Signal Heights safehouse","",machine_checkpoint_index},beacon);
+        bench({25.8f,0,-43.16f});
+    }
+
     City city;
 private:
     lam::World &world_;
@@ -654,7 +704,10 @@ City build_city(lam::World &world, const Art &art,bool practice,bool expand) {
         district.box({81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
     }
     install_interiors(world,art,district.city);
-    if (expand) district.communications_route();
+    if (expand) {
+        district.communications_route();
+        district.machine_yard();
+    }
     district.city.collision.build(district.city.solids);
     return std::move(district.city);
 }

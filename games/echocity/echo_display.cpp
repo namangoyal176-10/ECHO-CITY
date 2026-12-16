@@ -123,6 +123,34 @@ void EchoDistortion::release() {
     target_width_=target_height_=0;
 }
 
+void draw_attack_telegraphs(const SecurityCrew &crew,const lam::three::PerspectiveView &view) {
+    const auto has_attack=[](const Robot &robot) {
+        return robot.was_near && (robot.behavior==Behavior::Attack || robot.impact>0);
+    };
+    if (std::ranges::none_of(crew.roster(),has_attack)) return;
+    BeginMode3D(camera(view));
+    rlCheckRenderBatchLimit(480);
+    rlBegin(RL_LINES);
+    for (const auto &robot:crew.roster()) {
+        if (!has_attack(robot)) continue;
+        const bool hunter=robot.kind==RobotKind::Hunter;
+        if (robot.behavior==Behavior::Attack) {
+            const auto config=profile(robot.kind);
+            const float windup=std::clamp(1.f-robot.timer/config.windup,0.f,1.f);
+            const auto point=robot.attack_target+Vec3{0,.065f,0};
+            ring(point,hunter ? .92f:.49f,20,Fade(gold,.69f+.3f*windup));
+            if (hunter) {
+                ring(point,.91f*(1.f-windup)+.02f,16,Fade(red,.9f));
+                line(robot.position+Vec3{0,1.20f,-.15f},point+Vec3{0,.21f,0},Fade(red,.56f));
+            }
+        } else if (hunter) {
+            ring(robot.attack_target+Vec3{0,.08f,0},1.28f-robot.impact,20,Fade(red,robot.impact/.28f));
+        }
+    }
+    rlEnd();
+    EndMode3D();
+}
+
 void draw_echo_world(const EchoVision &vision,const lam::three::PerspectiveView &view,
                      std::span<const Bounds> edges,Quality quality) {
     if (!vision.active()) return;
@@ -168,13 +196,18 @@ unsigned draw_echo_markers(const EchoVision &vision,const SecurityCrew &crew,con
     for (const auto &hit:vision.hits()) {
         if (!vision.reached(hit) || (hit.token<64 && expedition.taken(hit.token))) continue;
         auto point=hit.point;
-        float awareness=0;
+        float awareness=0,core=0;
+        Vec3 core_point{};
         if (hit.kind==ScanKind::Enemy) {
             const auto &robot=crew.roster()[hit.id];
             if (robot.outlined<=0) continue;
             ++enemies;
             awareness=std::clamp(robot.awareness,0.f,1.f);
-            point=robot.position+Vec3{0,robot.kind==RobotKind::Watcher ? .55f:1.86f,0};
+            const float marker_height=robot.kind==RobotKind::Watcher ? .55f:robot.kind==RobotKind::Stalker ? 1.35f:
+                               robot.kind==RobotKind::Hunter ? 2.10f:1.86f;
+            point=robot.position+Vec3{0,marker_height,0};
+            core=hunter_core_exposure(robot);
+            if (core>0) core_point=robot.position+lam::three::rotate({0,1.55f,.45f},{0,robot.yaw,0});
         }
         if (dot(point-view.eye,forward)<.45f) continue;
         const auto screen=GetWorldToScreen(native(point),cam);
@@ -187,6 +220,12 @@ unsigned draw_echo_markers(const EchoVision &vision,const SecurityCrew &crew,con
             const int x=static_cast<int>(screen.x)-12,y=static_cast<int>(screen.y)+13;
             DrawRectangle(x,y,24,2,Fade(grey,.32f*vision.opacity()));
             DrawRectangle(x,y,static_cast<int>(24*awareness),2,color);
+        }
+        if (core>0 && dot(core_point-view.eye,forward)>.45f) {
+            const auto weak_spot=GetWorldToScreen(native(core_point),cam);
+            DrawPolyLines(weak_spot,4,6,45,Fade(cyan,core*vision.opacity()));
+            if (core>.5f && std::abs(screen.x-static_cast<float>(width)*.5f)<115.f)
+                DrawText("CORE EXPOSED",static_cast<int>(weak_spot.x)+9,static_cast<int>(weak_spot.y),10,cyan);
         }
         const float dx=screen.x-static_cast<float>(width)*.5f,dy=screen.y-static_cast<float>(height)*.5f;
         if (dx*dx+dy*dy<110.f*110.f && !hit.label.empty())

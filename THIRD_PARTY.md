@@ -89,3 +89,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## Original ECHO CITY assets
+
+The Step 6 robot shells, actuators, ducted fans, articulated poses, and Signal
+Heights yard geometry are authored in the ECHO CITY source tree. The robot
+shutdown, restart, Stalker step, Hunter charge, and pulse sounds are synthesized
+in `games/echocity/soundscape.cpp`. They use the repository’s MIT license.
+This step adds no third-party models, textures, sound recordings, or libraries.

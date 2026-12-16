@@ -53,6 +53,7 @@ const char *label(A action,const MobileSettings &settings,const Expedition &expe
         case A::TrackSignal: return "FORGOTTEN SIGNAL";
         case A::TrackBlackout: return "BLACKOUT RELAY";
         case A::TrackAbove: return "ABOVE THE SILENCE";
+        case A::TrackMachine: return "THE MACHINE HUNT";
         case A::Ability: return expedition.abilities.equipped==Ability::Shield ? "SHIELD":
                                 ability_catalog[ability_index(expedition.abilities.equipped)].name.data();
         case A::OptionOne: case A::OptionTwo: case A::OptionThree: case A::OptionFour:
@@ -234,11 +235,11 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
             text(notice.empty() ? "Tap a setting to change its value":notice.data(),
                  cx-178*s,cy+133*s,small,white);
         } else if (screen==TouchScreen::Journal) {
-            panel({cx-288*s,cy-149*s,576*s,298*s});
-            text("MISSION JOURNAL",cx-268*s,cy-139*s,large,cyan);
+            panel({cx-288*s,cy-156*s,576*s,320*s});
+            text("MISSION JOURNAL",cx-268*s,cy-145*s,large,cyan);
             for (std::size_t i=0;i<tracked_missions.size();++i) {
                 const auto mission=tracked_missions[i];
-                const float y=cy-100*s+static_cast<float>(i)*46*s;
+                const float y=cy-108*s+static_cast<float>(i)*43*s;
                 const auto goal=journal_objective(mission,expedition,exploration,city.actions);
                 if (expedition.tracked==mission) text("TRACKED",cx-75*s,y+4*s,small,cyan);
                 compact(goal.instruction,cx-75*s,y+22*s,346*s,white);

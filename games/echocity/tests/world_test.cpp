@@ -289,7 +289,7 @@ TEST_CASE("the live roster spawns on supported patrol geometry and the NEXUS roo
     Fixture world(false,true);
     SecurityCrew crew;
     crew.create(world.app.main_world(),world.city,make_art(world.renderer,false),false);
-    std::array<unsigned,3> count{};
+    std::array<unsigned,4> count{};
     for (const auto &robot:crew.roster()) {
         ++count[static_cast<unsigned>(robot.kind)];
         INFO(static_cast<int>(robot.kind),robot.position.x,robot.position.z);
@@ -299,6 +299,7 @@ TEST_CASE("the live roster spawns on supported patrol geometry and the NEXUS roo
     CHECK(count[0]==6);
     CHECK(count[1]==2);
     CHECK(count[2]==1);
+    CHECK(count[3]==1);
     std::array<std::size_t,SecurityCrew::population> ids{};
     CHECK(crew.nearby({62,0,-39},27,ids)>=4);
     Soundscape silent;
@@ -731,4 +732,65 @@ TEST_CASE("Above the Silence has a climbable two-way route and a gated transmiss
     CHECK(mission.taken(above_complete));
     CHECK(mission.abilities.credits==7);
     CHECK(mission.apply(Action{Use::Checkpoint,checkpoint,"Checkpoint"},suit)==Reply::Checkpoint);
+}
+
+TEST_CASE("The Machine Hunt is traversable from either side and rewards a quiet upload only once") {
+    Fixture fixture(false,true);
+    const auto &city=fixture.city;
+    const auto find=[&](const auto &pred)->const Action& {
+        const auto action=std::ranges::find_if(city.actions,pred);
+        REQUIRE(action!=city.actions.end());
+        return *action;
+    };
+    const auto &terminal=find([&](Action a){return a.kind==Use::Hack && city.circuits[a.target].machine_network;});
+    const auto &hatch=find([](Action a){return a.discover_site==machine_archive_index;});
+    const auto &payload=find([](Action a){return a.token==machine_data;});
+    const auto &safe=find([](Action a){return a.kind==Use::Checkpoint && a.target==machine_checkpoint_index;});
+    CharacterBody west{{22.f,-.01f,-52.f}};
+    CharacterBody east{{38.2f,-.01f,-53.f}};
+    REQUIRE(walk(west,{25.4f,0,-52.0f},city.solids));
+    REQUIRE(walk(east,{30.8f,0,-53.08f},city.solids));
+    REQUIRE(walk(east,{27.85f,0,-52.15f},city.solids));
+    const auto use=select_action(city.actions,{},west.feet,-1.57f,city.solids);
+    REQUIRE(use);
+    CHECK(&city.actions[*use]==&terminal);
+
+    Progress progress;
+    progress.expedition.tracked=TrackedMission::Machine;
+    auto &expedition=progress.expedition;
+    OperatorState suit;
+    CHECK_FALSE(discover_echo_site(expedition,progress.exploration,hatch));
+    CHECK_FALSE(expedition.allowed(hatch));
+    CHECK(expedition.award(machine_power,1));
+    EchoVision pulse;
+    ScanIndex index;
+    index.build(city.actions);
+    REQUIRE(pulse.activate(suit,{31.f,.91f,-51.5f})==EchoResult::Activated);
+    index.reveal(pulse,city.actions,expedition,25);
+    CHECK(std::ranges::any_of(pulse.hits(),[](const ScanHit &hit){return hit.label=="Concealed machine archive";}));
+    REQUIRE(discover_echo_site(expedition,progress.exploration,hatch));
+    CHECK(expedition.allowed(hatch));
+
+    REQUIRE(walk(east,{32.8f,0,-52.9f},city.solids));
+    auto closed=city.solids;
+    closed.push_back(city.doors[hatch.target].motion.collider());
+    auto stopped=east;
+    for (int i=0;i<70;++i) step_character(stopped,{}, {.forward=1.f},0,1.f/60,closed);
+    CHECK(stopped.feet.z>-53.9f);
+    REQUIRE(walk(east,{32.8f,0,-55.95f},city.solids));
+    const auto loot=select_action(city.actions,expedition,east.feet,-1.05f,city.solids);
+    REQUIRE(loot);
+    CHECK(&city.actions[*loot]==&payload);
+    CHECK(expedition.apply(payload,suit)==Reply::Pickup);
+    CHECK(expedition.apply(safe,suit,false)==Reply::Denied);
+    CHECK(expedition.apply(safe,suit,true)==Reply::Complete);
+    CHECK(expedition.apply(safe,suit,true)==Reply::Checkpoint);
+    CHECK(expedition.health_supplies==1);
+    CHECK(expedition.energy_supplies==1);
+    CHECK(expedition.abilities.credits==3);
+    const auto saved=parse_progress(serialize_progress(progress));
+    REQUIRE(saved);
+    CHECK(saved->expedition.tracked==TrackedMission::Machine);
+    CHECK(saved->expedition.taken(machine_complete));
+    CHECK(saved->expedition.mission==Mission::FindCard);
 }

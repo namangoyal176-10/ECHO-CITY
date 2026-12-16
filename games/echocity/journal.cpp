@@ -12,7 +12,7 @@ std::optional<Vec3> action_point(std::span<const Action> actions,Use kind) {
 }
 
 std::string_view journal_title(TrackedMission mission) {
-    return std::array<std::string_view,5>{"ASTER RECOVERY","SILENT INFILTRATION","THE FORGOTTEN SIGNAL","BLACKOUT RELAY","ABOVE THE SILENCE"}
+    return std::array<std::string_view,6>{"ASTER RECOVERY","SILENT INFILTRATION","THE FORGOTTEN SIGNAL","BLACKOUT RELAY","ABOVE THE SILENCE","THE MACHINE HUNT"}
         [static_cast<std::size_t>(mission)];
 }
 
@@ -63,6 +63,13 @@ Objective journal_objective(TrackedMission mission,const Expedition &state,const
             if (!state.taken(above_transmission)) return {"Open the archive and recover the NEXUS transmission",relay_cache_point};
             if (!state.taken(above_complete)) return {"Upload the NEXUS transmission at a checkpoint",return_point};
             return {"Transmission uploaded",{} };
+        case TrackedMission::Machine:
+            if (!state.taken(machine_power)) return {"Find and reroute the disabled dispatch terminal in Signal Heights",machine_terminal};
+            if (!state.taken(machine_scan)) return {"Use Echo Vision to trace the protected archive",machine_hatch};
+            if (!state.taken(machine_data)) return {"Open the archive and recover the patrol data",machine_module};
+            if (!state.taken(machine_complete))
+                return {"Break pursuit and upload at a checkpoint",landmarks[machine_checkpoint_index].location};
+            return {"Patrol data delivered",{} };
     }
     return {};
 }

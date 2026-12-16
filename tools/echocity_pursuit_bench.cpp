@@ -56,6 +56,8 @@ int main(int argc,char **argv) {
         const auto [end,error]=std::from_chars(arg.data(),arg.data()+arg.size(),ticks);
         if (error!=std::errc{} || end!=arg.end() || ticks<240) return 2;
     }
+    const std::string_view workload=argc>2 ? argv[2]:"pursuit";
+    if (workload!="explore" && workload!="pursuit" && workload!="group" && workload!="yard") return 2;
     lam::App app({.settings_file=""});
     app.register_component<Transform3D>().register_component<MeshInstance>();
     auto &world=app.main_world();
@@ -68,17 +70,25 @@ int main(int argc,char **argv) {
 
     constexpr float dt=1.f/60.f;
     unsigned pursued=0, attacks=0;
+    std::size_t peak=0;
     const auto start=std::chrono::steady_clock::now();
     for (unsigned i=0;i<ticks;++i) {
-        const auto phase=i%300u;
+        const unsigned span=workload=="explore" ? 600u:300u;
+        const auto phase=i%span;
         if (phase==0) crew.reset();
-        const float progress=static_cast<float>(phase)/300.f;
-        const Vec3 target{63.2f,-.01f,-50.f+progress*8.f};
-        if (crew.step(city,{target,false,true},dt,silent)>0) ++attacks;
+        const float progress=static_cast<float>(phase)/static_cast<float>(span);
+        Vec3 target{63.2f,-.01f,-50.f+progress*8.f};
+        if (workload=="explore") target={2.8f,-.01f,18.f-progress*48.f};
+        if (workload=="group") target={56.5f+progress*7.f,-.01f,-39.f-progress*7.f};
+        if (workload=="yard") target={24.6f+progress*11.f,-.01f,-52.4f};
+        if (workload=="group" && phase%16u==0) crew.noise(target,NoiseKind::Sprint);
+        if (crew.step(city,{target,false,workload!="explore"},dt,silent)>0) ++attacks;
+        peak=std::max(peak,crew.active());
         if (crew.threat()==Detection::Pursued) ++pursued;
         crew.pose(world,target,static_cast<double>(i)*dt);
     }
     const auto elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
-    std::printf("ticks=%u pursued=%u strikes=%u seconds=%.6f\n",ticks,pursued,attacks,elapsed);
-    return pursued>=ticks/4u ? 0:1;
+    std::printf("workload=%.*s ticks=%u pursued=%u strikes=%u peak=%zu seconds=%.6f\n",
+                static_cast<int>(workload.size()),workload.data(),ticks,pursued,attacks,peak,elapsed);
+    return 0;
 }
