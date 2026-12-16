@@ -45,6 +45,8 @@ const char *label(A action,const MobileSettings &settings,const Expedition &expe
         case A::Rain: return weather_name(settings.weather);
         case A::Help: return "CONTROLS";
         case A::Settings: return "SETTINGS";
+        case A::Wardrobe: return "RAVEN KIT";
+        case A::ArmorStyle: case A::VisorStyle: case A::HelmetStyle: case A::TurnLeft: case A::TurnRight: return "";
         case A::Journal: return "MISSION LOG";
         case A::TrackAster: return "ASTER RECOVERY";
         case A::TrackInfiltration: return "INFILTRATION";
@@ -124,6 +126,31 @@ void map(const City &city,const Exploration &exploration,const Expedition &exped
     EndScissorMode();
 }
 } // namespace
+
+void draw_wardrobe_touch(const TouchLayout &layout,const TouchFrame &input,CharacterStyle look,const MobileSettings &settings) {
+    const auto safe=layout.safe;
+    const float scale=layout.scale;
+    const float x=safe.x+safe.width-325*scale,y=safe.y+safe.height*.5f-150*scale;
+    const int size=std::max(11,static_cast<int>(16*scale));
+    panel({x,y,306*scale,276*scale});
+    text(TextFormat("%s / SUIT CUSTOMIZATION",characters.front().name.data()),x+15*scale,y+12*scale,size,cyan);
+    for (const auto &button:layout.controls()) {
+        const char *caption="";
+        switch (button.action) {
+            case A::ArmorStyle: caption=TextFormat("ARMOR   %s",armor_styles[look.armor]); break;
+            case A::VisorStyle: caption=TextFormat("EMISSIVE   %s",visor_styles[look.visor]); break;
+            case A::HelmetStyle: caption=TextFormat("HELMET   %s",helmet_styles[look.helmet]); break;
+            case A::TurnLeft: caption="ROTATE LEFT"; break;
+            case A::TurnRight: caption="ROTATE RIGHT"; break;
+            case A::Pause: caption="BACK"; break;
+            default: break;
+        }
+        const auto b=button.rect;
+        DrawRectangleRec(rect(b),input.down(button.action) ? Fade(cyan,.65f):Fade(ink,settings.button_opacity()));
+        DrawRectangleLinesEx(rect(b),1,Fade(cyan,.73f));
+        text(caption,b.x+(b.width-static_cast<float>(MeasureText(caption,size)))*.5f,b.y+(b.height-static_cast<float>(size))*.5f,size,white);
+    }
+}
 
 void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &input,const MobileSettings &settings,
                  const City &city,const Exploration &exploration,const Expedition &expedition,const OperatorState &player,

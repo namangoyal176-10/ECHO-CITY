@@ -23,7 +23,7 @@ public:
     void clear_highlights();
 private:
     struct Model {
-        std::array<lam::Entity,22> parts{};
+        std::array<lam::Entity,26> parts{};
         std::size_t count=0;
         int last_distant_pose=-1;
         bool visible=false;

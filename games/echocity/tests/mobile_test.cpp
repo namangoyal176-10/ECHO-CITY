@@ -1,4 +1,5 @@
 #include "mobile.h"
+#include "character_style.h"
 #include "interiors.h"
 #include "save_writer.h"
 
@@ -241,7 +242,17 @@ TEST_CASE("Save worker persists the latest state and keeps the last valid snapsh
     REQUIRE(lam::write_file_atomic(path,original));
     progress.expedition.health_supplies=3;
     writer.submit(echo::SaveWriter::Slot::Progress,path,echo::serialize_progress(progress));
+    const auto suit_path=(dir/"raven.txt").string();
+    REQUIRE(lam::write_file_atomic(suit_path,echo::serialize_character_style({0,0,0})));
+    const echo::CharacterStyle preferred{2,1,1};
+    writer.submit(echo::SaveWriter::Slot::Character,suit_path,echo::serialize_character_style(preferred));
     writer.flush();
+    const auto stored=echo::read_save_file(suit_path);
+    REQUIRE(stored);
+    CHECK(echo::parse_character_style(*stored)==preferred);
+    const auto suit_backup=echo::read_save_file(suit_path+".bak");
+    REQUIRE(suit_backup);
+    CHECK(echo::parse_character_style(*suit_backup)==echo::CharacterStyle{});
     const auto backup=lam::read_file(path+".bak");
     REQUIRE(backup);
     CHECK(*backup==original);

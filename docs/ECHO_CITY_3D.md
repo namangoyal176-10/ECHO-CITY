@@ -96,3 +96,18 @@ presentation inputs to the procedural character and is the handoff for later
 rigged models. The streamed world uses the same mesh and texture cache with
 lightweight street decals, fixed geometry budgets, and reduced detail on Low.
 See the [Step 3F report](ECHO_CITY_STEP_3F.md) for the route and verification.
+
+## Step 4 character rendering
+
+The game embeds one self-contained GLB in the native executable or shared library.
+The CPU loader validates the joint hierarchy, inverse binds, indexed vertex weights,
+and linear or stepped animation tracks. An animation instance samples the immutable
+clip data, blends locomotion transitions, layers game events over the base pose,
+and updates the existing renderer's stable mesh handles. Character movement and
+collision stay fixed-step. Suit preferences use a separate versioned file.
+
+The animation bridge accepts named clips and a rig definition. Raven binds the
+common locomotion and gesture channels. The roster declares future ability
+profiles and the common rig contract. Those profiles can bind later attack or
+ability clips without introducing weapon simulation into the character renderer.
+See the [Step 4 guide](ECHO_CITY_STEP_4.md) for the asset and testing workflow.

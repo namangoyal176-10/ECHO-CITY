@@ -38,29 +38,6 @@ MeshId beveled(Renderer &renderer, float taper) {
     return renderer.add_mesh(mesh);
 }
 
-MeshId visor_shell(Renderer &renderer) {
-    constexpr std::array<Vec3,8> outline{{{-.33f,0,-.5f},{-.5f,0,-.27f},{-.5f,0,.23f},
-        {-.32f,0,.5f},{.32f,0,.5f},{.5f,0,.23f},{.5f,0,-.27f},{.33f,0,-.5f}}};
-    constexpr std::array heights{-.5f,-.31f,.18f,.39f};
-    constexpr std::array widths{.71f,.99f,1.f,.77f};
-    const auto at=[&](std::size_t stack,std::size_t index) {
-        const auto step=outline[index];
-        return Vec3{step.x*widths[stack],heights[stack],step.z*widths[stack]+.03f};
-    };
-    std::vector<Vertex> mesh;
-    mesh.reserve(192);
-    for (std::size_t i=0;i<outline.size();++i) {
-        const std::size_t next=(i+1)%outline.size();
-        for (std::size_t j=0;j+1<heights.size();++j) {
-            triangle(mesh,at(j,i),at(j,next),at(j+1,next));
-            triangle(mesh,at(j,i),at(j+1,next),at(j+1,i));
-        }
-        triangle(mesh,{0,.5f,.03f},at(3,i),at(3,next));
-        triangle(mesh,{0,-.5f,.03f},at(0,next),at(0,i));
-    }
-    return renderer.add_mesh(mesh);
-}
-
 using Pixels = std::vector<Rgba>;
 
 std::uint32_t noise(std::uint32_t x, std::uint32_t y) {
@@ -202,7 +179,7 @@ Art make_art(Renderer &renderer, bool graphics) {
         {{-.5f,0,-.5f},up,0,0}, {{-.5f,0,.5f},up,0,1}, {{.5f,0,.5f},up,1,1},
         {{-.5f,0,-.5f},up,0,0}, {{.5f,0,.5f},up,1,1}, {{.5f,0,-.5f},up,1,0}}};
     Art art{.box = renderer.add_mesh(cube), .armor = beveled(renderer, 0.90f),
-            .slope = beveled(renderer, 0.62f), .plane = renderer.add_mesh(plane), .helmet=visor_shell(renderer),
+            .slope = beveled(renderer, 0.62f), .plane = renderer.add_mesh(plane),
             .asphalt = {}, .paving = {}, .cyan_facade = {}, .violet_facade = {}, .industrial_facade = {}, .sign = {}, .shadow = {}, .reflection={}, .rail_sign={}, .dispatch_sign={}};
     if (graphics) {
         art.asphalt = street_texture(renderer, false);

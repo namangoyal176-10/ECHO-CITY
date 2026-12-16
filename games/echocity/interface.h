@@ -3,6 +3,7 @@
 #include "gameplay.h"
 #include "audio_model.h"
 #include "city.h"
+#include "character_style.h"
 #include "security.h"
 
 #include <lam/three/renderer.h>
@@ -24,6 +25,7 @@ void draw_interface(const OperatorState &state, const lam::three::CharacterBody 
                     float sensitivity,MenuItem selected);
 void draw_exploration(const City &city,const Exploration &exploration,const Expedition &expedition,
                       Vec3 feet,float yaw,bool expanded,bool paused);
+void draw_wardrobe(CharacterStyle look);
 void draw_journal(const City &city,const Expedition &expedition,const Exploration &exploration);
 void draw_mission(const City &city,const Expedition &expedition,const Exploration &exploration,Vec3 feet,
                   const Action *action,std::string_view notice,

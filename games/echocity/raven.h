@@ -1,30 +1,87 @@
 #pragma once
 
 #include "art.h"
+#include "character_style.h"
 #include "gameplay.h"
-
-#include <array>
+#include "exploration.h"
+#include "skeleton.h"
 
 namespace echo {
 
-// Gameplay supplies a presentation pose independently of the current procedural mesh kit.
+enum class SuitClip : std::uint8_t { Idle, Walk, Backward, Left, Right, Run, Sprint, Crouch, CrouchWalk,
+                                    Jump, Land, Turn, Door, Pickup, Echo, Damage, Defeat, Recover, Count };
+
+inline constexpr std::array<const char *,static_cast<std::size_t>(SuitClip::Count)> suit_clip_names{
+    "idle","walk_forward","walk_backward","strafe_left","strafe_right","run","sprint","crouch","crouch_walk",
+    "jump","land","turn","door","pickup","echo","damage","defeat","recover"};
+
+struct LocomotionPose {
+    lam::three::Vec3 local_velocity;
+    bool grounded=false, crouched=false, sprinting=false;
+    float turn_speed=0;
+};
+
+SuitClip locomotion_clip(LocomotionPose motion);
+float character_heading(float current,float view_yaw,lam::three::Vec3 velocity,float seconds);
+
+class CharacterAnimator {
+public:
+    bool bind(const SkeletalAsset &asset);
+    void signal(SuitClip clip);
+    const SkeletonPose &advance(const SkeletalAsset &asset,LocomotionPose motion,float stride,float dt);
+    SuitClip locomotion() const { return current_; }
+    std::optional<SuitClip> active_gesture() const { return gesture_; }
+    void reset();
+
+private:
+    std::array<std::size_t,suit_clip_names.size()> clips_{};
+    SkeletonPose base_{},source_{},result_{},sample_{};
+    float time_=0,blend_=0,gesture_time_=0;
+    SuitClip current_=SuitClip::Idle;
+    std::optional<SuitClip> gesture_;
+    bool initialized_=false;
+};
+
 struct RavenPose {
     lam::three::Vec3 feet;
-    float yaw, height;
+    float yaw;
     const lam::three::CharacterBody &body;
     const OperatorState &state;
-    double time;
+    float dt;
     bool visible;
     float ground;
+    Quality quality;
+    float distance=0;
 };
 
 class Raven {
 public:
-    void create(lam::World &world, const Art &art);
-    void pose(lam::World &world,const RavenPose &frame) const;
+    bool create(lam::World &world,lam::three::Renderer &renderer,const Art &art);
+    void pose(lam::World &world,lam::three::Renderer &renderer,const RavenPose &frame);
+    void preview(lam::World &world,lam::three::Renderer &renderer,float yaw,float dt);
+    void set_style(CharacterStyle style) { style_=style; }
+    void cue(SuitClip clip) { animator_.signal(clip); }
+    void reset() { animator_.reset(); }
+    void release(lam::World &world,lam::three::Renderer &renderer);
+    bool ready() const { return asset_.has_value(); }
+    static constexpr lam::three::Vec3 preview_origin{500,0,500};
+
 private:
-    std::array<lam::Entity, 32> armor_{};
+    struct Surface {
+        lam::Entity entity{};
+        lam::three::MeshId mesh{};
+        std::vector<lam::three::Vertex> indexed,triangles;
+    };
+    void update(lam::World &world,lam::three::Renderer &renderer,const RavenPose &frame,bool preview);
+
+    std::optional<SkeletalAsset> asset_;
+    std::vector<Surface> surfaces_;
+    CharacterAnimator animator_,preview_animator_;
+    CharacterStyle style_{},applied_style_{};
+    std::array<Matrix,max_character_joints> matrices_{};
     lam::Entity shadow_{};
+    float pending_time_=0, previous_yaw_=0, crouch_scale_=1;
+    bool skinned_=false, previous_preview_=false;
 };
 
 } // namespace echo

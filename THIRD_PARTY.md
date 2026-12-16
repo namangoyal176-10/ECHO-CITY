@@ -40,7 +40,7 @@ scripts (standard library only), in `tools/` or next to a demo's `main.cpp`. The
 sounds and music of Pathar, Lantern Run and Apple Trail were made by the engine's author. No
 third-party asset packs or fonts are used; text uses the engine's built-in 6x8 pixel font.
 
-EchoCity generates its city and Raven geometry, pavement and facade textures, sign glyphs, and
+EchoCity generates its city geometry, pavement and facade textures, sign glyphs, and
 shadow masks in `games/echocity/art.cpp` and the adjoining scene code. The background score,
 area loops, weather, foley, machinery, and interface effects are original procedural synthesis
 in `games/echocity/soundscape.cpp`, covered by this repository's MIT license. Its HUD uses raylib's
@@ -59,3 +59,33 @@ soundtracks or samples are required.
 Step 1H's sonar sweeps, alert response, resource and hidden-route discoveries, low-energy,
 ready and shutdown cues are original synthesis in `games/echocity/soundscape.cpp`.
 The Rainline extension uses the project's procedural geometry and existing generated textures.
+
+## Step 4 Raven model and glTF loader
+
+Raven's armored model, joint weights, material palettes, two helmet crowns and
+18 clips are original to ECHO CITY. See the [asset record](docs/ECHO_CITY_STEP_4.md#asset-record).
+The runtime GLB reader compiles the cgltf header shipped with the pinned raylib
+source. cgltf is used under the MIT license. Blender is an optional authoring
+tool and is not distributed with the game.
+
+### cgltf MIT notice
+
+Copyright (c) 2018-2021 Johannes Kuhlmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

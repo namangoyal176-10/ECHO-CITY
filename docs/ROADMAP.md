@@ -15,7 +15,7 @@
 | Step 2E — Android gameplay repair | Preserve mobile button styling; improve touch, camera, audio refill and save handling; add tutorial and isolated practice range. Carry open OPPO acceptance and the 20-minute stability run into the combined Step 3 device test. See the [Step 2E report](ECHO_CITY_STEP_2E.md). |
 | Step 3 — Open-world city | Add eight connected districts, streamed geometry and interiors, authored facilities, weather, rewards, and district-aware navigation. Run the combined device milestone check. See the [Step 3 guide](ECHO_CITY_STEP_3.md). |
 | Step 3F — Gameplay and visual quality | Detail the existing districts, add Blackout Relay and one tracked mission, and refine camera, procedural characters, and atmosphere. See the [Step 3F guide](ECHO_CITY_STEP_3F.md). |
-| Step 4 — Professional 3D characters | Add licensed or original rigged characters, a GLTF/GLB import and animation path, and resource lifetime policies for animated meshes. |
+| Step 4 — Professional 3D characters | Add Raven’s original skinned GLB, animation blends and state transitions, a saved wardrobe, and refined robot presentation. See the [Step 4 guide](ECHO_CITY_STEP_4.md). |
 | Offline gameplay | Extend the fixed-tick patrol and detection systems as districts grow. Introduce player combat and futuristic equipment after movement, character and level architecture are verified. |
 | Android | Add a touch input adapter, native build and packaging, graphics compatibility checks, and device verification after the desktop foundation is verified. |
 | Server-authoritative multiplayer | Define tick-stamped commands, state snapshots, reconciliation and bandwidth budgets. Have the server drive the same simulation systems and validate outcomes. |

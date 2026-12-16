@@ -44,6 +44,10 @@ struct Session {
     Renderer renderer;
     City city;
     Raven raven;
+    CharacterStyle character_style;
+    std::string character_path;
+    bool wardrobe=false, character_settings_dirty=false, rig_loaded=false;
+    float preview_yaw=.26f, defeat_remaining=0;
     Soundscape audio;
     AudioSettings audio_settings;
     AudioBus audio_bus=AudioBus::Master;
@@ -79,7 +83,7 @@ struct Session {
     std::vector<Bounds> dynamic_solids;
     std::vector<std::size_t> moving_doors,local_doors,local_lifts;
     std::array<int,2> dynamic_cell{999,999};
-    CharacterSettings movement{.gravity = 22.f, .jump_speed = 7.8f, .acceleration = 25.f, .braking = 31.f, .step_height = .31f};
+    CharacterSettings movement{.gravity = 22.f, .jump_speed = 7.8f, .acceleration = 26.5f, .braking = 33.f, .step_height = .31f};
     CharacterInput input;
     CameraRig camera{.pitch = -.13f, .adaptive_shoulder=true};
     CameraFollow follow;
@@ -163,8 +167,20 @@ void setup(lam::Ctx &ctx) {
     session.audio_settings=session.mobile.audio;
     if (graphics) SetTargetFPS(session.mobile.fps);
 #else
+    const auto data_dir=graphics ? ctx.app().data_dir():std::string{};
     if (graphics) SetWindowMinSize(640, 400);
 #endif
+    if (graphics && !data_dir.empty() && !options.scripted()) {
+        session.character_path=lam::join_path(data_dir,"raven-style-v1.txt");
+        for (const auto &path:{session.character_path,session.character_path+".bak"}) {
+            const auto raw=read_save_file(path);
+            if (!raw) continue;
+            if (const auto preferred=parse_character_style(*raw)) {
+                session.character_style=*preferred;
+                break;
+            }
+        }
+    }
     session.sound_enabled = graphics && ctx.app().config().audio && IsAudioDeviceReady();
     session.audio_settings.muted = session.audio_settings.muted || !session.sound_enabled;
     auto &world = ctx.world();
@@ -184,7 +200,11 @@ void setup(lam::Ctx &ctx) {
     session.local_doors.reserve(12);
     session.local_lifts.reserve(3);
     session.moving_doors.reserve(8);
-    if (graphics || session.include_pose) session.raven.create(world, art);
+    if (graphics || session.include_pose) {
+        session.raven.set_style(session.character_style);
+        session.rig_loaded=session.raven.create(world,session.renderer,art);
+        if (!session.rig_loaded) LAM_LOG_ERROR("Raven GLB could not be loaded");
+    }
     session.player = world.create();
     auto &raven=world.add<Player>(session.player);
     if (practice) raven.body.feet=raven.previous=practice_checkpoint;
@@ -244,6 +264,30 @@ void setup(lam::Ctx &ctx) {
 
 void save_progress(Session &session);
 
+void save_character_settings(Session &session) {
+    if (!session.character_settings_dirty || session.character_path.empty()) return;
+    const auto encoded=serialize_character_style(session.character_style);
+#ifdef __ANDROID__
+    if (session.saves) {
+        session.saves->submit(SaveWriter::Slot::Character,session.character_path,encoded);
+        session.character_settings_dirty=false;
+        return;
+    }
+#endif
+    if (lam::write_file_atomic(session.character_path,encoded)) session.character_settings_dirty=false;
+}
+
+void change_style(Session &session,bool armor,bool visor,bool helmet) {
+    if (!armor && !visor && !helmet) return;
+    auto &style=session.character_style;
+    if (armor) style.armor=(style.armor+1u)%armor_styles.size();
+    if (visor) style.visor=(style.visor+1u)%visor_styles.size();
+    if (helmet) style.helmet=(style.helmet+1u)%helmet_styles.size();
+    session.raven.set_style(style);
+    session.character_settings_dirty=true;
+    save_character_settings(session);
+}
+
 void track_mission(Session &session,TrackedMission mission) {
     if (session.expedition.tracked==mission) return;
     session.expedition.tracked=mission;
@@ -280,6 +324,27 @@ void desktop_input(lam::Ctx &ctx) {
     auto &app = ctx.app();
     auto &session = ctx.res<Session>();
     if (!app.platform().has_gpu()) return;
+    const bool wardrobe_hotkey=IsWindowFocused() && !app.options().hidden && !session.smoke && IsKeyPressed(KEY_F3);
+    if (session.wardrobe) {
+        if (wardrobe_hotkey || IsKeyPressed(KEY_ESCAPE)) {
+            session.wardrobe=false;
+            toggle_pause(app,session);
+        } else {
+            const float direction=static_cast<float>(IsKeyDown(KEY_RIGHT))-static_cast<float>(IsKeyDown(KEY_LEFT));
+            session.preview_yaw=std::remainder(session.preview_yaw+direction*ctx.time().frame_dt*1.7f,6.2831853f);
+            change_style(session,IsKeyPressed(KEY_ONE),IsKeyPressed(KEY_TWO),IsKeyPressed(KEY_THREE));
+        }
+        return;
+    }
+    if (wardrobe_hotkey && !app.paused() && session.raven.ready()) {
+        session.wardrobe=true;
+        session.input={};
+        session.interact=false;
+        toggle_pause(app,session);
+        if (session.capturing) EnableCursor();
+        session.capturing=false;
+        return;
+    }
 
     if (!app.options().hidden && !session.smoke) {
         const bool focused = IsWindowFocused();
@@ -401,6 +466,7 @@ void mobile_input(lam::Ctx &ctx) {
             notify(session,"Storage write failed. Keep the app open and check available space.");
             session.progress_dirty=true;
             session.mobile_settings_dirty=true;
+            session.character_settings_dirty=true;
         }
     }
     const bool had_audio=session.mobile_lifecycle.audio;
@@ -413,12 +479,14 @@ void mobile_input(lam::Ctx &ctx) {
         if (lost) {
             app.set_paused(true);
             session.pause_page=TouchScreen::Pause;
+            session.wardrobe=false;
             session.touches.reset();
             session.touch_frame={};
             session.input={};
             session.interact=session.request_echo=session.use_health=session.use_energy=false;
             save_progress(session);
             save_mobile_settings(session);
+            save_character_settings(session);
         }
         return;
     }
@@ -454,6 +522,10 @@ void mobile_input(lam::Ctx &ctx) {
         if (input.hit(A::Help)) session.pause_page=TouchScreen::Help;
         if (!session.city.practice && input.hit(A::Journal)) session.pause_page=TouchScreen::Journal;
         if (input.hit(A::Settings)) session.pause_page=TouchScreen::Settings;
+        if (input.hit(A::Wardrobe) && session.raven.ready()) {
+            session.pause_page=TouchScreen::Wardrobe;
+            session.wardrobe=true;
+        }
 #ifndef NDEBUG
         if (input.hit(A::Diagnostics)) {
             session.debug=!session.debug;
@@ -461,6 +533,14 @@ void mobile_input(lam::Ctx &ctx) {
             toggle_pause(app,session);
         }
 #endif
+    } else if (screen==TouchScreen::Wardrobe) {
+        const float spin=static_cast<float>(input.down(A::TurnRight))-static_cast<float>(input.down(A::TurnLeft));
+        session.preview_yaw=std::remainder(session.preview_yaw+spin*ctx.time().frame_dt*1.7f,6.2831853f);
+        change_style(session,input.hit(A::ArmorStyle),input.hit(A::VisorStyle),input.hit(A::HelmetStyle));
+        if (back || input.hit(A::Pause)) {
+            session.wardrobe=false;
+            session.pause_page=TouchScreen::Pause;
+        }
     } else if (screen==TouchScreen::Journal) {
         if (back || input.hit(A::Pause)) session.pause_page=TouchScreen::Pause;
         for (std::size_t i=0;i<journal_buttons.size();++i)
@@ -766,6 +846,8 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
             break;
     }
     if (reply==Reply::Complete || reply==Reply::Terminal || reply==Reply::Granted) session.tutorial.observe(TutorialStep::Objective);
+    if (reply==Reply::DoorOpen || reply==Reply::DoorClose) session.raven.cue(SuitClip::Door);
+    if (collectible(action.kind) && (reply==Reply::Pickup || reply==Reply::Granted)) session.raven.cue(SuitClip::Pickup);
     feedback(session,reply,action.point);
     save_progress(session);
 }
@@ -795,6 +877,7 @@ void tick_echo(Session &session,Player &player,float dt) {
                 session.echo_notice_time=1.45f;
                 break;
             case EchoResult::Activated: {
+                session.raven.cue(SuitClip::Echo);
                 session.tutorial.observe(TutorialStep::Echo);
                 echo_feedback(session,"Robots can trace the pulse",SoundCue::EchoStart,origin,true);
                 session.audio.emit({SoundCue::EchoWave,origin,.71f,true});
@@ -904,11 +987,20 @@ void physics(lam::Ctx &ctx) {
     }
     player.previous = player.body.feet;
 #ifdef __ANDROID__
-    if (std::exchange(session.restart_checkpoint,false)) player.operator_state.health=0;
+    if (std::exchange(session.restart_checkpoint,false)) {
+        player.operator_state.health=0;
+        session.defeat_remaining=0;
+    }
 #endif
     const auto input = session.input;
     session.input.jump = false;
     const float dt=ctx.time().tick_dt;
+    if (session.defeat_remaining>0) {
+        session.defeat_remaining=std::max(0.f,session.defeat_remaining-dt);
+        session.interact=session.request_echo=false;
+        session.use_health=session.use_energy=false;
+        if (session.defeat_remaining>0) return;
+    }
     if (session.notice_until>0) session.notice_until-=dt;
     if (session.hit_flash>0) session.hit_flash=std::max(0.f,session.hit_flash-dt);
     if (session.hit_cooldown>0) session.hit_cooldown-=dt;
@@ -956,10 +1048,12 @@ void physics(lam::Ctx &ctx) {
     session.interact=false;
     const auto events = update_operator(player.operator_state,player.body,session.movement,input,
         session.camera.yaw,dt,near_solids(session,player.body.feet,1.5f),session.city.practice ? practice_checkpoint:session.exploration.respawn());
-    player.facing=movement_facing(player.facing,player.body.velocity,dt);
+    player.facing=character_heading(player.facing,session.camera.yaw,player.body.velocity,dt);
+    if (events.landed) session.raven.cue(SuitClip::Land);
     if (events.respawned) {
         player.previous = player.body.feet;
         session.follow = {};
+        session.raven.cue(SuitClip::Recover);
         player.facing=session.camera.yaw;
         if (session.hit_cooldown>0) notify(session,"Raven defeated. Recovered at the active checkpoint.");
         session.security.reset();
@@ -994,6 +1088,11 @@ void physics(lam::Ctx &ctx) {
     if (session.hit_cooldown<=0 && apply_damage(player.operator_state,{damage})) {
         session.hit_cooldown=.55f;
         session.hit_flash=.48f;
+        if (player.operator_state.health==0) {
+            session.defeat_remaining=.72f;
+            player.body.velocity={};
+            session.raven.cue(SuitClip::Defeat);
+        } else session.raven.cue(SuitClip::Damage);
         session.audio.emit({SoundCue::DamageHit,{},.92f,false});
     }
     if (session.expedition.enter_relay(player.body.feet)) {
@@ -1037,6 +1136,13 @@ void update_view(lam::Ctx &ctx) {
     session.first_person |= first_person;
     session.third_person |= !first_person;
     if (!ctx.app().platform().has_gpu() && !session.include_pose) return;
+    if (session.wardrobe) {
+        session.raven.preview(world,session.renderer,session.preview_yaw,ctx.time().frame_dt);
+        const auto origin=Raven::preview_origin;
+        const float aspect=static_cast<float>(GetScreenWidth())/static_cast<float>(std::max(1,GetScreenHeight()));
+        session.view={origin+Vec3{.08f,1.31f,-3.28f},origin+Vec3{-.31f*aspect,.91f,0},42.f};
+        return;
+    }
     stream_city(world,session.city,player.body.feet,session.weather);
     const bool paused = ctx.app().paused();
     const float alpha = paused ? 1.f : ctx.time().alpha;
@@ -1047,7 +1153,8 @@ void update_view(lam::Ctx &ctx) {
     const auto near=near_solids(session,feet);
     auto camera=session.camera;
     const bool enclosed=locate_interior(feet).indoors || expansion_shelter(feet) || feet.y<-1.5f;
-    if (enclosed) camera.boom=2.28f;
+    if (enclosed) camera.boom=2.38f;
+    else camera.boom=4.46f;
 #ifdef __ANDROID__
     camera.rotation_rate=session.mobile.camera_rate();
     if (!enclosed && feet.y>=-.4f) camera.boom=session.mobile.camera_boom();
@@ -1060,8 +1167,8 @@ void update_view(lam::Ctx &ctx) {
             if (feet.x>=b.min.x && feet.x<=b.max.x && feet.z>=b.min.z && feet.z<=b.max.z &&
                 b.max.y<=feet.y+.035f) ground=std::max(ground,b.max.y);
     }
-    session.raven.pose(world,{feet,first_person ? session.camera.yaw:player.facing,height,player.body,player.operator_state,
-                             session.pose_time,body_visible,ground});
+    session.raven.pose(world,session.renderer,{feet,player.facing,player.body,player.operator_state,dt,
+                                               body_visible,ground,session.quality});
     session.security.pose(world,feet,session.pose_time);
     const bool blackout_powered=session.expedition.taken(blackout_power);
     if (session.blackout_illuminated!=blackout_powered) {
@@ -1091,6 +1198,11 @@ void render(lam::Ctx &ctx) {
     const auto render_started=GetTime();
 #endif
     auto &session = ctx.res<Session>();
+    if (session.wardrobe) {
+        Atmosphere stage{.fog={12,22,36},.toward_light={-.61f,.64f,-.48f},.ambient=.64f,.fog_start=5,.fog_end=12};
+        session.stats=session.renderer.draw(ctx.world(),session.view,stage,false);
+        return;
+    }
     const bool underground=session.view.eye.y < -.35f;
 #ifdef __ANDROID__
     const float fog_distance=session.mobile.fog_distance();
@@ -1168,6 +1280,14 @@ void overlay(lam::Ctx &ctx) {
     if (!ctx.app().platform().has_gpu()) return;
     auto &session = ctx.res<Session>();
     const auto &player = ctx.world().get<Player>(session.player);
+    if (session.wardrobe) {
+#ifdef __ANDROID__
+        draw_wardrobe_touch(mobile_layout(TouchScreen::Wardrobe),session.touch_frame,session.character_style,session.mobile);
+#else
+        draw_wardrobe(session.character_style);
+#endif
+        return;
+    }
 #ifndef __ANDROID__
     draw_interface(player.operator_state, player.body, session.camera.mode, session.stats,
                    static_cast<unsigned long long>(ctx.time().tick), session.debug, ctx.app().paused(),
@@ -1247,6 +1367,7 @@ public:
         auto &session = app.res<Session>();
         if (session.capturing && app.platform().has_gpu()) EnableCursor();
         save_progress(session);
+        save_character_settings(session);
 #ifdef __ANDROID__
         save_mobile_settings(session);
         if (session.saves) {
@@ -1256,6 +1377,7 @@ public:
         }
 #endif
         session.audio.stop();
+        session.raven.release(app.main_world(),session.renderer);
         if (app.platform().has_gpu()) session.echo_distortion.release();
         session.renderer.release_textures();
     }
@@ -1275,6 +1397,7 @@ int smoke_result(lam::App &app) {
                 player.body.grounded, cameras, session.spent_energy, session.stats.meshes,
                 session.stats.triangles, session.stats.culled);
     const bool rendered = !app.platform().has_gpu() || session.stats.meshes > 15;
+    const bool rig_ready=!session.include_pose || session.rig_loaded;
     const float area=session.city.expanded ? (city_limits.max.x-city_limits.min.x)*(city_limits.max.z-city_limits.min.z):surface_area;
     std::printf("World: %.0f square metres, %zu colliders, %u original discoveries\n",
                 area,session.city.solids.size(),session.exploration.count());
@@ -1283,7 +1406,7 @@ int smoke_result(lam::App &app) {
                 session.city.lifts.size(),session.city.actions.size());
     std::printf("Security: %zu robots, %zu active, threat=%u\n",SecurityCrew::population,session.security.active(),
                 static_cast<unsigned>(session.security.threat()));
-    return present && motion && cameras && rendered && session.exploration.known(0) && app.tick() >= 180 ? 0 : 2;
+    return present && motion && cameras && rendered && rig_ready && session.exploration.known(0) && app.tick() >= 180 ? 0 : 2;
 }
 
 } // namespace

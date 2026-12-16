@@ -27,6 +27,7 @@ struct Material {
     TextureId texture{};
     float emission = 0; // 0 = fully lit, 1 = full tint even in shadow
     float uv_repeat = 1;
+    float sheen = 0;
 };
 
 struct MeshInstance {
@@ -75,7 +76,9 @@ public:
     Renderer(const Renderer &) = delete;
     Renderer &operator=(const Renderer &) = delete;
 
-    MeshId add_mesh(std::span<const Vertex> triangles);
+    MeshId add_mesh(std::span<const Vertex> triangles,float minimum_radius=0);
+    bool update_mesh(MeshId mesh,std::span<const Vertex> triangles);
+    void release_mesh(MeshId mesh);
     TextureId checker_texture(std::string_view name, Rgb a, Rgb b);
     TextureId upload_texture(std::string_view name, int width, int height, std::span<const Rgba> pixels);
     TextureId load_texture(std::string_view path);

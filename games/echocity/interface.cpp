@@ -197,6 +197,18 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
     DrawText(progress,static_cast<int>(x)+10,static_cast<int>(y+size)+5,12,cyan);
 }
 
+void draw_wardrobe(CharacterStyle look) {
+    const int x=GetScreenWidth()*57/100, y=GetScreenHeight()/2-114;
+    const int width=std::max(235,GetScreenWidth()-x-32);
+    framed({static_cast<float>(x),static_cast<float>(y),static_cast<float>(width),225});
+    DrawText(TextFormat("%s / SUIT CUSTOMIZATION",characters.front().name.data()),x+15,y+16,17,cyan);
+    DrawText(TextFormat("1   Armor   %s",armor_styles[look.armor]),x+15,y+62,16,text);
+    DrawText(TextFormat("2   Emissive   %s",visor_styles[look.visor]),x+15,y+94,16,text);
+    DrawText(TextFormat("3   Helmet   %s",helmet_styles[look.helmet]),x+15,y+126,16,text);
+    DrawText("Left / Right   Rotate",x+15,y+167,14,muted_text);
+    DrawText("F3 or Escape   Return",x+15,y+192,14,muted_text);
+}
+
 void draw_journal(const City &city,const Expedition &expedition,const Exploration &exploration) {
     const int width=GetScreenWidth(),height=GetScreenHeight();
     const int x=std::max(26,(width-600)/2),y=std::max(30,(height-306)/2);

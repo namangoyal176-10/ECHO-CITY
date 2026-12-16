@@ -166,12 +166,24 @@ struct Renderer::Resources {
 Renderer::Renderer() : resources_(std::make_unique<Resources>()) {}
 Renderer::~Renderer() { release_textures(); }
 
-MeshId Renderer::add_mesh(std::span<const Vertex> triangles) {
+MeshId Renderer::add_mesh(std::span<const Vertex> triangles,float minimum_radius) {
     if (triangles.empty() || triangles.size() % 3 != 0) return {};
     float squared = 0;
     for (const auto &v : triangles) squared = std::max(squared, dot(v.position, v.position));
-    resources_->meshes.push_back({{triangles.begin(), triangles.end()}, std::sqrt(squared)});
+    resources_->meshes.push_back({{triangles.begin(), triangles.end()}, std::max(minimum_radius,std::sqrt(squared))});
     return {static_cast<std::uint32_t>(resources_->meshes.size())};
+}
+
+bool Renderer::update_mesh(MeshId mesh,std::span<const Vertex> triangles) {
+    if (!mesh.value || mesh.value>resources_->meshes.size()) return false;
+    auto &destination=resources_->meshes[mesh.value-1].vertices;
+    if (destination.size()!=triangles.size()) return false;
+    std::ranges::copy(triangles,destination.begin());
+    return true;
+}
+
+void Renderer::release_mesh(MeshId mesh) {
+    if (mesh.value && mesh.value<=resources_->meshes.size()) resources_->meshes[mesh.value-1]={};
 }
 
 TextureId Renderer::checker_texture(std::string_view name, Rgb a, Rgb b) {
@@ -243,6 +255,7 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
 
             if (instance.shadow != shadows) continue;
             const auto &mesh = resources_->meshes[instance.mesh.value - 1];
+            if (mesh.vertices.empty()) continue;
             const float radius = mesh.radius * std::max({transform.scale.x, transform.scale.y, transform.scale.z});
             const Vec3 offset = transform.position - view.eye;
             const float depth = dot(offset, forward);
@@ -263,6 +276,8 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
                                         ? resources_->textures[material.texture.value - 1].texture.id
                                         : rlGetTextureIdDefault();
             const auto &vertices = mesh.vertices;
+            const float sheen=atmosphere.low_detail ? 0.f:material.sheen;
+            const Vec3 reflection=sheen>0 ? normalized(light-normalized(offset)):Vec3{};
             const Basis basis{rotate({1, 0, 0}, transform.rotation), rotate({0, 1, 0}, transform.rotation),
                               rotate({0, 0, 1}, transform.rotation)};
             const Vec3 inv_scale{1.0f / transform.scale.x, 1.0f / transform.scale.y, 1.0f / transform.scale.z};
@@ -290,7 +305,16 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
                                                  0.0f, 1.0f);
                     const float diffuse = std::max(0.0f, dot(normal, light));
                     const float intensity = std::lerp(std::lerp(ambient, 1.0f, diffuse), 1.0f, emission);
-                    const Rgb lit = shade(tint,intensity,atmosphere.fog,fog);
+                    Rgb tint_at_vertex=tint;
+                    if (sheen>0) {
+                        const float alignment=std::max(0.f,dot(normal,reflection));
+                        const float glint=sheen*alignment*alignment*alignment*alignment;
+                        const auto metal=[glint](std::uint8_t c) {
+                            return static_cast<std::uint8_t>(std::lerp(static_cast<float>(c),213.f,glint));
+                        };
+                        tint_at_vertex={metal(tint.r),metal(tint.g),metal(tint.b)};
+                    }
+                    const Rgb lit=shade(tint_at_vertex,intensity,atmosphere.fog,fog);
                     rlColor4ub(lit.r, lit.g, lit.b, 255);
                     rlTexCoord2f(vertex.u * material.uv_repeat, vertex.v * material.uv_repeat);
                     rlVertex3f(position.x, position.y, position.z);

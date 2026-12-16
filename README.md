@@ -16,6 +16,9 @@ Step 3F adds Blackout Relay, a low-light exploration route from Meridian Gate th
 Read the **EVAC DISPATCH** panel west of the spawn to start, or select Blackout Relay from
 the mission journal. The [Step 3F guide](docs/ECHO_CITY_STEP_3F.md) covers the route, rendering,
 and current verification.
+Step 4 adds Raven’s original skinned GLB, 18 animation clips, and a saved suit
+wardrobe. Open it with **F3** on macOS or **Pause → Raven Kit** on Android.
+See the [Step 4 character guide](docs/ECHO_CITY_STEP_4.md).
 
 ## Launch ECHO CITY on macOS
 
@@ -37,6 +40,7 @@ cmake --build --preset release --parallel 2
 | V | Switch first-person and third-person views |
 | F1 | Toggle debug diagnostics, render counts, and world axes |
 | F2 | Cycle Low, Medium, and High graphics |
+| F3 | Open Raven’s wardrobe and rotating character preview |
 | E | Use the highlighted door, elevator, light switch, pickup, terminal, or checkpoint |
 | I | Show or hide inventory |
 | H, J | Use a carried medkit or energy cell |

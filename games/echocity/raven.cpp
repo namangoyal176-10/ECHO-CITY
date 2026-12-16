@@ -2,107 +2,254 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace echo {
 namespace {
 using namespace lam::three;
+constexpr float turn=2.f*std::numbers::pi_v<float>;
 
-constexpr Rgb shell{48,62,78}, plating{79,98,116}, joint{29,41,51};
-constexpr Rgb visor{83, 240, 255}, cyan{56, 197, 219};
+constexpr bool uses_stride(SuitClip clip) {
+    return (clip>=SuitClip::Walk && clip<=SuitClip::Sprint) || clip==SuitClip::CrouchWalk;
+}
 
-struct Piece {
-    Material material;
-    bool bevel;
-};
+constexpr int gesture_priority(SuitClip clip) {
+    if (clip==SuitClip::Defeat || clip==SuitClip::Recover) return 4;
+    if (clip==SuitClip::Damage) return 3;
+    if (clip==SuitClip::Echo) return 2;
+    if (clip==SuitClip::Door || clip==SuitClip::Pickup || clip==SuitClip::Land) return 1;
+    return 0;
+}
 
-constexpr auto kit = [] {
-    std::array<Piece, 32> pieces{};
-    const Piece dark{{shell}, true}, plate{{plating}, true}, rubber{{joint}, true};
-    const Piece light{{cyan, {}, .86f}, false}, glass{{visor, {}, 1}, false};
-    pieces = {dark, plate, light, dark, plate, glass, plate, dark, light, light,
-              plate, dark, plate, rubber, light, rubber, plate, rubber, plate, light, rubber,
-              plate, dark, plate, rubber, light, rubber, plate, rubber, plate, light, rubber};
-    return pieces;
-}();
+constexpr std::size_t index(SuitClip clip) { return static_cast<std::size_t>(clip); }
 
-} // namespace
+Material suit_material(const SkinnedGeometry &surface,CharacterStyle style) {
+    Material material=surface.material;
+    constexpr std::array accent{Rgb{87,231,250},Rgb{213,129,255},Rgb{255,181,72}};
+    constexpr std::array panels{Rgb{54,66,81},Rgb{91,114,132},Rgb{141,113,88}};
+    if (surface.material_name=="Cyan Signal Lights" || surface.material_name=="Visor Optical Glass")
+        material.tint=accent[style.visor];
+    else if (surface.material_name=="Graphite Ceramic Plating" || surface.material_name.starts_with("Helmet"))
+        material.tint=panels[style.armor];
+    return material;
+}
 
-void Raven::create(lam::World &world, const Art &art) {
-    for (std::size_t i = 0; i < armor_.size(); ++i) {
-        armor_[i] = world.create();
-        world.add<Transform3D>(armor_[i]);
-        const MeshId mesh=i==4 ? art.helmet:kit[i].bevel ? art.armor:art.box;
-        world.add<MeshInstance>(armor_[i], MeshInstance{mesh,kit[i].material});
+bool helmet_visible(std::string_view material,CharacterStyle style) {
+    return (material!="Helmet - Survey Crown" || style.helmet==0) &&
+           (material!="Helmet - Field Crown" || style.helmet==1);
+}
+}
+
+SuitClip locomotion_clip(LocomotionPose m) {
+    if (!m.grounded) return SuitClip::Jump;
+    const float speed2=m.local_velocity.x*m.local_velocity.x+m.local_velocity.z*m.local_velocity.z;
+    if (m.crouched) return speed2>.12f ? SuitClip::CrouchWalk:SuitClip::Crouch;
+    if (speed2<.12f) return std::abs(m.turn_speed)>1.05f ? SuitClip::Turn:SuitClip::Idle;
+    if (m.sprinting && speed2>4.6f*4.6f) return SuitClip::Sprint;
+    if (m.local_velocity.z>.24f && m.local_velocity.z>std::abs(m.local_velocity.x)*.78f)
+        return SuitClip::Backward;
+    if (std::abs(m.local_velocity.x)>-m.local_velocity.z*.96f)
+        return m.local_velocity.x<0 ? SuitClip::Left:SuitClip::Right;
+    return speed2>3.4f*3.4f ? SuitClip::Run:SuitClip::Walk;
+}
+
+float character_heading(float current,float view_yaw,Vec3 velocity,float seconds) {
+    seconds=std::clamp(seconds,0.f,.10f);
+    const float speed2=velocity.x*velocity.x+velocity.z*velocity.z;
+    if (speed2<.045f)
+        return std::remainder(current+std::clamp(std::remainder(view_yaw-current,turn),-5.f*seconds,5.f*seconds),turn);
+    const auto local=rotate(velocity,{0,-view_yaw,0});
+    const float body_yaw=std::atan2(-velocity.x,-velocity.z);
+    const float facing=std::remainder(body_yaw-view_yaw,turn);
+    // Keep the visor down the view when back-pedalling and allow a small lean into side travel.
+    const float focus=speed2>4.7f*4.7f ? facing:local.z>0 ? 0.f:std::clamp(facing,-.43f,.43f);
+    const float desired=view_yaw+focus;
+    return std::remainder(current+std::clamp(std::remainder(desired-current,turn),-9.f*seconds,9.f*seconds),turn);
+}
+
+bool CharacterAnimator::bind(const SkeletalAsset &asset) {
+    for (std::size_t i=0;i<suit_clip_names.size();++i) {
+        const auto found=std::ranges::find(asset.clips,std::string_view(suit_clip_names[i]),&AnimationClip::name);
+        if (found==asset.clips.end()) return false;
+        clips_[i]=static_cast<std::size_t>(found-asset.clips.begin());
+    }
+    reset();
+    return true;
+}
+
+void CharacterAnimator::reset() {
+    initialized_=false;
+    gesture_.reset();
+    time_=blend_=gesture_time_=0;
+}
+
+void CharacterAnimator::signal(SuitClip clip) {
+    if (!gesture_priority(clip) || (gesture_ && gesture_priority(*gesture_)>gesture_priority(clip))) return;
+    gesture_=clip;
+    gesture_time_=0;
+}
+
+const SkeletonPose &CharacterAnimator::advance(const SkeletalAsset &asset,LocomotionPose motion,float stride,float dt) {
+    const auto desired=locomotion_clip(motion);
+    dt=std::clamp(dt,0.f,.18f);
+    if (!initialized_ || desired!=current_) {
+        source_=base_;
+        time_=0;
+        blend_=initialized_ ? 0.f:1.f;
+        current_=desired;
+        initialized_=true;
+    }
+    const auto active=clips_[index(current_)];
+    const float length=asset.clips[active].length;
+    time_+=dt;
+    const float phase=uses_stride(current_) ? std::fmod(std::max(stride,0.f),turn)/turn*length :
+        current_==SuitClip::Jump ? std::clamp(time_,0.f,length*.63f):std::fmod(time_,length);
+    sample_clip(asset,active,phase,base_);
+    if (current_==SuitClip::Turn && motion.turn_speed<0) {
+        for (std::size_t i=0;i<asset.joints.size();++i) {
+            base_[i].rotation.y=-base_[i].rotation.y;
+            base_[i].rotation.z=-base_[i].rotation.z;
+        }
+    }
+    blend_=std::min(1.f,blend_+dt/.17f);
+    if (blend_<1) {
+        const float curve=blend_*blend_*(3.f-2.f*blend_);
+        for (std::size_t i=0;i<asset.joints.size();++i)
+            base_[i]=blend_joint(source_[i],base_[i],curve);
+    }
+    result_=base_;
+    if (!gesture_) return result_;
+    const auto overlay=clips_[index(*gesture_)];
+    const float duration=asset.clips[overlay].length;
+    gesture_time_+=dt;
+    if (gesture_time_>=duration) {
+        gesture_.reset();
+        return result_;
+    }
+    sample_clip(asset,overlay,gesture_time_,sample_);
+    const bool full_body=*gesture_==SuitClip::Defeat || *gesture_==SuitClip::Recover || *gesture_==SuitClip::Land;
+    const float strength=*gesture_==SuitClip::Defeat ? std::min(gesture_time_/.10f,1.f):
+        *gesture_==SuitClip::Recover ? std::min((duration-gesture_time_)/.17f,1.f):
+        std::min({gesture_time_/.10f,(duration-gesture_time_)/.16f,1.f});
+    // Applying only the animated channels preserves stride under one-handed gestures.
+    for (const auto &channel:asset.clips[overlay].channels) {
+        const auto i=channel.joint;
+        if (channel.property==JointChannel::Rotation) {
+            const auto q=full_body ? sample_[i].rotation :
+                QuaternionMultiply(result_[i].rotation,QuaternionMultiply(
+                    QuaternionInvert(asset.bind_pose[i].rotation),sample_[i].rotation));
+            result_[i].rotation=QuaternionNlerp(result_[i].rotation,q,strength);
+        } else if (channel.property==JointChannel::Translation) {
+            result_[i].translation=Vector3Lerp(result_[i].translation,sample_[i].translation,strength);
+        }
+    }
+    return result_;
+}
+
+bool Raven::create(lam::World &world,Renderer &renderer,const Art &art) {
+    if (asset_) return true;
+    asset_=load_skinned_glb(raven_glb());
+    if (!asset_ || !animator_.bind(*asset_) || !preview_animator_.bind(*asset_)) {
+        asset_.reset();
+        return false;
+    }
+    skin_character(*asset_,asset_->bind_pose,matrices_);
+    for (const auto &skin:asset_->surfaces) {
+        auto &surface=surfaces_.emplace_back();
+        surface.indexed.resize(skin.vertices.size());
+        surface.triangles.resize(skin.indices.size());
+        deform_surface(skin,matrices_,surface.indexed,surface.triangles);
+        surface.mesh=renderer.add_mesh(surface.triangles,2.46f);
+        surface.entity=world.create();
+        world.add<Transform3D>(surface.entity);
+        world.add<MeshInstance>(surface.entity,MeshInstance{surface.mesh,suit_material(skin,style_),false});
     }
     if (art.shadow.value) {
-        shadow_ = world.create();
+        shadow_=world.create();
         world.add<Transform3D>(shadow_);
-        world.add<MeshInstance>(shadow_, MeshInstance{art.plane, {{255,255,255},art.shadow,1}, true,true,true});
+        world.add<MeshInstance>(shadow_,MeshInstance{art.plane,{{255,255,255},art.shadow,1},false,true,true});
+    }
+    applied_style_=style_;
+    return true;
+}
+
+void Raven::pose(lam::World &world,Renderer &renderer,const RavenPose &frame) {
+    update(world,renderer,frame,false);
+}
+
+void Raven::preview(lam::World &world,Renderer &renderer,float yaw,float dt) {
+    const CharacterBody stand{.grounded=true};
+    const OperatorState player{};
+    update(world,renderer,{preview_origin,yaw,stand,player,dt,true,0,Quality::High},true);
+}
+
+void Raven::update(lam::World &world,Renderer &renderer,const RavenPose &frame,bool preview) {
+    if (!asset_) return;
+    const bool switched=preview!=previous_preview_;
+    previous_preview_=preview;
+    if (!frame.visible) skinned_=false;
+    pending_time_+=frame.dt;
+    const float yaw_delta=std::remainder(frame.yaw-previous_yaw_,turn);
+    previous_yaw_=frame.yaw;
+    const auto velocity=rotate(frame.body.velocity,{0,-frame.yaw,0});
+    const float rate=preview ? 30.f:frame.distance>35 ? 12.f:frame.quality==Quality::Low ? 22.f:
+        frame.quality==Quality::Medium ? 30.f:45.f;
+    const bool refresh=frame.visible && (!skinned_ || switched || style_.helmet!=applied_style_.helmet || pending_time_+.0001f>=1.f/rate);
+    if (refresh) {
+        const auto &pose=(preview ? preview_animator_:animator_).advance(*asset_,
+            {velocity,frame.body.grounded,frame.body.crouched,frame.state.sprinting,
+             switched ? 0.f:yaw_delta/std::max(frame.dt,.016f)},frame.state.stride,pending_time_);
+        skin_character(*asset_,pose,matrices_);
+        pending_time_=0;
+        skinned_=true;
+    } else if (!frame.visible && pending_time_>=.08f) {
+        animator_.advance(*asset_,{velocity,frame.body.grounded,frame.body.crouched,frame.state.sprinting},
+                          frame.state.stride,pending_time_);
+        pending_time_=0;
+    }
+    const auto &animation=preview ? preview_animator_:animator_;
+    const auto gesture=animation.active_gesture();
+    const float flash=gesture==SuitClip::Damage ? 1.f:gesture==SuitClip::Echo ? .60f:0.f;
+    const float size=.925f;
+    if (!preview) crouch_scale_=std::lerp(crouch_scale_,frame.body.crouched ? .76f:1.f,
+                                         1.f-std::exp(-19.f*std::clamp(frame.dt,0.f,.10f)));
+    const float height=preview ? size:size*crouch_scale_;
+    for (std::size_t i=0;i<surfaces_.size();++i) {
+        auto &surface=surfaces_[i];
+        const auto &skin=asset_->surfaces[i];
+        auto &instance=world.get<MeshInstance>(surface.entity);
+        instance.visible=frame.visible && helmet_visible(skin.material_name,style_);
+        if (!instance.visible) continue;
+        if (refresh) {
+            deform_surface(skin,matrices_,surface.indexed,surface.triangles);
+            renderer.update_mesh(surface.mesh,surface.triangles);
+        }
+        if (applied_style_!=style_ || refresh) {
+            instance.material=suit_material(skin,style_);
+            if (skin.material.emission>.3f) {
+                if (gesture==SuitClip::Damage) instance.material.tint={247,106,109};
+                instance.material.emission=std::lerp(skin.material.emission,1.f,flash);
+            }
+        }
+        world.get<Transform3D>(surface.entity)={frame.feet,{0,frame.yaw,0},{size,height,size}};
+    }
+    applied_style_=style_;
+    if (shadow_) {
+        world.get<Transform3D>(shadow_)={{frame.feet.x,frame.ground+.052f,frame.feet.z},{},{1.14f,1,.9f}};
+        world.get<MeshInstance>(shadow_).visible=!preview && frame.feet.y-frame.ground<1.8f;
     }
 }
 
-void Raven::pose(lam::World &world,const RavenPose &frame) const {
-    const auto &[feet,yaw,height,body,state,time,visible,ground]=frame;
-    const float pace = std::hypot(body.velocity.x, body.velocity.z);
-    const float run_blend=std::clamp((pace-3.8f)/2.8f,0.f,1.f);
-    const float amplitude=std::clamp(pace/3.0f,0.f,1.f)*std::lerp(.41f,.66f,run_blend);
-    const float wave = std::sin(state.stride) * amplitude;
-    const float breathing = .012f * std::sin(static_cast<float>(time) * 3.3f);
-    const float bend = body.crouched ? -.29f : std::lerp(-.04f,-.16f,run_blend);
-    const float landing = body.grounded ? state.landing * .10f : 0;
-    const Vec3 orientation{0,yaw,0};
-    std::size_t cursor = 0;
-    auto part = [&](Vec3 offset, Vec3 size, float angle = 0) {
-        const auto id = armor_[cursor++];
-        world.get<Transform3D>(id) = {feet + rotate(offset, orientation), {angle,yaw,0}, size};
-        world.get<MeshInstance>(id).visible = visible;
-    };
-    const float chest = height * .665f + breathing - landing;
-    const float helmet = height * .878f + breathing - landing;
-    const float hip = height * .455f - landing;
-    const float plate_height = height * .22f;
-    part({0,chest,0}, {.413f,plate_height,.31f}, bend);
-    part({0,chest+.027f,-.133f}, {.36f,plate_height*.80f,.105f}, bend);
-    part({0,chest+.070f,-.196f}, {.20f,.032f,.028f}, bend);
-    part({0,hip,0}, {.35f,.19f,.27f}, bend);
-    part({0,helmet,0}, {.305f,height*.206f,.313f}, bend*.4f);
-    part({0,helmet+.034f,-.144f}, {.232f,.051f,.051f}, bend*.4f);
-    part({0,helmet-.078f,-.120f}, {.254f,.091f,.092f}, bend*.4f);
-    part({0,chest-.028f,.22f}, {.38f,plate_height,.195f}, bend);
-    part({-.104f,chest-.020f,.324f}, {.028f,plate_height*.58f,.023f}, bend);
-    part({ .104f,chest-.020f,.324f}, {.028f,plate_height*.58f,.023f}, bend);
-
-    for (float side : {-1.f, 1.f}) {
-        const float arm = body.grounded ? wave * side + (body.crouched ? -.19f:0.f) : -.45f + side*.11f;
-        const float forearm = arm - (body.crouched ? .53f : .25f);
-        const Vec3 shoulder{side*.267f,chest+.108f,.012f};
-        const float upper_arm = height*.145f, lower_arm = height*.145f;
-        const auto under = [](float length, float angle) { return rotate({0,-length,0},{angle,0,0}); };
-        const Vec3 elbow = shoulder + under(upper_arm,arm);
-        part(shoulder, {.171f,.121f,.224f}, arm);
-        part(shoulder + under(upper_arm*.55f,arm), {.124f,upper_arm,.123f}, arm);
-        part(elbow + under(lower_arm*.44f,forearm), {.143f,lower_arm,.139f}, forearm);
-        part(elbow + under(lower_arm,forearm), {.090f,.105f,.082f}, forearm);
-        part(elbow + under(lower_arm*.50f,forearm) + Vec3{side*.066f,0,0}, {.024f,.081f,.064f}, forearm);
-
-        const float thigh = body.grounded ? -wave*side + (body.crouched ? -.58f : 0.f) : -.74f+side*.20f;
-        const float shin = body.grounded ? thigh*.39f + (body.crouched ? .72f : .11f) : .53f;
-        const float leg = height*.217f;
-        const Vec3 pelvis{side*.109f,hip,0};
-        const Vec3 knee = pelvis + under(leg,thigh);
-        Vec3 ankle = knee + under(leg*.87f,shin);
-        if (body.grounded) ankle.y = std::max(.098f, ankle.y);
-        part(pelvis, {.18f,.15f,.185f}, thigh);
-        part(pelvis + under(leg*.51f,thigh), {.166f,leg,.177f}, thigh);
-        part(knee, {.162f,.138f,.174f}, shin);
-        part(knee + under(leg*.45f,shin), {.148f,leg*.85f,.150f}, shin);
-        part(ankle + Vec3{0,.026f,-.059f}, {.144f,.103f,.243f}, body.grounded ? 0.f : shin*.35f);
-        part(ankle + Vec3{0,.053f,-.172f}, {.104f,.034f,.030f});
+void Raven::release(lam::World &world,Renderer &renderer) {
+    for (auto &surface:surfaces_) {
+        world.destroy(surface.entity);
+        renderer.release_mesh(surface.mesh);
     }
-    if (shadow_) {
-        world.get<Transform3D>(shadow_) = {{feet.x,ground+.052f,feet.z}, {}, {1.16f,1,.95f}};
-        world.get<MeshInstance>(shadow_).visible = feet.y-ground < 1.8f;
-    }
+    if (shadow_) world.destroy(shadow_);
+    shadow_={};
+    surfaces_.clear();
+    asset_.reset();
+    skinned_=false;
 }
 
 } // namespace echo

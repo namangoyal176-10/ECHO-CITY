@@ -82,9 +82,11 @@ void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool
                 part(art.slope,steel); part(art.armor,ink); part(art.armor,red,.90f);
             }
             part(art.slope,red,.80f);
+            for (int side=0;side<2;++side) part(art.armor,steel,.25f);
         } else {
             part(art.slope,gunmetal); part(art.armor,ink); part(art.armor,steel);
             part(art.slope,ink); part(art.armor,red,1.f); part(art.slope,gunmetal);
+            for (int side=0;side<2;++side) { part(art.armor,steel); part(art.armor,red,.90f); }
             for (int s=0;s<2;++s) {
                 part(art.slope,gunmetal); part(art.armor,ink); part(art.slope,steel); part(art.armor,ink);
                 part(art.armor,gunmetal); part(art.armor,ink); part(art.slope,gunmetal); part(art.armor,steel);
@@ -283,6 +285,8 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
             }
             part({0,-.40f,-.17f},{.10f,.40f,.10f},.22f,flash,0,
                  alerted || std::sin(clock*4.f+static_cast<float>(i))>.15f);
+            for (float s : {-1.f,1.f})
+                part({s*.31f,.21f,.24f},{.13f,.38f,.22f},-.48f,-1,s*.33f);
             continue;
         }
         const float gait=std::sin(r.phase*6.f)*(r.behavior==Behavior::Idle ? .04f:.42f);
@@ -294,6 +298,13 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
         part({0,1.63f,-.04f},{.37f,.33f,.38f},-.10f,-1,scan);
         part({0,1.66f,-.24f},{.31f,.071f,.048f},-.10f,flash,scan);
         part({0,1.36f,-.195f},{.48f,.18f,.09f},-.16f);
+        for (float s : {-1.f,1.f}) {
+            const bool hunter=r.kind==RobotKind::Hunter;
+            part({s*(hunter ? .28f:.17f),hunter ? 1.54f:1.39f,.28f},
+                 {hunter ? .23f:.12f,hunter ? .45f:.31f,.19f},-.24f);
+            part({s*(hunter ? .29f:.185f),hunter ? 1.49f:1.44f,.39f},
+                 {.08f,.025f,.035f},0,flash);
+        }
         for (const float s:{-1.f,1.f}) {
             const float arm=r.behavior==Behavior::Attack ? -.66f-(1.f-strike)*.86f:s*gait*.70f;
             const float leg=-s*gait;

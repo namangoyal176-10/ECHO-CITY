@@ -44,6 +44,7 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::Settings,left+184*s,top+60*s,172,50);
         add(A::Help,left,top+120*s,172,50);
         add(A::Journal,left,top+180*s,172,50);
+        add(A::Wardrobe,left+184*s,top+180*s,172,50);
 #ifndef NDEBUG
         add(A::Diagnostics,left+184*s,top+120*s,172,50);
 #endif
@@ -57,6 +58,14 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::CameraOptions,safe.x+safe.width*.5f+7*s,safe.y+15*s,126,50);
         for (std::size_t i=0;i<keys.size();++i)
             add(keys[i],left+122*s*static_cast<float>(i%3),top+64*s*static_cast<float>(i/3),112,54);
+    } else if (screen==TouchScreen::Wardrobe) {
+        const float x=right-309*s,y=safe.y+safe.height*.5f-98*s;
+        add(A::Pause,right-109*s,safe.y+15*s,92,47);
+        add(A::ArmorStyle,x,y,276,43);
+        add(A::VisorStyle,x,y+51*s,276,43);
+        add(A::HelmetStyle,x,y+102*s,276,43);
+        add(A::TurnLeft,x,y+161*s,133,46);
+        add(A::TurnRight,x+143*s,y+161*s,133,46);
     } else if (screen==TouchScreen::Journal) {
         add(A::Pause,right-110*s,safe.y+15*s,92,50);
         const float cx=safe.x+safe.width*.5f,cy=safe.y+safe.height*.5f;

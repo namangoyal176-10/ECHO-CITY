@@ -1,8 +1,22 @@
+set(raven_asset "${CMAKE_CURRENT_SOURCE_DIR}/assets/characters/raven.glb")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${raven_asset}")
+file(READ "${raven_asset}" raven_hex HEX)
+string(REGEX REPLACE "(..)" "0x\\1," raven_bytes "${raven_hex}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/echocity_raven_glb.inc" CONTENT "@raven_bytes@" @ONLY)
+add_library(echocity_characters STATIC skeleton.cpp raven_asset.cpp)
+target_include_directories(echocity_characters PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(echocity_characters PUBLIC lam_three_rl raylib)
+lam_target_defaults(echocity_characters)
+
 lam_add_game(NAME EchoCity SOURCES main.cpp echo_display.cpp mobile_ui.cpp crew.cpp city.cpp city_expansion.cpp interior_city.cpp art.cpp raven.cpp interface.cpp soundscape.cpp
-  DEPS lam_three_rl lam_platform raylib
-  SIM_LIBRARY echocity_sim SIM_SOURCES gameplay.cpp exploration.cpp audio_model.cpp interiors.cpp journal.cpp security.cpp echo_vision.cpp mobile.cpp save_writer.cpp SIM_DEPS lam_three)
+  DEPS lam_three_rl lam_platform raylib echocity_characters
+  SIM_LIBRARY echocity_sim SIM_SOURCES character_style.cpp gameplay.cpp exploration.cpp audio_model.cpp interiors.cpp journal.cpp security.cpp echo_vision.cpp mobile.cpp save_writer.cpp SIM_DEPS lam_three)
 target_include_directories(echocity_sim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(LAM_BUILD_TESTS)
+  add_test(NAME echocity_rig_smoke COMMAND EchoCity --headless --step --smoke --include-pose --frames 180 --mute)
+  set_tests_properties(echocity_rig_smoke PROPERTIES LABELS "three;smoke" TIMEOUT 15)
+  lam_add_test(MODULE three NAME echocity_character_tests SOURCES tests/character_test.cpp raven.cpp
+    DEPS echocity_characters echocity_sim)
   add_test(NAME echocity_headless COMMAND EchoCity --headless --smoke --frames 180)
   add_test(NAME echocity_echo_smoke COMMAND EchoCity --headless --echo-smoke --frames 150)
   set_tests_properties(echocity_headless echocity_echo_smoke PROPERTIES LABELS "three;smoke" TIMEOUT 15)
