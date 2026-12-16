@@ -16,6 +16,8 @@
 | Step 3 — Open-world city | Add eight connected districts, streamed geometry and interiors, authored facilities, weather, rewards, and district-aware navigation. Run the combined device milestone check. See the [Step 3 guide](ECHO_CITY_STEP_3.md). |
 | Step 3F — Gameplay and visual quality | Detail the existing districts, add Blackout Relay and one tracked mission, and refine camera, procedural characters, and atmosphere. See the [Step 3F guide](ECHO_CITY_STEP_3F.md). |
 | Step 4 — Professional 3D characters | Add Raven’s original skinned GLB, animation blends and state transitions, a saved wardrobe, and refined robot presentation. See the [Step 4 guide](ECHO_CITY_STEP_4.md). |
+| Step 5 — Advanced movement and suit abilities | Add collision-checked parkour, relay circuits, earnable suit and Echo upgrades, and Above the Silence in Signal Heights. Verify interactive macOS and physical Android play separately from headless tests. See the [Step 5 guide](ECHO_CITY_STEP_5.md). |
+| Step 6 — Advanced enemy AI | Extend patrol coordination and traversal responses once Step 5 movement and controls have been verified in interactive play. |
 | Offline gameplay | Extend the fixed-tick patrol and detection systems as districts grow. Introduce player combat and futuristic equipment after movement, character and level architecture are verified. |
 | Android | Add a touch input adapter, native build and packaging, graphics compatibility checks, and device verification after the desktop foundation is verified. |
 | Server-authoritative multiplayer | Define tick-stamped commands, state snapshots, reconciliation and bandwidth budgets. Have the server drive the same simulation systems and validate outcomes. |

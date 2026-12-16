@@ -76,6 +76,9 @@ void ScanIndex::reveal(EchoVision &echo,std::span<const Action> actions,const Ex
                 if (collectible(a.kind) && expedition.taken(a.token)) continue;
                 if ((a.discover_site==shelter_index || a.discover_site==blackout_site_index) && p.y>-1.4f)
                     continue;
+                if (a.discover_site==relay_archive_index &&
+                    (!expedition.taken(above_hack) || p.y<3.5f || std::abs(p.z+65.f)>12.f)) continue;
+                if (a.kind==Use::Cache && a.token==above_transmission && !expedition.allowed(a)) continue;
                 if (a.discover_site==blackout_site_index && !expedition.taken(blackout_power)) continue;
                 if (a.kind==Use::Cache && a.token==blackout_recorder && !expedition.allowed(a)) continue;
                 if ((a.signal_gate==1 && (expedition.signal==SignalStage::Trace || p.y>-1.4f)) ||
@@ -87,7 +90,7 @@ void ScanIndex::reveal(EchoVision &echo,std::span<const Action> actions,const Ex
                     case Use::Door: kind=a.signal_gate==1 ? ScanKind::Secret:ScanKind::Door; break;
                     case Use::Health: case Use::Energy: case Use::Cache: kind=ScanKind::Resource; break;
                     case Use::Card: case Use::DistrictCard: case Use::Data: case Use::Nexus: case Use::SignalCard:
-                    case Use::SignalRelay: case Use::Fragment: kind=ScanKind::Objective; break;
+                    case Use::SignalRelay: case Use::Fragment: case Use::RelayBrief: case Use::RelayMast: kind=ScanKind::Objective; break;
                     case Use::Checkpoint: kind=ScanKind::Checkpoint; break;
                     default: break;
                 }

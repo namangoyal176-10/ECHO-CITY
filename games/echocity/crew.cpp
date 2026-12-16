@@ -131,7 +131,7 @@ void SecurityCrew::reset() {
     }
 }
 
-float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundscape &audio) {
+float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundscape &audio,bool relay_jammed) {
     noises_.step(dt);
     constexpr float size=12;
     const std::array cell{static_cast<int>(std::floor(player.feet.x/size)),
@@ -162,6 +162,13 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
     for (std::size_t i=first_post_;i<population;++i) {
         if ((active_regions_&(1u<<i))==0) continue;
         auto &robot=robots_[i];
+        if (relay_jammed && i==1) {
+            robot.sensed=false;
+            robot.awareness=0;
+            robot.behavior=Behavior::Return;
+            robot.outlined=std::max(0.f,robot.outlined-dt);
+            continue;
+        }
         const Vec3 offset=player.feet-robot.position;
         const float squared=dot(offset,offset);
         robot.was_near=squared<idle_radius*idle_radius;

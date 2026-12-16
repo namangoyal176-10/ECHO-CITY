@@ -177,7 +177,7 @@ for side, s in (("L",-1),("R",1)):
     pod(3,foot,.123*s,.079,-.194,.045,.007,.011,8)
 
 def clip(name,length,loop,frame_pose):
-    frames=9 if loop else 5
+    frames=9 if loop or name=="hack" else 5
     times=[length*i/(frames-1) for i in range(frames)]
     return name, times, [frame_pose(i/(frames-1)) for i in range(frames)]
 
@@ -206,6 +206,34 @@ def gait(t,strength,direction=1,sideways=0,crouch=False):
 
 def gesture(t,name):
     rise=math.sin(math.pi*t)
+    if name in ("climb","ledge"):
+        wave=math.sin(TAU*t)
+        pose={"pelvis": (0,0,0,0,.024*wave,0),"spine":(-.17,0,0),"head":(.21,0,0)}
+        for side, sign in (("L",-1),("R",1)):
+            stride=sign*wave if name=="climb" else .07*sign*wave
+            pose[f"arm.{side}"]=(2.11+.36*stride,0,sign*.23)
+            pose[f"forearm.{side}"]=(.48-.40*stride,0,0)
+            pose[f"thigh.{side}"]=(.46+.39*stride,0,sign*.10)
+            pose[f"shin.{side}"]=(-.51-.43*max(0,stride),0,0)
+        return pose
+    if name in ("vault","slide","dodge","roof_land"):
+        depth={"vault":.23,"slide":.39,"dodge":.20,"roof_land":.27}[name]
+        lean={"vault":.77,"slide":.47,"dodge":.51,"roof_land":.40}[name]
+        return {"pelvis": (0,0,.28*rise if name=="dodge" else 0,0,-depth*rise,0),
+                "spine": (-lean*rise,0,0),"head":(.20*rise,0,0),
+                "thigh.L": (1.24*rise,0,0),"thigh.R":(.6*rise,0,0),
+                "shin.L":(-1.43*rise,0,0),"shin.R":(-.97*rise,0,0),
+                "foot.L":(.28*rise,0,0),"foot.R":(.43*rise,0,0),
+                "arm.L":(1.63*rise,0,-.32*rise),"arm.R":(.94*rise,0,.30*rise)}
+    if name=="hack":
+        return {"head":(-.23*rise,0,0),"chest":(-.26*rise,-.1*rise,0),
+                "arm.L":(.91*rise,0,-.21*rise),"forearm.L":(.78*rise,0,0),
+                "arm.R":(1.21*rise,0,.24*rise),"forearm.R":(.67*rise,0,0),
+                "hand.R":(.28*math.sin(TAU*2*t)*rise,0,0)}
+    if name=="shield":
+        return {"chest":(.12*rise,0,0),"arm.L":(1.16*rise,0,-.46*rise),
+                "arm.R":(1.07*rise,0,.42*rise),"forearm.L":(.91*rise,0,0),
+                "forearm.R":(.85*rise,0,0)}
     if name=="jump":
         return {"pelvis": (0,0,0,0,-.075*rise,0), "spine": (-.24*rise,0,0),
                 "thigh.L": (.75*rise,0,0),"thigh.R": (.36*rise,0,0),
@@ -248,7 +276,10 @@ clips=[clip("idle",3.2,True,idle),clip("walk_forward",.9,True,lambda t:gait(t,.4
        clip("crouch_walk",1.18,True,lambda t:gait(t,.31,1,0,True))]
 clips += [clip(name,length,False,lambda t,n=name:gesture(t,n)) for name,length in
           [("jump",.78),("land",.28),("turn",.38),("door",.64),("pickup",.69),
-           ("echo",.75),("damage",.43),("defeat",.75),("recover",.70)]]
+           ("echo",.75),("damage",.43),("defeat",.75),("recover",.70),
+           ("vault",.52),("slide",.56),("dodge",.24),("hack",1.05),("shield",.66),("roof_land",.40)]]
+clips += [clip(name,length,True,lambda t,n=name:gesture(t,n))
+          for name,length in [("climb",.87),("ledge",1.4)]]
 
 def quat(euler):
     cx,cy,cz = (math.cos(v/2) for v in euler)

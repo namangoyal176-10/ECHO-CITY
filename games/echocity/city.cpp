@@ -447,6 +447,89 @@ public:
         vehicle({8.9f,0,28},true,{95,111,132},true);
     }
 
+    void communications_route() {
+        city.relay_installed=true;
+        constexpr Rgb safety{248,174,81}, cladding{83,104,118};
+        slab(9.5f,16.5f,-60,-54,3.45f,gunmetal);
+        slab(9.3f,17.3f,-69.8f,-61.8f,3.55f,gunmetal);
+        slab(17.3f,22,-68.65f,-62.7f,3.55f,cladding);
+        slab(17.3f,22,-68.65f,-62.7f,6.51f,gunmetal);
+        for (float x:{9.7f,16.15f}) {
+            box({x,1.48f,-56.9f},{.34f,2.96f,5.8f},{cladding},true);
+            box({x,3.82f,-56.8f},{.17f,.74f,4.8f},{cladding},true);
+        }
+        box({12.5f,1.48f,-54.12f},{6.75f,2.96f,.30f},{gunmetal,art_.industrial_facade,.17f},true);
+        box({9.43f,3.94f,-67.6f},{.17f,.78f,4.29f},{cladding},true);
+        box({9.43f,3.94f,-62.18f},{.17f,.78f,.76f},{cladding},true);
+        box({17.17f,3.94f,-69.24f},{.17f,.78f,1.08f},{cladding},true);
+        box({17.17f,3.94f,-62.19f},{.17f,.78f,.78f},{cladding},true);
+        for (float z:{-68.62f,-62.72f}) box({19.53f,4.94f,z},{4.53f,2.78f,.27f},{gunmetal},true);
+        box({21.92f,4.94f,-65.7f},{.27f,2.78f,5.86f},{gunmetal},true);
+        for (float z:{-67.76f,-63.38f})
+            box({17.33f,4.94f,z},{.27f,2.78f,1.6f},{gunmetal},true);
+        box({17.33f,6.13f,-65.6f},{.27f,.47f,3.94f},{gunmetal},true);
+        door(relay_archive_point,2.90f,true);
+        auto &archive=city.actions.back();
+        archive.label="Concealed NEXUS archive";
+        archive.required_token=above_scan;
+        archive.discover_site=relay_archive_index;
+        const auto transmission=mesh(art_.armor,relay_cache_point,{.47f,.29f,.38f},{cyan,{},.98f});
+        attach_action(city,{Use::Cache,relay_cache_point,"Recover NEXUS transmission",
+            "NEXUS transmission recovered. Return to a checkpoint.",0,above_transmission,false,false,0,above_scan},transmission);
+        box({20.77f,3.87f,-66.05f},{.73f,.64f,.68f},{cladding},true);
+        city.relay_light=mesh(art_.box,{19.8f,6.06f,-65.64f},{2.7f,.12f,.19f},{cyan,{},.21f});
+        attach_action(city,{Use::Terminal,{20.63f,4.67f,-67.38f},"Read transmission notes",
+            "2087 / The evacuation orders carried a fourth signal. NEXUS deleted the witness list."});
+
+        const auto panel=[&](Vec3 point,Use kind,std::string_view label,std::string_view message,
+                             std::size_t target=0,unsigned gate=64) {
+            box(point-Vec3{0,.63f,0},{.55f,1.10f,.45f},{cladding},true);
+            const auto screen=mesh(art_.armor,point,{.61f,.36f,.26f},{safety,{},.89f});
+            attach_action(city,{kind,point,label,message,target,0,false,false,0,gate},screen);
+        };
+        panel(relay_brief_point,Use::RelayBrief,"Read restricted COMMS dispatch","Climb the marked maintenance ladder. Inspect the mast, then cross the roof.");
+        panel(relay_mast_point,Use::RelayMast,"Inspect the relay mast","NEXUS mirrored the signal. Jump the gap and use cover at the security console.",0,above_brief);
+        city.circuits.push_back({1,2719,above_hack,2,true});
+        panel(relay_terminal_point,Use::Hack,"Hack the rooftop security console",
+              "Camera disabled, Watcher jammed temporarily, and service lift powered.",0,above_mast);
+        city.circuits.push_back({0,817,service_power,1,false});
+        panel({19.2f,1.14f,-53.1f},Use::Hack,"Decode the service log",
+              "Service log decrypted. The original relay transmitters were built for evacuation.",1);
+        city.circuits.push_back({2,2157,roof_cache,1,false});
+        panel({19.2f,4.70f,-67.5f},Use::Hack,"Decode the encrypted roof cache",
+              "Rooftop cache decoded. Spare energy cell and upgrade credit recovered.",2,above_transmission);
+        for (float x:{11.93f,13.07f}) box({x,1.94f,-53.74f},{.09f,3.91f,.10f},{safety,{},.69f});
+        for (int i=0;i<12;++i) box({12.5f,.20f+static_cast<float>(i)*.28f,-53.74f},
+                                      {1.12f,.075f,.12f},{safety,{},.57f});
+        city.ladders.push_back({relay_ladder_point,{12.5f,3.485f,-53.05f},{12.5f,3.485f,-54.82f}});
+        attach_action(city,{Use::Ladder,relay_ladder_point+Vec3{0,1,0},"Climb maintenance ladder",{},0});
+        attach_action(city,{Use::Ladder,{12.5f,4.60f,-54.59f},"Descend maintenance ladder",{},0,1});
+        box({12.5f,3.49f,-59.70f},{4.2f,.042f,.18f},{safety,{},.93f});
+        box({12.5f,3.59f,-62.02f},{4.2f,.042f,.18f},{cyan,{},.87f});
+        box({11.03f,4.10f,-64.8f},{1.46f,1.10f,.90f},{cladding},true);
+        box({14.20f,4.04f,-66.5f},{1.64f,.98f,.86f},{cladding},true);
+        box({14.20f,4.55f,-66.5f},{1.66f,.081f,.90f},{safety,{},.72f});
+        city.relay_camera=mesh(art_.armor,{12.1f,6.12f,-68.9f},{.43f,.32f,.49f},{Rgb{255,83,91},{},.95f});
+        box({12.1f,4.84f,-69.23f},{.18f,2.57f,.18f},{cladding},true);
+        box({12.5f,2.61f,-53.82f},{4.41f,.57f,.09f},{{229,243,252},art_.sign,.88f});
+        // The service lift uses the standard car and gate colliders.
+        const float wall=9.52f,z=-64, top_deck=3.55f;
+        const Bounds shaft{{wall-3.12f,0,z-1.30f},{wall+.03f,6.08f,z+1.30f}};
+        for (float side:{-1.f,1.f}) box({wall-1.54f,2.71f,z+side*1.41f},{3.45f,5.51f,.23f},{gunmetal},true);
+        box({wall-3.23f,2.71f,z},{.22f,5.51f,2.86f},{gunmetal},true);
+        const auto platform=mesh(art_.box,{wall-1.54f,ground_level-.095f,z},{3.13f,.19f,2.60f},{cyan,{},.61f});
+        std::array<lam::Entity,2> gates{};
+        const auto lift=city.lifts.size();
+        for (unsigned level=0;level<2;++level) {
+            const float y=level==0 ? ground_level:top_deck;
+            gates[level]=mesh(art_.box,{wall,y+1.37f,z},{.21f,2.74f,2.6f},{gunmetal});
+            world_.get<MeshInstance>(gates[level]).visible=level!=0;
+            attach_action(city,{Use::CallLift,{wall+.54f,y+1.23f,z+1.08f},"Call relay service lift",{},lift,level,false,false,0,above_hack});
+            attach_action(city,{Use::RideLift,{wall-1.67f,y+1.24f,z},"Operate relay service lift",{},lift,level,false,false,0,above_hack});
+        }
+        city.lifts.push_back({Lift{.shaft=shaft,.upper=top_deck},platform,gates});
+    }
+
     City city;
 private:
     lam::World &world_;
@@ -571,6 +654,7 @@ City build_city(lam::World &world, const Art &art,bool practice,bool expand) {
         district.box({81.5f,2.5f,-1},{1,5,174},{gunmetal},true);
     }
     install_interiors(world,art,district.city);
+    if (expand) district.communications_route();
     district.city.collision.build(district.city.solids);
     return std::move(district.city);
 }

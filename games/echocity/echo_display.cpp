@@ -136,6 +136,7 @@ void draw_echo_world(const EchoVision &vision,const lam::three::PerspectiveView 
         const int segments=quality==Quality::Low ? 32:64;
         ring(origin-Vec3{0,.86f,0},radius,segments,Fade(cyan,.78f*sweep*opacity));
         ring(origin-Vec3{0,.83f,0},radius*.83f,segments,Fade(cyan,.42f*sweep*opacity));
+        ring(origin-Vec3{0,.70f,0},radius*.95f,segments/2,Fade(purple,.54f*sweep*opacity));
         if (quality!=Quality::Low) {
             for (int i=0;i<20;++i) {
                 const float angle=static_cast<float>(i)*2.f*std::numbers::pi_v<float>/20.f;
@@ -167,10 +168,12 @@ unsigned draw_echo_markers(const EchoVision &vision,const SecurityCrew &crew,con
     for (const auto &hit:vision.hits()) {
         if (!vision.reached(hit) || (hit.token<64 && expedition.taken(hit.token))) continue;
         auto point=hit.point;
+        float awareness=0;
         if (hit.kind==ScanKind::Enemy) {
             const auto &robot=crew.roster()[hit.id];
             if (robot.outlined<=0) continue;
             ++enemies;
+            awareness=std::clamp(robot.awareness,0.f,1.f);
             point=robot.position+Vec3{0,robot.kind==RobotKind::Watcher ? .55f:1.86f,0};
         }
         if (dot(point-view.eye,forward)<.45f) continue;
@@ -180,6 +183,11 @@ unsigned draw_echo_markers(const EchoVision &vision,const SecurityCrew &crew,con
         const auto color=Fade(tint,vision.opacity());
         DrawPolyLines(screen,4,9,0,color);
         DrawText(glyph,static_cast<int>(screen.x)-3,static_cast<int>(screen.y)-5,10,color);
+        if (hit.kind==ScanKind::Enemy) {
+            const int x=static_cast<int>(screen.x)-12,y=static_cast<int>(screen.y)+13;
+            DrawRectangle(x,y,24,2,Fade(grey,.32f*vision.opacity()));
+            DrawRectangle(x,y,static_cast<int>(24*awareness),2,color);
+        }
         const float dx=screen.x-static_cast<float>(width)*.5f,dy=screen.y-static_cast<float>(height)*.5f;
         if (dx*dx+dy*dy<110.f*110.f && !hit.label.empty())
             DrawText(hit.label.data(),static_cast<int>(screen.x)+13,static_cast<int>(screen.y)-5,11,color);

@@ -38,6 +38,7 @@ public:
     bool active() const { return age_<sweep_seconds+tuning_.duration; }
     float cooldown() const { return cooldown_; }
     float age() const { return age_; }
+    const EchoTuning &tuning() const { return tuning_; }
     Vec3 origin() const { return origin_; }
     std::span<const ScanHit> hits() const { return std::span(hits_).first(count_); }
 private:

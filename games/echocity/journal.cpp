@@ -12,7 +12,7 @@ std::optional<Vec3> action_point(std::span<const Action> actions,Use kind) {
 }
 
 std::string_view journal_title(TrackedMission mission) {
-    return std::array<std::string_view,4>{"ASTER RECOVERY","SILENT INFILTRATION","THE FORGOTTEN SIGNAL","BLACKOUT RELAY"}
+    return std::array<std::string_view,5>{"ASTER RECOVERY","SILENT INFILTRATION","THE FORGOTTEN SIGNAL","BLACKOUT RELAY","ABOVE THE SILENCE"}
         [static_cast<std::size_t>(mission)];
 }
 
@@ -55,6 +55,14 @@ Objective journal_objective(TrackedMission mission,const Expedition &state,const
             if (!state.taken(blackout_recorder)) return {"Open the service hatch. Evade the Sentinel and recover the recorder",blackout_gate_point};
             if (!state.taken(blackout_complete)) return {"Climb the escape stairs and use the egress checkpoint",landmarks[egress_checkpoint_index].location};
             return {"Recorder delivered. Rainline shortcut mapped.",{}};
+        case TrackedMission::Above:
+            if (!state.taken(above_brief)) return {"Read the restricted communications dispatch in Signal Heights",relay_brief_point};
+            if (!state.taken(above_mast)) return {"Climb the amber ladder and inspect the mast",relay_mast_point};
+            if (!state.taken(above_hack)) return {"Jump the rooftop gap, break surveillance, and hack the relay",relay_terminal_point};
+            if (!state.taken(above_scan)) return {"Scan the east maintenance wall with Echo Vision",relay_archive_point};
+            if (!state.taken(above_transmission)) return {"Open the archive and recover the NEXUS transmission",relay_cache_point};
+            if (!state.taken(above_complete)) return {"Upload the NEXUS transmission at a checkpoint",return_point};
+            return {"Transmission uploaded",{} };
     }
     return {};
 }

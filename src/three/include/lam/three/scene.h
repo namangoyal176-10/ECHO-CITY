@@ -72,6 +72,7 @@ struct CharacterSettings {
 
 float body_height(const CharacterBody &body, const CharacterSettings &settings);
 bool overlaps(Bounds a, Bounds b);
+Vec3 sweep_character_box(Vec3 feet,float radius,float height,Vec3 movement,std::span<const Bounds> solids);
 void step_character(CharacterBody &body, const CharacterSettings &settings, CharacterInput input,
                     float yaw, float seconds, std::span<const Bounds> solids);
 

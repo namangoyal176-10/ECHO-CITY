@@ -553,7 +553,7 @@ TEST_CASE("facility interiors and road surfaces follow streaming and weather bud
     CHECK_FALSE(world.alive(furniture));
     CHECK(world.alive(road));
     CHECK(world.get<MeshInstance>(road).material.tint.r==65);
-    REQUIRE(city.lifts.size()==3);
+    REQUIRE(city.lifts.size()==4);
     auto &lift=city.lifts.front().motion;
     auto landing=city.solids;
     landing.push_back(lift.deck());
@@ -644,4 +644,91 @@ TEST_CASE("Blackout Relay connects the authored door, Echo puzzle, reward, and s
     REQUIRE(previous);
     CHECK(previous->expedition.tracked==TrackedMission::Aster);
     CHECK_FALSE(parse_progress("ECHO_PROGRESS_4 0 0 0 0 0 0 1 0 0 0 9"));
+}
+
+TEST_CASE("Above the Silence has a climbable two-way route and a gated transmission") {
+    Fixture fixture(false,true);
+    const auto &city=fixture.city;
+    REQUIRE(city.ladders.size()==1);
+    const auto ladder=city.ladders.front();
+    constexpr float step=1.f/60;
+    constexpr CharacterSettings settings{.gravity=22.f,.jump_speed=7.8f,.step_height=.31f};
+    CharacterBody player{ladder.base,{},true};
+    Parkour parkour;
+    REQUIRE(parkour.start_ladder(ladder,player,false,settings,city.solids));
+    for (int i=0;i<150 && parkour.guided();++i) parkour.tick(player,settings,1.f/60,false,city.solids);
+    REQUIRE(player.grounded);
+    CHECK(player.feet.y==doctest::Approx(ladder.landing.y));
+    REQUIRE(parkour.start_ladder(ladder,player,true,settings,city.solids));
+    for (int i=0;i<150 && parkour.guided();++i) parkour.tick(player,settings,1.f/60,false,city.solids);
+    REQUIRE(player.grounded);
+    REQUIRE(parkour.start_ladder(ladder,player,false,settings,city.solids));
+    for (int i=0;i<150 && parkour.guided();++i) parkour.tick(player,settings,1.f/60,false,city.solids);
+    REQUIRE(walk(player,{12.5f,3.45f,-59.35f},city.solids));
+    for (int i=0;i<41;++i)
+        step_character(player,settings,{.forward=1.f,.jump=i==0},0,1.f/60,city.solids);
+    REQUIRE(player.grounded);
+    CHECK(player.feet.y==doctest::Approx(3.55f));
+    CHECK(player.feet.z<-62.f);
+    REQUIRE(walk(player,{12.65f,3.55f,-63.1f},city.solids));
+    REQUIRE(walk(player,{15.95f,3.55f,-64.42f},city.solids));
+
+    Progress progress;
+    OperatorState suit;
+    const auto find=[&](const auto &pred)->const Action& {
+        const auto action=std::ranges::find_if(city.actions,pred);
+        REQUIRE(action!=city.actions.end());
+        return *action;
+    };
+    const auto &brief=find([](Action a){return a.kind==Use::RelayBrief;});
+    const auto &mast=find([](Action a){return a.kind==Use::RelayMast;});
+    const auto &terminal=find([](Action a){return a.kind==Use::Hack && a.target==0;});
+    const auto &door=find([](Action a){return a.required_token==above_scan && a.kind==Use::Door;});
+    const auto &cache=find([](Action a){return a.token==above_transmission;});
+    const auto &lift=find([](Action a){return a.kind==Use::RideLift && a.required_token==above_hack;});
+    auto &mission=progress.expedition;
+    CHECK_FALSE(mission.allowed(lift));
+    CHECK(mission.apply(mast,suit)==Reply::Denied);
+    CHECK(mission.apply(brief,suit)==Reply::Granted);
+    CHECK(mission.apply(mast,suit)==Reply::Granted);
+    CHECK(mission.allowed(terminal));
+    const auto selected=select_action(city.actions,mission,player.feet,0,city.solids);
+    REQUIRE(selected);
+    CHECK(&city.actions[*selected]==&terminal);
+    CHECK_FALSE(discover_echo_site(mission,progress.exploration,door));
+    CHECK(mission.award(above_hack,2));
+    CHECK(mission.allowed(lift));
+    CHECK_FALSE(mission.allowed(door));
+    CHECK(discover_echo_site(mission,progress.exploration,door));
+    CHECK(mission.allowed(door));
+    auto gate=city.doors[door.target].motion;
+    auto closed=city.solids;
+    closed.push_back(gate.collider());
+    auto blocked=player;
+    REQUIRE(walk(blocked,{16.67f,3.55f,-65.6f},closed));
+    for (int i=0;i<40;++i) step_character(blocked,settings,{.right=1},0,step,closed);
+    CHECK(blocked.feet.x<17.3f);
+    gate.open=true;
+    for (int i=0;i<60;++i) gate.step(step,blocked.feet);
+    REQUIRE(gate.opening==1.f);
+    REQUIRE(walk(player,{16.67f,3.55f,-65.6f},city.solids));
+    REQUIRE(walk(player,{19.65f,3.55f,-65.6f},city.solids));
+    const auto recovered=select_action(city.actions,mission,player.feet,-1.5707963f,city.solids);
+    REQUIRE(recovered);
+    CHECK(&city.actions[*recovered]==&cache);
+    CHECK(mission.apply(cache,suit)==Reply::Pickup);
+
+    auto car=city.lifts[lift.target].motion;
+    CharacterBody rider{{7.95f,ground_level,-64},{},true};
+    REQUIRE(car.depart(rider.feet));
+    for (int i=0;i<180;++i) car.step(step,rider);
+    REQUIRE(car.at(1));
+    CHECK(rider.feet.y==doctest::Approx(3.55f));
+    auto upper=city.solids;
+    upper.push_back(car.deck());
+    REQUIRE(walk(rider,{10.5f,3.55f,-64},upper));
+    CHECK(mission.apply(Action{Use::Checkpoint,checkpoint,"Checkpoint"},suit)==Reply::Complete);
+    CHECK(mission.taken(above_complete));
+    CHECK(mission.abilities.credits==7);
+    CHECK(mission.apply(Action{Use::Checkpoint,checkpoint,"Checkpoint"},suit)==Reply::Checkpoint);
 }

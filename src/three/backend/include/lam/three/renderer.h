@@ -77,6 +77,8 @@ public:
     Renderer &operator=(const Renderer &) = delete;
 
     MeshId add_mesh(std::span<const Vertex> triangles,float minimum_radius=0);
+    // The returned view is valid until a mesh is added or released. Keep edits within the original bounds.
+    std::span<Vertex> mesh_vertices(MeshId mesh);
     bool update_mesh(MeshId mesh,std::span<const Vertex> triangles);
     void release_mesh(MeshId mesh);
     TextureId checker_texture(std::string_view name, Rgb a, Rgb b);

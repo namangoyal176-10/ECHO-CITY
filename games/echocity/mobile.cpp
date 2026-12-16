@@ -36,6 +36,16 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::Interact,panel-65*s,bottom-159*s,65,65);
         add(A::Echo,panel-138*s,bottom-159*s,65,65);
         add(A::Sprint,safe.x+187*s,bottom-78*s,65,57);
+        add(A::Ability,safe.x+260*s,bottom-78*s,65,57);
+    } else if (screen==TouchScreen::Abilities || screen==TouchScreen::Circuit) {
+        add(A::Pause,right-109*s,safe.y+15*s,92,47);
+        const bool circuit=screen==TouchScreen::Circuit;
+        const unsigned cols=circuit ? 4u:2u, count=circuit ? 4u:6u;
+        const float width=circuit ? 91.f:192.f;
+        const float cx=safe.x+safe.width*.5f,cy=safe.y+safe.height*.5f;
+        for (unsigned i=0;i<count;++i)
+            add(operation_buttons[i],cx+(static_cast<float>(i%cols)-static_cast<float>(cols)*.5f)*(width+8)*s,
+                cy+(-18.f+53.f*static_cast<float>(i/cols))*s,width,44);
     } else if (screen==TouchScreen::Pause) {
         const float left=safe.x+safe.width*.5f-178*s,top=safe.y+safe.height*.5f-115*s;
         add(A::Resume,left,top,172,50);
@@ -70,7 +80,7 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::Pause,right-110*s,safe.y+15*s,92,50);
         const float cx=safe.x+safe.width*.5f,cy=safe.y+safe.height*.5f;
         for (std::size_t i=0;i<journal_buttons.size();++i)
-            add(journal_buttons[i],cx-270*s,cy-84*s+static_cast<float>(i)*55*s,184,44);
+            add(journal_buttons[i],cx-270*s,cy-100*s+static_cast<float>(i)*46*s,184,38);
     } else if (screen==TouchScreen::Camera) {
         const float left=safe.x+safe.width*.5f-178*s,top=safe.y+safe.height*.5f-62*s;
         constexpr std::array controls{A::Sensitivity,A::Vertical,A::Invert,A::Smooth,A::Boom,A::DeadZone};
@@ -87,6 +97,7 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
             const float cx=safe.x+safe.width*.5f, cy=safe.y+safe.height*.5f;
             add(A::Health,cx-146*s,cy+30*s,140,51);
             add(A::Energy,cx+6*s,cy+30*s,140,51);
+            add(A::Ability,cx-70*s,cy+88*s,140,43);
         }
     }
     return layout;

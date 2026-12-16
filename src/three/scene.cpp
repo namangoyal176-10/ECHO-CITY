@@ -102,6 +102,30 @@ bool overlaps(Bounds a, Bounds b) {
            a.min.z < b.max.z && a.max.z > b.min.z;
 }
 
+Vec3 sweep_character_box(Vec3 feet,float radius,float height,Vec3 movement,std::span<const Bounds> solids) {
+    // Sweep the entire translating volume against expanded bounds. A ground plane
+    // merely touching the feet must not block lateral movement.
+    float allowed=1.f;
+    for (const auto box:solids) {
+        const auto low=coordinates(box.min-Vec3{radius,height,radius});
+        const auto high=coordinates(box.max+Vec3{radius,0,radius});
+        const auto origin=coordinates(feet), delta=coordinates(movement);
+        float entry=0,exit=1;
+        for (std::size_t axis=0;axis<3;++axis) {
+            if (std::abs(delta[axis])<.000001f) {
+                if (origin[axis]<=low[axis]+.0001f || origin[axis]>=high[axis]-.0001f) { exit=-1; break; }
+                continue;
+            }
+            const float a=(low[axis]-origin[axis])/delta[axis], b=(high[axis]-origin[axis])/delta[axis];
+            entry=std::max(entry,std::min(a,b));
+            exit=std::min(exit,std::max(a,b));
+            if (entry>=exit) break;
+        }
+        if (entry<exit) allowed=std::min(allowed,std::max(0.f,entry-.0001f));
+    }
+    return movement*allowed;
+}
+
 void step_character(CharacterBody &body, const CharacterSettings &settings, CharacterInput input,
                     float yaw, float seconds, std::span<const Bounds> solids) {
     if (seconds <= 0) return;

@@ -2,23 +2,24 @@
 
 #include "art.h"
 #include "character_style.h"
-#include "gameplay.h"
+#include "operations.h"
 #include "exploration.h"
 #include "skeleton.h"
 
 namespace echo {
 
 enum class SuitClip : std::uint8_t { Idle, Walk, Backward, Left, Right, Run, Sprint, Crouch, CrouchWalk,
-                                    Jump, Land, Turn, Door, Pickup, Echo, Damage, Defeat, Recover, Count };
+                                    Jump, Land, Turn, Door, Pickup, Echo, Damage, Defeat, Recover, Climb, Vault, Slide, Dodge, Hack, Shield, Ledge, RoofLand, Count };
 
 inline constexpr std::array<const char *,static_cast<std::size_t>(SuitClip::Count)> suit_clip_names{
     "idle","walk_forward","walk_backward","strafe_left","strafe_right","run","sprint","crouch","crouch_walk",
-    "jump","land","turn","door","pickup","echo","damage","defeat","recover"};
+    "jump","land","turn","door","pickup","echo","damage","defeat","recover","climb","vault","slide","dodge","hack","shield","ledge","roof_land"};
 
 struct LocomotionPose {
     lam::three::Vec3 local_velocity;
     bool grounded=false, crouched=false, sprinting=false;
     float turn_speed=0;
+    Traversal traversal=Traversal::Ground;
 };
 
 SuitClip locomotion_clip(LocomotionPose motion);
@@ -51,6 +52,7 @@ struct RavenPose {
     bool visible;
     float ground;
     Quality quality;
+    Traversal traversal=Traversal::Ground;
     float distance=0;
 };
 
@@ -70,7 +72,7 @@ private:
     struct Surface {
         lam::Entity entity{};
         lam::three::MeshId mesh{};
-        std::vector<lam::three::Vertex> indexed,triangles;
+        std::vector<lam::three::Vertex> indexed;
     };
     void update(lam::World &world,lam::three::Renderer &renderer,const RavenPose &frame,bool preview);
 

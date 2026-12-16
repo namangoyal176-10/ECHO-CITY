@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gameplay.h"
+#include "operations.h"
 #include "exploration.h"
 
 #include <optional>
@@ -8,7 +9,7 @@
 
 namespace echo {
 
-enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus, SignalRelay, SignalCard, Fragment, DistrictCard, BlackoutNotice, BlackoutPower };
+enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus, SignalRelay, SignalCard, Fragment, DistrictCard, BlackoutNotice, BlackoutPower, Ladder, RelayBrief, RelayMast, Hack };
 enum class SignalStage : std::uint8_t { Trace, ScanRoute, FindCard, RecoverFragment, ReturnFragment, Complete };
 enum class NexusStage : std::uint8_t { ReachRelay, RecoverModule, ReturnModule, Complete };
 enum class Mission : std::uint8_t { FindCard, RecoverData, ReturnData, Complete };
@@ -60,15 +61,21 @@ inline constexpr unsigned blackout_notice=46, blackout_power=47, blackout_scan=4
 inline constexpr Vec3 blackout_dispatch_point{-7,1.3f,12}, blackout_power_point{15.1f,-2.72f,57.3f},
                       blackout_gate_point{47.9f,-2.85f,65.1f}, blackout_recorder_point{56.4f,-2.91f,65.8f};
 
-enum class TrackedMission : std::uint8_t { Aster, Infiltration, Signal, Blackout };
+inline constexpr unsigned above_brief=51, above_mast=52, above_hack=53, above_scan=54,
+                          above_transmission=55, above_complete=56, service_power=57, roof_cache=58;
+inline constexpr Vec3 relay_brief_point{12.5f,1.15f,-50.8f},relay_ladder_point{12.5f,0,-53.05f},
+                      relay_mast_point{14.25f,4.6f,-56.2f},relay_terminal_point{15.85f,4.70f,-65.6f},
+                      relay_archive_point{17.3f,4.70f,-65.6f},relay_cache_point{20.5f,4.33f,-65.6f};
+enum class TrackedMission : std::uint8_t { Aster, Infiltration, Signal, Blackout, Above };
 inline constexpr std::array tracked_missions{TrackedMission::Aster,TrackedMission::Infiltration,
-                                             TrackedMission::Signal,TrackedMission::Blackout};
+                                             TrackedMission::Signal,TrackedMission::Blackout,TrackedMission::Above};
 
 struct Expedition {
     std::uint64_t collected=0;
     std::uint32_t buildings=0;
     Mission mission=Mission::FindCard;
     TrackedMission tracked=TrackedMission::Aster;
+    AbilityProgress abilities;
     NexusStage nexus=NexusStage::ReachRelay;
     SignalStage signal=SignalStage::Trace;
     unsigned recovered=0, health_supplies=0, energy_supplies=0;
@@ -85,6 +92,7 @@ struct Expedition {
         if (action.signal_gate==2) return signal>=SignalStage::RecoverFragment;
         return action.nexus_access ? nexus!=NexusStage::ReachRelay:(!action.restricted || has_card());
     }
+    bool award(unsigned token,unsigned credits);
     bool consume(Use kind,OperatorState &operator_state);
     Reply apply(const Action &action,OperatorState &operator_state,bool quiet=true);
 };
@@ -100,6 +108,7 @@ struct Lift {
     Bounds shaft;
     float platform=ground_level;
     unsigned target=0;
+    float upper=upper_level;
 
     bool at(unsigned floor) const;
     bool moving() const;
@@ -110,6 +119,8 @@ struct Lift {
     Bounds deck() const;
     Bounds landing_gate(unsigned floor) const;
     Bounds car_gate() const;
+private:
+    float landing(unsigned floor) const { return floor==0 ? ground_level:upper; }
 };
 
 struct Progress {

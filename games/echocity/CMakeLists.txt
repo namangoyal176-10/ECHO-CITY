@@ -10,7 +10,7 @@ lam_target_defaults(echocity_characters)
 
 lam_add_game(NAME EchoCity SOURCES main.cpp echo_display.cpp mobile_ui.cpp crew.cpp city.cpp city_expansion.cpp interior_city.cpp art.cpp raven.cpp interface.cpp soundscape.cpp
   DEPS lam_three_rl lam_platform raylib echocity_characters
-  SIM_LIBRARY echocity_sim SIM_SOURCES character_style.cpp gameplay.cpp exploration.cpp audio_model.cpp interiors.cpp journal.cpp security.cpp echo_vision.cpp mobile.cpp save_writer.cpp SIM_DEPS lam_three)
+  SIM_LIBRARY echocity_sim SIM_SOURCES character_style.cpp gameplay.cpp operations.cpp exploration.cpp audio_model.cpp interiors.cpp journal.cpp security.cpp echo_vision.cpp mobile.cpp save_writer.cpp SIM_DEPS lam_three)
 target_include_directories(echocity_sim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(LAM_BUILD_TESTS)
   add_test(NAME echocity_rig_smoke COMMAND EchoCity --headless --step --smoke --include-pose --frames 180 --mute)
@@ -20,6 +20,7 @@ if(LAM_BUILD_TESTS)
   add_test(NAME echocity_headless COMMAND EchoCity --headless --smoke --frames 180)
   add_test(NAME echocity_echo_smoke COMMAND EchoCity --headless --echo-smoke --frames 150)
   set_tests_properties(echocity_headless echocity_echo_smoke PROPERTIES LABELS "three;smoke" TIMEOUT 15)
+  lam_add_test(MODULE three NAME echocity_operations_tests SOURCES tests/operations_test.cpp DEPS echocity_sim)
   lam_add_test(MODULE three NAME echocity_gameplay_tests SOURCES tests/gameplay_test.cpp DEPS echocity_sim)
   lam_add_test(MODULE three NAME echocity_mobile_tests SOURCES tests/mobile_test.cpp DEPS echocity_sim)
 

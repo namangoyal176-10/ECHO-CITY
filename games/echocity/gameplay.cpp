@@ -22,7 +22,7 @@ bool apply_damage(OperatorState &state,Damage damage) {
 }
 
 MovementEvents update_operator(OperatorState &raven, CharacterBody &body, const CharacterSettings &settings,
-                               CharacterInput input, float yaw, float dt, std::span<const Bounds> solids, Vec3 respawn) {
+                               CharacterInput input, float yaw, float dt, std::span<const Bounds> solids, Vec3 respawn, float landing_damage_scale) {
     if (dt <= 0) return {};
     raven.jump_buffer = input.jump ? .12f : std::max(0.0f, raven.jump_buffer - dt);
     raven.recovery = std::max(0.0f, raven.recovery - dt);
@@ -64,7 +64,8 @@ MovementEvents update_operator(OperatorState &raven, CharacterBody &body, const 
         events.landed = true;
         events.impact = fall_speed;
         raven.landing = std::clamp(fall_speed * .075f, 0.f, 1.f);
-        raven.health = std::max(0.0f, raven.health - std::max(0.0f, fall_speed - 8.8f) * 7.f);
+        const float control=input.crouch ? .55f:1.f;
+        apply_damage(raven,{std::max(0.f,fall_speed-8.8f)*7.f*control*landing_damage_scale});
     }
     if (body.feet.y < -12.f || raven.health == 0) {
         body = {respawn};

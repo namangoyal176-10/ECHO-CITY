@@ -10,7 +10,7 @@ class SecurityCrew {
 public:
     static constexpr std::size_t population=9;
     void create(lam::World &world,const City &city,const Art &art,bool models);
-    float step(const City &city,PlayerContact player,float seconds,Soundscape &audio);
+    float step(const City &city,PlayerContact player,float seconds,Soundscape &audio,bool relay_jammed=false);
     void pose(lam::World &world,Vec3 player,double time);
     void reset();
     void noise(Vec3 position,NoiseKind kind) { noises_.emit(position,kind); }

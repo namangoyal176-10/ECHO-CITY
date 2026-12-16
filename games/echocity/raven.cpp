@@ -16,8 +16,8 @@ constexpr bool uses_stride(SuitClip clip) {
 constexpr int gesture_priority(SuitClip clip) {
     if (clip==SuitClip::Defeat || clip==SuitClip::Recover) return 4;
     if (clip==SuitClip::Damage) return 3;
-    if (clip==SuitClip::Echo) return 2;
-    if (clip==SuitClip::Door || clip==SuitClip::Pickup || clip==SuitClip::Land) return 1;
+    if (clip==SuitClip::Echo || clip==SuitClip::Hack || clip==SuitClip::Shield) return 2;
+    if (clip==SuitClip::Door || clip==SuitClip::Pickup || clip==SuitClip::Land || clip==SuitClip::RoofLand) return 1;
     return 0;
 }
 
@@ -41,6 +41,14 @@ bool helmet_visible(std::string_view material,CharacterStyle style) {
 }
 
 SuitClip locomotion_clip(LocomotionPose m) {
+    switch (m.traversal) {
+        case Traversal::Ladder: return SuitClip::Climb;
+        case Traversal::Hang: return SuitClip::Ledge;
+        case Traversal::Mantle: case Traversal::Vault: return SuitClip::Vault;
+        case Traversal::Slide: return SuitClip::Slide;
+        case Traversal::Dodge: return SuitClip::Dodge;
+        case Traversal::Ground: break;
+    }
     if (!m.grounded) return SuitClip::Jump;
     const float speed2=m.local_velocity.x*m.local_velocity.x+m.local_velocity.z*m.local_velocity.z;
     if (m.crouched) return speed2>.12f ? SuitClip::CrouchWalk:SuitClip::Crouch;
@@ -103,7 +111,9 @@ const SkeletonPose &CharacterAnimator::advance(const SkeletalAsset &asset,Locomo
     const float length=asset.clips[active].length;
     time_+=dt;
     const float phase=uses_stride(current_) ? std::fmod(std::max(stride,0.f),turn)/turn*length :
-        current_==SuitClip::Jump ? std::clamp(time_,0.f,length*.63f):std::fmod(time_,length);
+        current_==SuitClip::Jump ? std::min(time_,length*.63f):
+        current_==SuitClip::Vault || current_==SuitClip::Slide || current_==SuitClip::Dodge ?
+        std::min(time_,length):std::fmod(time_,length);
     sample_clip(asset,active,phase,base_);
     if (current_==SuitClip::Turn && motion.turn_speed<0) {
         for (std::size_t i=0;i<asset.joints.size();++i) {
@@ -111,7 +121,7 @@ const SkeletonPose &CharacterAnimator::advance(const SkeletalAsset &asset,Locomo
             base_[i].rotation.z=-base_[i].rotation.z;
         }
     }
-    blend_=std::min(1.f,blend_+dt/.17f);
+    blend_=std::min(1.f,blend_+dt/(motion.traversal==Traversal::Ground ? .17f:.09f));
     if (blend_<1) {
         const float curve=blend_*blend_*(3.f-2.f*blend_);
         for (std::size_t i=0;i<asset.joints.size();++i)
@@ -127,7 +137,7 @@ const SkeletonPose &CharacterAnimator::advance(const SkeletalAsset &asset,Locomo
         return result_;
     }
     sample_clip(asset,overlay,gesture_time_,sample_);
-    const bool full_body=*gesture_==SuitClip::Defeat || *gesture_==SuitClip::Recover || *gesture_==SuitClip::Land;
+    const bool full_body=*gesture_==SuitClip::Defeat || *gesture_==SuitClip::Recover || *gesture_==SuitClip::Land || *gesture_==SuitClip::RoofLand;
     const float strength=*gesture_==SuitClip::Defeat ? std::min(gesture_time_/.10f,1.f):
         *gesture_==SuitClip::Recover ? std::min((duration-gesture_time_)/.17f,1.f):
         std::min({gesture_time_/.10f,(duration-gesture_time_)/.16f,1.f});
@@ -157,9 +167,9 @@ bool Raven::create(lam::World &world,Renderer &renderer,const Art &art) {
     for (const auto &skin:asset_->surfaces) {
         auto &surface=surfaces_.emplace_back();
         surface.indexed.resize(skin.vertices.size());
-        surface.triangles.resize(skin.indices.size());
-        deform_surface(skin,matrices_,surface.indexed,surface.triangles);
-        surface.mesh=renderer.add_mesh(surface.triangles,2.46f);
+        std::vector<Vertex> triangles(skin.indices.size());
+        deform_surface(skin,matrices_,surface.indexed,triangles);
+        surface.mesh=renderer.add_mesh(triangles,2.46f);
         surface.entity=world.create();
         world.add<Transform3D>(surface.entity);
         world.add<MeshInstance>(surface.entity,MeshInstance{surface.mesh,suit_material(skin,style_),false});
@@ -192,18 +202,20 @@ void Raven::update(lam::World &world,Renderer &renderer,const RavenPose &frame,b
     const float yaw_delta=std::remainder(frame.yaw-previous_yaw_,turn);
     previous_yaw_=frame.yaw;
     const auto velocity=rotate(frame.body.velocity,{0,-frame.yaw,0});
-    const float rate=preview ? 30.f:frame.distance>35 ? 12.f:frame.quality==Quality::Low ? 22.f:
+    const bool resting=frame.body.grounded && frame.traversal==Traversal::Ground &&
+        dot(velocity,velocity)<.09f && std::abs(yaw_delta)<.008f && !animator_.active_gesture();
+    const float rate=preview ? 30.f:resting ? 15.f:frame.distance>35 ? 12.f:frame.quality==Quality::Low ? 22.f:
         frame.quality==Quality::Medium ? 30.f:45.f;
     const bool refresh=frame.visible && (!skinned_ || switched || style_.helmet!=applied_style_.helmet || pending_time_+.0001f>=1.f/rate);
     if (refresh) {
         const auto &pose=(preview ? preview_animator_:animator_).advance(*asset_,
             {velocity,frame.body.grounded,frame.body.crouched,frame.state.sprinting,
-             switched ? 0.f:yaw_delta/std::max(frame.dt,.016f)},frame.state.stride,pending_time_);
+             switched ? 0.f:yaw_delta/std::max(frame.dt,.016f),frame.traversal},frame.state.stride,pending_time_);
         skin_character(*asset_,pose,matrices_);
         pending_time_=0;
         skinned_=true;
     } else if (!frame.visible && pending_time_>=.08f) {
-        animator_.advance(*asset_,{velocity,frame.body.grounded,frame.body.crouched,frame.state.sprinting},
+        animator_.advance(*asset_,{velocity,frame.body.grounded,frame.body.crouched,frame.state.sprinting,0.f,frame.traversal},
                           frame.state.stride,pending_time_);
         pending_time_=0;
     }
@@ -221,8 +233,8 @@ void Raven::update(lam::World &world,Renderer &renderer,const RavenPose &frame,b
         instance.visible=frame.visible && helmet_visible(skin.material_name,style_);
         if (!instance.visible) continue;
         if (refresh) {
-            deform_surface(skin,matrices_,surface.indexed,surface.triangles);
-            renderer.update_mesh(surface.mesh,surface.triangles);
+            deform_surface(skin,matrices_,surface.indexed,renderer.mesh_vertices(surface.mesh));
+
         }
         if (applied_style_!=style_ || refresh) {
             instance.material=suit_material(skin,style_);

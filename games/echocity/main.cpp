@@ -28,10 +28,18 @@
 #include <lam/core/platform.h>
 #include <lam/core/raylib_platform.h>
 #include <raylib.h>
+#include <rlgl.h>
+#include <numbers>
 
 namespace echo {
 namespace {
 using namespace lam::three;
+
+EchoTuning tune_echo(const AbilityProgress &progress) {
+    const auto level=[&](Ability ability) { return static_cast<float>(progress.levels[ability_index(ability)]); };
+    return EchoUpgrades{9.f*level(Ability::EchoRange),3.f*level(Ability::EchoDuration),
+                        5.f*level(Ability::EchoEfficiency)}.apply();
+}
 
 struct Player {
     CharacterBody body{checkpoint};
@@ -53,6 +61,15 @@ struct Session {
     AudioBus audio_bus=AudioBus::Master;
     Exploration exploration;
     Expedition expedition;
+    Parkour traversal;
+    SuitAbilities suit;
+    Circuit circuit;
+    std::optional<std::size_t> circuit_action;
+    std::optional<Ability> requested_ability;
+    int circuit_input=-1;
+    bool ability_menu=false;
+    float surveillance=0, relay_jam=0;
+
     SecurityCrew security;
     EchoVision vision;
     MobileTutorial tutorial;
@@ -68,6 +85,7 @@ struct Session {
     bool request_echo=false;
     bool echo_can_use=true;
     bool signal_drill=false;
+    bool relay_drill=false;
     bool echo_smoke=false;
     bool echo_spent_energy=false;
     float hit_flash=0;
@@ -91,7 +109,7 @@ struct Session {
     RenderStats stats;
     lam::Entity player;
     MenuItem selected = MenuItem::Resume;
-    float sensitivity = 1;
+    float sensitivity = 1, boom_scale=1;
     double pose_time = 0;
     float exposure=-1.f;
     unsigned light_phase=~0u;
@@ -142,6 +160,7 @@ void setup(lam::Ctx &ctx) {
     session.echo_smoke=options.has("--echo-smoke");
     session.signal_drill=options.has("--signal-drill") || session.echo_smoke;
     session.include_pose=options.has("--include-pose");
+    session.relay_drill=options.has("--relay-drill");
     const bool graphics = ctx.app().platform().has_gpu();
 #ifdef __ANDROID__
     const auto data_dir=android::storage();
@@ -209,13 +228,17 @@ void setup(lam::Ctx &ctx) {
     auto &raven=world.add<Player>(session.player);
     if (practice) raven.body.feet=raven.previous=practice_checkpoint;
     if (session.yard_drill) raven.body.feet=raven.previous={43,0,-26};
+    if (session.relay_drill && session.city.relay_installed) {
+        raven.body.feet=raven.previous={12.5f,0,-48.3f};
+        session.expedition.tracked=TrackedMission::Above;
+    }
 
     session.exploration.visit(checkpoint);
     if (session.signal_drill) {
         raven.body.feet=raven.previous=session.echo_smoke ? Vec3{38.5f,-4.f,66.6f}:Vec3{35.5f,-4.f,65.2f};
         session.exploration.visit(landmarks[4].respawn);
     }
-    if (graphics && !practice && !options.scripted() && !session.yard_drill && !session.signal_drill) {
+    if (graphics && !practice && !options.scripted() && !session.yard_drill && !session.signal_drill && !session.relay_drill) {
 #ifdef __ANDROID__
         const auto &folder=data_dir;
 #else
@@ -241,6 +264,7 @@ void setup(lam::Ctx &ctx) {
                 session.exploration=progress->exploration;
                 auto &player=world.get<Player>(session.player);
                 player.body.feet=player.previous=session.exploration.respawn();
+                session.echo_tuning=tune_echo(session.expedition.abilities);
                 for (std::size_t i=0;i<session.city.actions.size();++i) {
                     const auto &action=session.city.actions[i];
                     const auto entity=session.city.action_models[i];
@@ -302,6 +326,28 @@ void toggle_pause(lam::App &app, Session &session) {
     session.audio.emit({SoundCue::Menu,{},.48f,false});
 }
 
+void notify(Session &session,std::string_view message);
+
+void choose_ability(Session &session,unsigned index) {
+    auto &progress=session.expedition.abilities;
+    const auto ability=static_cast<Ability>(index);
+    if (index>=ability_catalog.size()) return;
+    const auto &rule=ability_catalog[index];
+    if (rule.active && progress.equipped!=ability && progress.equip(ability)) {
+        notify(session,"Ability equipped");
+    } else if (progress.upgrade(ability)) {
+        if (rule.active) progress.equip(ability);
+        notify(session,"Suit upgrade installed");
+        session.audio.emit({SoundCue::Upgrade,{},.65f,false});
+    } else {
+        notify(session,progress.levels[index]==rule.maximum ? "Ability at maximum level":"Earn more upgrade credits");
+        return;
+    }
+    session.echo_tuning=tune_echo(progress);
+    session.progress_dirty=true;
+    save_progress(session);
+}
+
 struct PlayInput {
     CharacterInput movement;
     float yaw=0,pitch=0;
@@ -320,10 +366,27 @@ void apply_play_input(Session &session,const PlayInput &commands) {
 }
 
 #ifndef __ANDROID__
+constexpr std::array operation_keys{KEY_ONE,KEY_TWO,KEY_THREE,KEY_FOUR,KEY_FIVE,KEY_SIX};
+
 void desktop_input(lam::Ctx &ctx) {
     auto &app = ctx.app();
     auto &session = ctx.res<Session>();
     if (!app.platform().has_gpu()) return;
+    if (session.circuit.active || session.ability_menu) {
+        if (IsKeyPressed(KEY_ESCAPE) || (session.ability_menu && IsKeyPressed(KEY_P))) {
+            session.circuit.active=false;
+            session.circuit_action.reset();
+            if (std::exchange(session.ability_menu,false)) toggle_pause(app,session);
+        } else {
+            const auto count=session.circuit.active ? 4u:6u;
+            for (unsigned i=0;i<count;++i) if (IsKeyPressed(operation_keys[i])) {
+                if (session.circuit.active) session.circuit_input=static_cast<int>(i);
+                else choose_ability(session,i);
+                break;
+            }
+        }
+        return;
+    }
     const bool wardrobe_hotkey=IsWindowFocused() && !app.options().hidden && !session.smoke && IsKeyPressed(KEY_F3);
     if (session.wardrobe) {
         if (wardrobe_hotkey || IsKeyPressed(KEY_ESCAPE)) {
@@ -369,13 +432,19 @@ void desktop_input(lam::Ctx &ctx) {
             }
             if (session.journal) {
                 const auto current=static_cast<unsigned>(session.expedition.tracked);
-                if (IsKeyPressed(KEY_UP)) track_mission(session,tracked_missions[(current+3u)%4u]);
-                if (IsKeyPressed(KEY_DOWN)) track_mission(session,tracked_missions[(current+1u)%4u]);
+                if (IsKeyPressed(KEY_UP)) track_mission(session,tracked_missions[(current+tracked_missions.size()-1)%tracked_missions.size()]);
+                if (IsKeyPressed(KEY_DOWN)) track_mission(session,tracked_missions[(current+1u)%tracked_missions.size()]);
                 if (IsKeyPressed(KEY_ESCAPE)) {
                     session.journal=false;
                     toggle_pause(app,session);
                 }
             } else if (IsKeyPressed(KEY_I)) session.inventory=!session.inventory;
+            if (!app.paused() && IsKeyPressed(KEY_P)) {
+                session.ability_menu=true;
+                toggle_pause(app,session);
+                if (std::exchange(session.capturing,false)) EnableCursor();
+                return;
+            }
             if (!app.paused()) {
                 session.use_health|=IsKeyPressed(KEY_H);
                 session.use_energy|=IsKeyPressed(KEY_J);
@@ -416,6 +485,9 @@ void desktop_input(lam::Ctx &ctx) {
             else EnableCursor();
         }
         if (capture) {
+            if (IsKeyPressed(KEY_LEFT_CONTROL) || IsKeyPressed(KEY_RIGHT_CONTROL)) session.requested_ability=Ability::Dodge;
+            if (IsKeyPressed(KEY_X)) session.requested_ability=Ability::Slide;
+            if (IsKeyPressed(KEY_G)) session.requested_ability=Ability::Shield;
             const auto mouse=changed ? Vector2{}:GetMouseDelta();
             const float scale=.0019f*session.sensitivity;
             apply_play_input(session,{
@@ -436,6 +508,8 @@ void desktop_input(lam::Ctx &ctx) {
 
 TouchScreen mobile_screen(const lam::App &app,const Session &session) {
     if (app.paused()) return session.pause_page;
+    if (session.circuit.active) return TouchScreen::Circuit;
+    if (session.ability_menu) return TouchScreen::Abilities;
     if (session.inventory) return TouchScreen::Inventory;
     if (session.expanded_map) return TouchScreen::Map;
     return TouchScreen::Play;
@@ -512,7 +586,20 @@ void mobile_input(lam::Ctx &ctx) {
     }
     const bool back=android::consume_back() || IsKeyPressed(KEY_BACK) || IsKeyPressed(KEY_ESCAPE);
     using A=TouchAction;
-    if (screen==TouchScreen::Pause) {
+    if (screen==TouchScreen::Circuit || screen==TouchScreen::Abilities) {
+        if (back || input.hit(A::Pause)) {
+            session.circuit.active=false;
+            session.circuit_action.reset();
+            session.ability_menu=false;
+        } else {
+            const auto option_count=screen==TouchScreen::Circuit ? 4u:6u;
+            for (unsigned i=0;i<option_count;++i) if (input.hit(operation_buttons[i])) {
+                if (screen==TouchScreen::Circuit) session.circuit_input=static_cast<int>(i);
+                else choose_ability(session,i);
+                break;
+            }
+        }
+    } else if (screen==TouchScreen::Pause) {
         if (back || input.hit(A::Resume)) toggle_pause(app,session);
         if (input.hit(A::Quit)) app.quit(0);
         if (input.hit(A::Restart)) {
@@ -612,6 +699,10 @@ void mobile_input(lam::Ctx &ctx) {
         }
     } else if (screen==TouchScreen::Inventory) {
         if (back || input.hit(A::Inventory)) session.inventory=false;
+        if (input.hit(A::Ability)) {
+            session.inventory=false;
+            session.ability_menu=true;
+        }
         session.use_health|=input.hit(A::Health);
         session.use_energy|=input.hit(A::Energy);
     } else if (screen==TouchScreen::Map) {
@@ -621,6 +712,7 @@ void mobile_input(lam::Ctx &ctx) {
         else if (input.hit(A::Inventory)) session.inventory=true;
         else if (input.hit(A::Map)) session.expanded_map=true;
         else {
+            if (input.hit(A::Ability)) session.requested_ability=session.expedition.abilities.equipped;
             const float look_scale=session.mobile.camera_scale();
             const bool look=std::hypot(input.look_x,input.look_y)>1.5f;
             const bool move=std::hypot(input.right,input.forward)>.2f;
@@ -754,12 +846,48 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
     Reply reply=Reply::None;
     const bool quiet=session.security.threat()<Detection::Detected;
     switch(action.kind) {
+        case Use::Ladder:
+            if (session.traversal.start_ladder(session.city.ladders[action.target],player.body,action.token!=0,
+                                               session.movement,near_solids(session,player.body.feet,5.f))) {
+                session.audio.emit({SoundCue::ClimbStart,action.point,.70f});
+                notify(session,"Maintenance ladder / crouch to release");
+            } else notify(session,"Stand at the amber ladder to climb");
+            break;
+        case Use::RelayBrief: case Use::RelayMast:
+            reply=session.expedition.apply(action,player.operator_state,quiet);
+            if (reply==Reply::Granted) {
+                session.progress_dirty=true;
+                track_mission(session,TrackedMission::Above);
+            }
+            notify(session,reply==Reply::Denied ? "Read the restricted COMMS dispatch first":action.message);
+            break;
+        case Use::Hack: {
+            const auto &fixture=session.city.circuits[action.target];
+            if (session.expedition.taken(fixture.token)) {
+                notify(session,action.message);
+            } else if (!session.expedition.allowed(action)) {
+                notify(session,"Complete the previous relay objective first");
+                reply=Reply::Denied;
+            } else if (fixture.relay_network && session.surveillance>.55f) {
+                notify(session,"Surveillance lockout. Break the camera's line of sight.");
+                reply=Reply::Denied;
+            } else {
+                session.circuit.start(fixture.difficulty,fixture.seed);
+                session.circuit_action=index;
+                session.circuit_input=-1;
+                session.input={};
+                session.audio.emit({SoundCue::HackPrompt,action.point,.68f});
+                session.raven.cue(SuitClip::Hack);
+            }
+            break;
+        }
         case Use::Door: {
             const bool occupied=locate_interior(player.body.feet).building==3 &&
                 player.body.feet.x>building_plans[3].center.x+2.f;
             if (!session.expedition.allowed(action) || (action.nexus_access && !quiet && !occupied)) {
                 reply=Reply::Denied;
                 notify(session,action.required_token==quarantine_card ? "Quarantine access card required":
+                               action.required_token==above_scan ? "Disable the roof camera, then scan the archive with Echo Vision":
                                action.required_token==blackout_scan ? "Restore power, then scan this hatch with Echo Vision":
                                action.required_token==south_shelter_token ? "Use Echo Vision to decode this gate":
                                action.signal_gate ? "Rainline access card required":
@@ -777,6 +905,11 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
             break;
         }
         case Use::CallLift: case Use::RideLift: {
+            if (!session.expedition.allowed(action)) {
+                notify(session,"Hack the rooftop security console to power the lift");
+                reply=Reply::Denied;
+                break;
+            }
             auto &lift=session.city.lifts[action.target].motion;
             const bool changed=action.kind==Use::CallLift ? lift.request(action.token):lift.depart(player.body.feet);
             if (changed) { reply=Reply::Lift; notify(session,"Elevator in transit"); }
@@ -808,6 +941,7 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
             break;
         default:
             {
+            const bool above_complete_before=session.expedition.taken(above_complete);
             const bool blackout_complete_before=session.expedition.taken(blackout_complete);
             const auto previous_signal=session.expedition.signal;
             const auto previous_nexus=session.expedition.nexus;
@@ -823,7 +957,10 @@ void use_action(lam::World &world,Session &session,Player &player,std::size_t in
                 session.exploration.discovered|=1u<<action.target;
                 session.progress_dirty=true;
             }
-            if (session.expedition.signal!=previous_signal) {
+            if (!above_complete_before && session.expedition.taken(above_complete)) {
+                notify(session,"Above the Silence complete. NEXUS transmission uploaded.");
+                session.audio.emit({SoundCue::RelayComplete,{},.87f,false});
+            } else if (session.expedition.signal!=previous_signal) {
                 session.progress_dirty=true;
                 notify(session,action.kind==Use::SignalRelay ? "Transmission decoded. Use Q to scan the tunnel.":
                     action.kind==Use::SignalCard ? "Rainline card acquired. Unlock the archive bulkhead.":
@@ -940,8 +1077,8 @@ void tick_echo(Session &session,Player &player,float dt) {
         if (!vision.reached(hit) || (age>0 && hit.distance<=previous)) continue;
         if (hit.kind==ScanKind::Enemy) {
             const auto offset=session.security.roster()[hit.id].position-vision.origin();
-            if (dot(offset,offset)>session.echo_tuning.radius*session.echo_tuning.radius) continue;
-            session.security.highlight(hit.id,EchoVision::sweep_seconds+session.echo_tuning.duration-vision.age());
+            if (dot(offset,offset)>vision.tuning().radius*vision.tuning().radius) continue;
+            session.security.highlight(hit.id,EchoVision::sweep_seconds+vision.tuning().duration-vision.age());
             if (!enemy) session.audio.emit({SoundCue::EchoEnemy,hit.point,.64f,true});
             enemy=true;
         }
@@ -955,6 +1092,7 @@ void tick_echo(Session &session,Player &player,float dt) {
             if (!route && action && action->discover_site && discover_echo_site(session.expedition,session.exploration,*action)) {
                 echo_feedback(session,action->discover_site==shelter_index ? "Hidden shelter unlocked. Use the gate.":
                     action->discover_site==blackout_site_index ? "Blackout hatch decoded. Open it from either side.":
+                    action->discover_site==relay_archive_index ? "Concealed NEXUS archive decoded. Open it from the rooftop.":
                     "Rooftop cache mapped.",SoundCue::EchoSecret,hit.point,true);
                 session.progress_dirty=true;
                 save_progress(session);
@@ -976,6 +1114,92 @@ void tick_echo(Session &session,Player &player,float dt) {
     }
 }
 
+void tick_operations(Session &session,Player &player,float dt) {
+    if (session.suit.tick(dt)) session.audio.emit({SoundCue::ShieldOff,{},.58f,false});
+    session.relay_jam=std::max(0.f,session.relay_jam-dt);
+    const bool network_live=session.city.relay_installed && !session.expedition.taken(above_hack);
+    constexpr Vec3 sensor{12.1f,6.12f,-68.56f};
+    const Vec3 eye=player.body.feet+Vec3{0,player.body.crouched ? .94f:1.56f,0};
+    const Vec3 ray=eye-sensor;
+    const float distance=dot(ray,ray);
+    bool visible=false;
+    if (network_live && player.body.feet.y>3.4f && distance<144.f && ray.z>0 && normalized(ray).z>.81f) {
+        const auto swept=sweep_character_box(sensor,.015f,.03f,ray,near_solids(session,player.body.feet,13.f));
+        visible=dot(swept,swept)>.98f*distance;
+    }
+    session.surveillance=std::clamp(session.surveillance+dt*(visible ? 2.f:-1.2f),0.f,1.f);
+    if (!session.circuit.active || !session.circuit_action) return;
+    const auto &action=session.city.actions[*session.circuit_action];
+    const auto &fixture=session.city.circuits[action.target];
+    const auto away=eye-action.point;
+    const bool timeout=session.circuit.tick(dt);
+    if (timeout || dot(away,away)>10.f || (fixture.relay_network && session.surveillance>.88f)) {
+        notify(session,timeout ? "Circuit timed out. Reconnect to retry":
+                               "Circuit connection lost. Move into cover and reconnect");
+        session.audio.emit({SoundCue::HackFailure,action.point,.68f});
+        session.circuit.active=false;
+        session.circuit_action.reset();
+        return;
+    }
+    const int glyph=std::exchange(session.circuit_input,-1);
+    if (glyph<0) return;
+    switch (session.circuit.press(static_cast<unsigned>(glyph))) {
+        case Circuit::Result::Solved:
+            if (session.expedition.award(fixture.token,fixture.reward)) {
+                if (fixture.relay_network) session.relay_jam=18.f;
+                if (fixture.token==roof_cache) ++session.expedition.energy_supplies;
+                session.progress_dirty=true;
+                save_progress(session);
+            }
+            notify(session,action.message);
+            session.audio.emit({SoundCue::HackSuccess,action.point,.85f});
+            session.circuit_action.reset();
+            break;
+        case Circuit::Result::Failed:
+            notify(session,"Circuit rejected the sequence. Reconnect to retry");
+            session.circuit_action.reset();
+            [[fallthrough]];
+        case Circuit::Result::Mismatch:
+            session.audio.emit({SoundCue::HackFailure,action.point,.61f});
+            break;
+        case Circuit::Result::Correct:
+            session.audio.emit({SoundCue::Menu,action.point,.35f});
+            break;
+        case Circuit::Result::Waiting:
+            break;
+    }
+}
+
+void activate_ability(Session &session,Player &player,CharacterInput input,Ability ability) {
+    if (session.traversal.state!=Traversal::Ground || session.circuit.active || player.operator_state.health<=0) return;
+    if (ability!=Ability::Shield && !player.body.grounded) {
+        notify(session,"This ability needs stable ground");
+        return;
+    }
+    if (ability==Ability::Slide && !player.operator_state.sprinting &&
+        std::hypot(player.body.velocity.x,player.body.velocity.z)<4.25f) {
+        notify(session,"Sprint before sliding");
+        return;
+    }
+    const auto outcome=session.suit.activate(ability,session.expedition.abilities,player.operator_state);
+    if (outcome!=OperationEvent::Accepted) {
+        notify(session,outcome==OperationEvent::Locked ? "Unlock this ability in the suit menu":
+                       outcome==OperationEvent::Cooling ? "Ability recharging":"Insufficient suit energy");
+        return;
+    }
+    if (ability==Ability::Shield) {
+        session.audio.emit({SoundCue::ShieldOn,{},.72f,false});
+        session.raven.cue(SuitClip::Shield);
+        return;
+    }
+    Vec3 heading=rotate({input.right,0,-input.forward},{0,session.camera.yaw,0});
+    if (ability==Ability::Slide) heading=player.body.velocity;
+    else if (dot(heading,heading)<.04f) heading=rotate({0,0,-1},{0,session.camera.yaw,0});
+    session.traversal.boost(ability==Ability::Slide ? Traversal::Slide:Traversal::Dodge,
+                            heading,ability_catalog[ability_index(ability)].duration);
+    session.audio.emit({ability==Ability::Slide ? SoundCue::SlideStart:SoundCue::DodgeStart,player.body.feet,.77f});
+}
+
 void physics(lam::Ctx &ctx) {
     auto &session = ctx.res<Session>();
     auto &player = ctx.world().get<Player>(session.player);
@@ -992,7 +1216,7 @@ void physics(lam::Ctx &ctx) {
         session.defeat_remaining=0;
     }
 #endif
-    const auto input = session.input;
+    auto input = session.input;
     session.input.jump = false;
     const float dt=ctx.time().tick_dt;
     if (session.defeat_remaining>0) {
@@ -1016,13 +1240,28 @@ void physics(lam::Ctx &ctx) {
     }
     if (session.use_health || session.use_energy) save_progress(session);
     session.use_health=session.use_energy=false;
-    if (session.interact) {
+    tick_operations(session,player,dt);
+    if (const auto requested=std::exchange(session.requested_ability,std::nullopt))
+        activate_ability(session,player,input,*requested);
+    if (session.circuit.active) input={};
+    bool contextual=false;
+    if ((session.interact || input.jump) && session.traversal.state==Traversal::Hang) {
+        contextual=session.traversal.mantle(player.body,session.movement,near_solids(session,player.body.feet,3.5f));
+        session.interact=false;
+        input.jump=false;
+    }
+    if (session.interact && !session.traversal.guided() && !session.circuit.active) {
         const auto visible=near_solids(session,player.body.feet,2.8f);
         if (const auto action=select_action(session.city.actions,session.expedition,player.body.feet,session.camera.yaw,visible))
             use_action(ctx.world(),session,player,*action);
-#ifdef __ANDROID__
-        else notify(session,"No reachable interaction. Move closer to the entrance, item or control.");
-#endif
+        else {
+            contextual=session.traversal.start_obstacle(player.body,session.movement,session.camera.yaw,
+                                                        near_solids(session,player.body.feet,3.7f));
+            if (contextual) {
+                session.audio.emit({SoundCue::VaultStart,player.body.feet,.66f});
+                if (session.traversal.state==Traversal::Hang) notify(session,"Ledge caught. Use or jump to climb / crouch to drop");
+            }
+        }
     }
     for (auto &fixture:session.city.lifts) {
         auto &lift=fixture.motion;
@@ -1046,10 +1285,29 @@ void physics(lam::Ctx &ctx) {
         return door.opening==(door.open ? 1.f:0.f);
     });
     session.interact=false;
-    const auto events = update_operator(player.operator_state,player.body,session.movement,input,
-        session.camera.yaw,dt,near_solids(session,player.body.feet,1.5f),session.city.practice ? practice_checkpoint:session.exploration.respawn());
+    if (!contextual && input.jump && !player.body.grounded &&
+        session.traversal.start_obstacle(player.body,session.movement,session.camera.yaw,near_solids(session,player.body.feet,3.7f))) {
+        session.audio.emit({SoundCue::VaultStart,player.body.feet,.66f});
+        if (session.traversal.state==Traversal::Hang) notify(session,"Ledge caught. Use or jump to climb / crouch to drop");
+    }
+    const auto motion=session.traversal.state;
+    MovementEvents events;
+    const bool guided=session.traversal.guided() && player.operator_state.health>0 &&
+        session.traversal.tick(player.body,session.movement,dt,input.crouch,near_solids(session,player.body.feet,5.2f));
+    if (guided) {
+        player.operator_state.sprinting=false;
+        player.operator_state.jump_buffer=0;
+        player.facing=session.camera.yaw;
+    } else {
+        const auto respawn=session.city.practice ? practice_checkpoint:session.exploration.respawn();
+        const auto solids=near_solids(session,player.body.feet,1.8f);
+        const float protection=session.suit.protection(session.expedition.abilities);
+        events=motion==Traversal::Slide || motion==Traversal::Dodge ?
+            session.traversal.step_boost(player.operator_state,player.body,session.movement,dt,solids,respawn,protection):
+            update_operator(player.operator_state,player.body,session.movement,input,session.camera.yaw,dt,solids,respawn,protection);
+    }
     player.facing=character_heading(player.facing,session.camera.yaw,player.body.velocity,dt);
-    if (events.landed) session.raven.cue(SuitClip::Land);
+    if (events.landed) session.raven.cue(player.body.feet.y>3.25f ? SuitClip::RoofLand:SuitClip::Land);
     if (events.respawned) {
         player.previous = player.body.feet;
         session.follow = {};
@@ -1058,6 +1316,10 @@ void physics(lam::Ctx &ctx) {
         if (session.hit_cooldown>0) notify(session,"Raven defeated. Recovered at the active checkpoint.");
         session.security.reset();
         session.vision.cancel();
+        session.traversal={};
+        session.suit={};
+        session.circuit={};
+        session.circuit_action.reset();
         session.request_echo=false;
         session.hit_cooldown=0;
     }
@@ -1084,8 +1346,8 @@ void physics(lam::Ctx &ctx) {
     tick_echo(session,player,dt);
     if (session.echo_smoke) session.echo_spent_energy|=player.operator_state.energy<=80.01f;
     const float damage=session.security.step(session.city,{player.body.feet,player.body.crouched,
-                                              player.operator_state.sprinting},dt,session.audio);
-    if (session.hit_cooldown<=0 && apply_damage(player.operator_state,{damage})) {
+                                              player.operator_state.sprinting},dt,session.audio,session.relay_jam>0);
+    if (session.hit_cooldown<=0 && apply_damage(player.operator_state,{damage*session.suit.protection(session.expedition.abilities)})) {
         session.hit_cooldown=.55f;
         session.hit_flash=.48f;
         if (player.operator_state.health==0) {
@@ -1093,7 +1355,12 @@ void physics(lam::Ctx &ctx) {
             player.body.velocity={};
             session.raven.cue(SuitClip::Defeat);
         } else session.raven.cue(SuitClip::Damage);
-        session.audio.emit({SoundCue::DamageHit,{},.92f,false});
+        session.audio.emit({session.suit.shield>0 ? SoundCue::ShieldImpact:SoundCue::DamageHit,{},.92f,false});
+        if (session.circuit.active) {
+            session.circuit.active=false;
+            session.circuit_action.reset();
+            notify(session,"Taking damage interrupted the circuit");
+        }
     }
     if (session.expedition.enter_relay(player.body.feet)) {
         session.progress_dirty=true;
@@ -1159,6 +1426,9 @@ void update_view(lam::Ctx &ctx) {
     camera.rotation_rate=session.mobile.camera_rate();
     if (!enclosed && feet.y>=-.4f) camera.boom=session.mobile.camera_boom();
 #endif
+    session.boom_scale=std::lerp(session.boom_scale,session.traversal.state==Traversal::Slide ? .87f:1.f,
+                                 1.f-std::exp(-12.f*std::clamp(dt,0.f,.1f)));
+    camera.boom*=session.boom_scale;
     session.view=follow_camera(camera,feet,height-.10f,near,session.follow,dt);
     const bool body_visible=!first_person && session.follow.fraction>=.20f;
     float ground=feet.y-10.f;
@@ -1168,13 +1438,20 @@ void update_view(lam::Ctx &ctx) {
                 b.max.y<=feet.y+.035f) ground=std::max(ground,b.max.y);
     }
     session.raven.pose(world,session.renderer,{feet,player.facing,player.body,player.operator_state,dt,
-                                               body_visible,ground,session.quality});
+                                               body_visible,ground,session.quality,session.traversal.state});
     session.security.pose(world,feet,session.pose_time);
     const bool blackout_powered=session.expedition.taken(blackout_power);
     if (session.blackout_illuminated!=blackout_powered) {
         session.blackout_illuminated=blackout_powered;
         for (const auto lamp:session.city.blackout_lamps)
             world.get<MeshInstance>(lamp).material.emission=blackout_powered ? .91f:.24f;
+    }
+    if (session.city.relay_installed) {
+        const bool ready=session.expedition.taken(above_hack);
+        auto &camera_mesh=world.get<MeshInstance>(session.city.relay_camera);
+        camera_mesh.material.tint=ready ? Rgb{82,114,125}:Rgb{255,83,91};
+        camera_mesh.material.emission=ready ? .13f:.95f;
+        world.get<MeshInstance>(session.city.relay_light).material.emission=ready ? .94f:.21f;
     }
     const auto pulse=static_cast<unsigned>(session.pose_time*24.0);
     if (ctx.app().platform().has_gpu() && session.light_phase!=pulse) {
@@ -1253,7 +1530,31 @@ void render(lam::Ctx &ctx) {
                               std::span(session.echo_edges).first(session.echo_edge_count),effects);
     const bool sheltered=(p.x>-76 && p.x<-56 && p.z>7 && p.z<22 && p.y<3.7f) ||
                          (p.x>50 && p.x<66 && p.z>8 && p.z<24 && p.y<4.7f);
+    if (session.suit.shield>0 && session.camera.mode==ViewMode::ThirdPerson && session.follow.fraction>.34f) {
+        const auto &view=session.view;
+        BeginMode3D({{view.eye.x,view.eye.y,view.eye.z},{view.target.x,view.target.y,view.target.z},
+                     {0,1,0},view.vertical_fov,CAMERA_PERSPECTIVE});
+        const float fade=std::min(1.f,session.suit.shield*4.f);
+        rlCheckRenderBatchLimit(144);
+        rlBegin(RL_LINES);
+        rlColor4ub(69,230,255,static_cast<unsigned char>(105*fade));
+        constexpr unsigned sectors=24;
+        for (unsigned ring=0;ring<3;++ring) {
+            for (unsigned i=0;i<sectors;++i) {
+                for (unsigned vertex=i;vertex<=i+1;++vertex) {
+                    const float angle=2.f*std::numbers::pi_v<float>*static_cast<float>(vertex)/sectors;
+                    const float x=std::cos(angle)*.94f, y=std::sin(angle)*.94f;
+                    rlVertex3f(p.x+(ring==1 ? 0.f:x),p.y+.87f+(ring==2 ? 0.f:y),p.z+(ring==0 ? 0.f:ring==1 ? x:y));
+                }
+            }
+        }
+        rlEnd();
+        EndMode3D();
+    }
     if (distort) session.echo_distortion.end(session.vision);
+    if (session.suit.shield>0 && session.camera.mode==ViewMode::FirstPerson)
+        DrawRectangleLinesEx({2,2,static_cast<float>(GetScreenWidth()-4),static_cast<float>(GetScreenHeight()-4)},
+                             2,Fade(Color{69,230,255,255},std::min(.65f,session.suit.shield)));
     if (!underground && !sheltered && !inside) draw_weather(session.pose_time,effects,session.weather);
 #if defined(__ANDROID__) && !defined(NDEBUG)
     if (ctx.app().paused() || !session.mobile_lifecycle.playable) {
@@ -1276,10 +1577,101 @@ void render(lam::Ctx &ctx) {
 #endif
 }
 
+void operation_overlay(const Session &session) {
+    const bool circuit=session.circuit.active;
+    const auto &progress=session.expedition.abilities;
+    const auto &puzzle=session.circuit;
+    constexpr Color cyan{83,226,248,255}, amber{254,185,102,255};
+    constexpr std::array symbols{"RING","CROSS","TRI","GRID"};
+#ifdef __ANDROID__
+    const auto layout=mobile_layout(circuit ? TouchScreen::Circuit:TouchScreen::Abilities);
+    const float scale=layout.scale;
+    const float center_x=layout.safe.x+layout.safe.width*.5f, center_y=layout.safe.y+layout.safe.height*.5f;
+#else
+    const float scale=std::clamp(static_cast<float>(GetScreenHeight())/540.f,.66f,1.45f);
+    const float center_x=static_cast<float>(GetScreenWidth())*.5f,center_y=static_cast<float>(GetScreenHeight())*.5f;
+#endif
+    const auto label=[&](const char *message,float x,float y,int size,Color color) {
+        const int font=std::max(10,static_cast<int>(static_cast<float>(size)*scale));
+        DrawText(message,static_cast<int>(x-static_cast<float>(MeasureText(message,font))*.5f),
+                 static_cast<int>(y),font,color);
+    };
+    DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{5,12,22,223});
+    label(circuit ? "RELAY CIRCUIT":"RAVEN SUIT SYSTEMS",center_x,center_y-132*scale,27,cyan);
+    if (circuit) {
+        label(puzzle.reveal>0 ? "Memorize the sequence":"Repeat the sequence in order",center_x,center_y-94*scale,17,RAYWHITE);
+        for (unsigned i=0;i<puzzle.length;++i) {
+            const float x=center_x+(static_cast<float>(i)-static_cast<float>(puzzle.length-1)*.5f)*67*scale;
+            label(i<puzzle.cursor || puzzle.reveal>0 ? symbols[puzzle.pattern[i]]:"···",x,center_y-64*scale,16,
+                  i<puzzle.cursor ? cyan:amber);
+        }
+        label(TextFormat("%.1f s  /  %u attempts",puzzle.remaining,puzzle.attempts),
+              center_x,center_y+48*scale,16,RAYWHITE);
+#ifndef __ANDROID__
+        label("Esc to disconnect",center_x,center_y+78*scale,14,cyan);
+#endif
+    } else {
+        label(TextFormat("%u upgrade credits / select to upgrade or equip",progress.credits),
+              center_x,center_y-90*scale,16,RAYWHITE);
+        if (session.notice_until>0) label(session.notification.data(),center_x,center_y-60*scale,15,cyan);
+#ifndef __ANDROID__
+        label("P or Esc to close",center_x,center_y+145*scale,14,cyan);
+#endif
+    }
+    const auto draw_option=[&](unsigned i,Rectangle box,bool pressed) {
+        DrawRectangleRec(box,pressed ? Color{30,83,96,255}:Color{15,29,47,245});
+        DrawRectangleLinesEx(box,1.0f,cyan);
+        const float x=box.x+box.width*.5f;
+        if (circuit) {
+#ifdef __ANDROID__
+            label(symbols[i],x,box.y+box.height*.32f,16,cyan);
+#else
+            label(TextFormat("%u  %s",i+1,symbols[i]),x,box.y+box.height*.32f,16,cyan);
+#endif
+        } else {
+            const auto &rule=ability_catalog[i];
+            const unsigned level=progress.levels[i];
+            const bool equipped=ability_index(progress.equipped)==i;
+#ifdef __ANDROID__
+            label(rule.name.data(),x,box.y+4*scale,15,equipped ? cyan:RAYWHITE);
+#else
+            label(TextFormat("%u  %s",i+1,rule.name.data()),x,box.y+4*scale,15,equipped ? cyan:RAYWHITE);
+#endif
+            const char *status=equipped ? "EQUIPPED":rule.active && level ? "AVAILABLE":
+                               level ? "INSTALLED":"LOCKED";
+            label(level<rule.maximum ? TextFormat("%s / LV %u / UPGRADE %u",status,level,rule.cost+level):
+                                       TextFormat("%s / LV %u",status,level),x,box.y+24*scale,12,amber);
+        }
+    };
+#ifdef __ANDROID__
+    for (const auto &button:layout.controls()) {
+        const auto &r=button.rect;
+        const auto option=std::ranges::find(operation_buttons,button.action);
+        if (option!=operation_buttons.end()) {
+            draw_option(static_cast<unsigned>(option-operation_buttons.begin()),{r.x,r.y,r.width,r.height},session.touch_frame.down(button.action));
+        } else {
+            DrawRectangleLinesEx({r.x,r.y,r.width,r.height},1.0f,cyan);
+            label("CLOSE",r.x+r.width*.5f,r.y+13*scale,16,cyan);
+        }
+    }
+#else
+    const unsigned cols=circuit ? 4u:2u;
+    const float width=circuit ? 92.f:216.f;
+    for (unsigned i=0;i<(circuit ? 4u:6u);++i) {
+        draw_option(i,{center_x+(static_cast<float>(i%cols)-static_cast<float>(cols)*.5f)*(width+9)*scale,
+            center_y+(-18.f+53.f*static_cast<float>(i/cols))*scale,width*scale,44*scale},false);
+    }
+#endif
+}
+
 void overlay(lam::Ctx &ctx) {
     if (!ctx.app().platform().has_gpu()) return;
     auto &session = ctx.res<Session>();
     const auto &player = ctx.world().get<Player>(session.player);
+    if (session.circuit.active || session.ability_menu) {
+        operation_overlay(session);
+        return;
+    }
     if (session.wardrobe) {
 #ifdef __ANDROID__
         draw_wardrobe_touch(mobile_layout(TouchScreen::Wardrobe),session.touch_frame,session.character_style,session.mobile);
@@ -1298,6 +1690,39 @@ void overlay(lam::Ctx &ctx) {
     const auto visible=near_solids(session,player.body.feet,2.8f);
     const auto choice=select_action(session.city.actions,session.expedition,player.body.feet,session.camera.yaw,visible);
     const Action *action=choice ? &session.city.actions[*choice]:nullptr;
+    const bool show_ops=!ctx.app().paused() && !session.expanded_map && !session.inventory;
+    const Action *hint=nullptr;
+    if (show_ops && !action && !session.city.practice) {
+        static constexpr Action vault_hint{Use::Ladder,{},"Vault obstacle"};
+        static constexpr Action ledge_hint{Use::Ladder,{},"Grab ledge"};
+        static constexpr Action hang_hint{Use::Ladder,{},"Climb ledge / crouch to drop"};
+        auto probe=Parkour{};
+        auto body=player.body;
+        if (session.traversal.state==Traversal::Hang) hint=&hang_hint;
+        else if (session.traversal.state==Traversal::Ground && probe.start_obstacle(body,session.movement,session.camera.yaw,visible))
+            hint=probe.state==Traversal::Vault ? &vault_hint:&ledge_hint;
+    }
+    if (hint) action=hint;
+    if (show_ops) {
+        const auto ability=session.expedition.abilities.equipped;
+        const auto index=ability_index(ability);
+        const auto font=14;
+        const char *status=session.suit.shield>0 ? TextFormat("SHIELD %.1fs",session.suit.shield):
+            session.suit.cooldown[index]>0 ? TextFormat("%s %.1fs",ability_catalog[index].name.data(),session.suit.cooldown[index]):
+            TextFormat("%s / %.0f ENERGY",ability_catalog[index].name.data(),ability_catalog[index].energy);
+#ifdef __ANDROID__
+        const auto controls=mobile_layout(TouchScreen::Play);
+        const auto safe=controls.safe;
+        const auto scale=controls.scale;
+        const int x=static_cast<int>(safe.x+189*scale),y=static_cast<int>(safe.y+safe.height-99*scale);
+        const int text_size=std::max(10,static_cast<int>(font*scale));
+#else
+        const int x=20,y=GetScreenHeight()-100,text_size=font;
+#endif
+        DrawText(status,x,y,text_size,{102,225,249,255});
+        if (session.surveillance>.13f)
+            DrawText("RELAY SURVEILLANCE / FIND COVER",x,y-17,text_size,{255,177,100,255});
+    }
 #ifdef __ANDROID__
     const auto screen=mobile_screen(ctx.app(),session);
     const auto layout=mobile_layout(screen);

@@ -33,6 +33,11 @@ struct CityChunk {
     std::vector<lam::Entity> road_surfaces, reflections;
 };
 
+struct CircuitFixture {
+    unsigned difficulty, seed, token, reward;
+    bool relay_network=false;
+};
+
 struct City {
     bool practice=false;
     bool expanded=false;
@@ -42,6 +47,10 @@ struct City {
     bool has_stream_position=false;
     std::array<CityChunk,city_districts.size()> chunks;
     std::vector<Action> actions;
+    std::vector<Ladder> ladders;
+    std::vector<CircuitFixture> circuits;
+    lam::Entity relay_camera{}, relay_light{};
+    bool relay_installed=false;
     std::vector<lam::Entity> action_models;
     std::vector<LiftFixture> lifts;
     std::array<LightFixture,building_plans.size()> interior_lights;

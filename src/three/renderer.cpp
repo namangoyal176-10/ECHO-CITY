@@ -174,6 +174,11 @@ MeshId Renderer::add_mesh(std::span<const Vertex> triangles,float minimum_radius
     return {static_cast<std::uint32_t>(resources_->meshes.size())};
 }
 
+std::span<Vertex> Renderer::mesh_vertices(MeshId mesh) {
+    if (!mesh.value || mesh.value>resources_->meshes.size()) return {};
+    return resources_->meshes[mesh.value-1].vertices;
+}
+
 bool Renderer::update_mesh(MeshId mesh,std::span<const Vertex> triangles) {
     if (!mesh.value || mesh.value>resources_->meshes.size()) return false;
     auto &destination=resources_->meshes[mesh.value-1].vertices;

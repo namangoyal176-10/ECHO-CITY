@@ -23,7 +23,7 @@ TEST_CASE("Raven loads the packaged skinned GLB and samples its bind and motion 
     REQUIRE(asset);
     CHECK(asset->joints.size()==17);
     CHECK(asset->surfaces.size()==7);
-    CHECK(asset->clips.size()==18);
+    CHECK(asset->clips.size()==26);
     CHECK_FALSE(load_skinned_glb(raven_glb().first(40)));
     CHECK_FALSE(load_skinned_glb({}));
     CHECK(asset->joints[0].name=="pelvis");

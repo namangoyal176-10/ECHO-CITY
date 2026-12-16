@@ -106,20 +106,20 @@ TEST_CASE("Camera-relative motion follows all four axes, with bounded diagonal a
     constexpr std::array<Vec3,4> forward{{{0,0,-1},{-1,0,0},{0,0,1},{1,0,0}}};
     constexpr std::array<Vec3,4> right{{{1,0,0},{0,0,-1},{-1,0,0},{0,0,1}}};
     const std::array<Bounds,1> movement_floor{{{{-50,-1,-50},{50,0,50}}}};
-    const CharacterSettings settings{.acceleration=25.f,.braking=31.f,.step_height=.31f};
+    const CharacterSettings steering{.acceleration=25.f,.braking=31.f,.step_height=.31f};
     for (std::size_t i=0;i<4;++i) {
         const auto yaw=half_pi*static_cast<float>(i);
         CharacterBody walk,diagonal,analog;
         for (int k=0;k<100;++k) {
-            step_character(walk,settings,{.forward=1},yaw,1.f/60.f,movement_floor);
-            step_character(diagonal,settings,{.right=1,.forward=1},yaw,1.f/60.f,movement_floor);
-            step_character(analog,settings,{.forward=.5f},yaw,1.f/60.f,movement_floor);
+            step_character(walk,steering,{.forward=1},yaw,1.f/60.f,movement_floor);
+            step_character(diagonal,steering,{.right=1,.forward=1},yaw,1.f/60.f,movement_floor);
+            step_character(analog,steering,{.forward=.5f},yaw,1.f/60.f,movement_floor);
         }
-        CHECK(dot(walk.velocity,forward[i])==doctest::Approx(settings.walk_speed));
+        CHECK(dot(walk.velocity,forward[i])==doctest::Approx(steering.walk_speed));
         CHECK(dot(walk.velocity,right[i])==doctest::Approx(0).epsilon(.0001));
-        CHECK(dot(diagonal.velocity,forward[i])==doctest::Approx(settings.walk_speed*.7071068f));
-        CHECK(dot(diagonal.velocity,right[i])==doctest::Approx(settings.walk_speed*.7071068f));
-        CHECK(dot(analog.velocity,forward[i])==doctest::Approx(settings.walk_speed*.5f));
+        CHECK(dot(diagonal.velocity,forward[i])==doctest::Approx(steering.walk_speed*.7071068f));
+        CHECK(dot(diagonal.velocity,right[i])==doctest::Approx(steering.walk_speed*.7071068f));
+        CHECK(dot(analog.velocity,forward[i])==doctest::Approx(steering.walk_speed*.5f));
     }
 }
 

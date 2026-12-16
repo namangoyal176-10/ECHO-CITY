@@ -20,6 +20,12 @@ Step 4 adds Raven’s original skinned GLB, 18 animation clips, and a saved suit
 wardrobe. Open it with **F3** on macOS or **Pause → Raven Kit** on Android.
 See the [Step 4 character guide](docs/ECHO_CITY_STEP_4.md).
 
+Step 5 adds **Above the Silence**, a rooftop mission in Signal Heights. Use the
+amber maintenance ladder, cross the gantries, and solve the relay circuit to
+disable its camera, power the lift, and find the concealed NEXUS archive.
+The suit menu lets Raven spend mission credits on an energy shield and Echo Vision
+upgrades. See the [Step 5 play and verification guide](docs/ECHO_CITY_STEP_5.md).
+
 ## Launch ECHO CITY on macOS
 
 Run these commands from the repository root in the macOS Terminal app.
@@ -34,14 +40,19 @@ cmake --build --preset release --parallel 2
 | --- | --- |
 | W, A, S, D | Move relative to the current view |
 | Mouse | Look around or orbit |
-| Space | Jump |
+| Space | Jump, try an aerial ledge grab, or pull up from a hang |
 | Shift (hold) | Sprint |
-| C (hold) | Crouch |
+| C (hold) | Crouch, brace before landing, or release a ladder or ledge |
 | V | Switch first-person and third-person views |
 | F1 | Toggle debug diagnostics, render counts, and world axes |
 | F2 | Cycle Low, Medium, and High graphics |
 | F3 | Open Raven’s wardrobe and rotating character preview |
-| E | Use the highlighted door, elevator, light switch, pickup, terminal, or checkpoint |
+| E | Use the highlighted action, climb a ladder, vault an obstacle, or grab and climb a ledge |
+| Ctrl | Dodge in the movement direction or forward while stationary |
+| X | Slide while sprinting |
+| G | Activate the energy shield after unlocking it |
+| P, then 1–6 | Open the suit menu and unlock, equip, or upgrade an ability |
+| 1–4 during a circuit | Repeat the relay’s symbols in order |
 | I | Show or hide inventory |
 | H, J | Use a carried medkit or energy cell |
 | N | Expand or collapse the navigation map |
@@ -50,7 +61,7 @@ cmake --build --preset release --parallel 2
 | M | Toggle audio |
 | 1, 2, 3 then [ or ] | Select Master, Music, or Effects and adjust volume |
 | - and = | Adjust mouse sensitivity |
-| Escape | Open the pause menu or resume and recapture |
+| Escape | Close the active menu or circuit, or toggle pause and mouse capture |
 | Click or use Up/Down and Enter while paused | Choose Resume or Quit to desktop |
 
 Start with `--low` or `--high` to choose a graphics preset, `--rain`, `--storm` or `--fog` for weather,
@@ -60,8 +71,11 @@ Walk or crouch to reduce noise, use solid cover to break sight, and watch the de
 Press **Q** to scan a 25-unit radius for robots, equipment, controls, hidden routes and objectives.
 Echo Vision spends 20% suit energy, holds highlights for five seconds after the sweep and has a
 10-second cooldown. Scanning can give nearby robots a location to investigate.
+Suit upgrades add 9 units of range, lower activation cost by 5 energy, or extend
+highlights by 3 seconds.
 Use `--yard-drill` to start south of Relay Freight or `--signal-drill` to begin inside Rainline
-without loading or changing saved progress.
+without loading or changing saved progress. Run with `--relay-drill` to start at
+the Signal Heights dispatch with a separate temporary session.
 
 The [Step 1H guide](docs/ECHO_CITY_STEP_1H.md) covers Echo Vision, The Forgotten Signal and manual testing.
 The [Step 1G guide](docs/ECHO_CITY_STEP_1G.md) covers patrols, stealth, Silent Infiltration and benchmarks.
@@ -74,6 +88,9 @@ See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](d
 The Android app uses the same C++ game and raylib renderer as macOS. It runs in landscape
 with a movement stick, camera swipe, touch actions and a mobile pause screen. The default
 graphics preset is Low with a 30 FPS cap. Adjust quality, brightness, range, resolution, 30/60 FPS, weather, controls and audio from Pause.
+Tap the equipped ability beside **Run** to use it. Open **Kit → Suit Upgrades** to unlock,
+equip, or upgrade an ability. Use **Use** for ladders, vaults and terminals, and tap
+the four symbol buttons during circuits.
 Open **Mission Log** from Pause to track an objective. Open **Controls** for the touch tutorial or use **Restart checkpoint** if Raven gets stuck.
 
 With the SDK packages installed, build both packages from the repository root.

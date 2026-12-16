@@ -52,6 +52,11 @@ const char *label(A action,const MobileSettings &settings,const Expedition &expe
         case A::TrackInfiltration: return "INFILTRATION";
         case A::TrackSignal: return "FORGOTTEN SIGNAL";
         case A::TrackBlackout: return "BLACKOUT RELAY";
+        case A::TrackAbove: return "ABOVE THE SILENCE";
+        case A::Ability: return expedition.abilities.equipped==Ability::Shield ? "SHIELD":
+                                ability_catalog[ability_index(expedition.abilities.equipped)].name.data();
+        case A::OptionOne: case A::OptionTwo: case A::OptionThree: case A::OptionFour:
+        case A::OptionFive: case A::OptionSix: return "";
         case A::Brightness: return TextFormat("LIGHT %d",settings.brightness+1);
         case A::Sensitivity: return TextFormat("LOOK %d",settings.sensitivity+1);
         case A::Opacity: return TextFormat("OPACITY %d",settings.opacity+1);
@@ -191,7 +196,7 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
              detection==Detection::Hidden ? cyan:rose);
         text(vision.active() ? TextFormat("ECHO  %u HOSTILES",hostiles):
              vision.cooldown()>0 ? TextFormat("ECHO %.1fs",vision.cooldown()):
-             player.energy>=20 ? "ECHO READY":"ECHO LOW ENERGY",
+             player.energy>=20.f-5.f*static_cast<float>(expedition.abilities.levels[4]) ? "ECHO READY":"ECHO LOW ENERGY",
              left+120*s,top+85*s,small,purple);
         map(city,exploration,expedition,{right-147*s,top+55*s,128*s,128*s},feet,yaw,false,small);
         const float mission_x=left+244*s;
@@ -229,11 +234,11 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
             text(notice.empty() ? "Tap a setting to change its value":notice.data(),
                  cx-178*s,cy+133*s,small,white);
         } else if (screen==TouchScreen::Journal) {
-            panel({cx-288*s,cy-134*s,576*s,274*s});
-            text("MISSION JOURNAL",cx-268*s,cy-120*s,large,cyan);
+            panel({cx-288*s,cy-149*s,576*s,298*s});
+            text("MISSION JOURNAL",cx-268*s,cy-139*s,large,cyan);
             for (std::size_t i=0;i<tracked_missions.size();++i) {
                 const auto mission=tracked_missions[i];
-                const float y=cy-84*s+static_cast<float>(i)*55*s;
+                const float y=cy-100*s+static_cast<float>(i)*46*s;
                 const auto goal=journal_objective(mission,expedition,exploration,city.actions);
                 if (expedition.tracked==mission) text("TRACKED",cx-75*s,y+4*s,small,cyan);
                 compact(goal.instruction,cx-75*s,y+22*s,346*s,white);
@@ -250,7 +255,7 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
                 "JUMP    Clear obstacles and follow ramps or stairs",
                 "USE    Open a door or interact with the nearby target",
                 "ECHO    Scan for enemies, supplies and hidden routes",
-                "VIEW / KIT / MAP    Camera, inventory and objectives"};
+                "SUIT    Use equipped ability. KIT opens suit upgrades"};
             for (std::size_t i=0;i<lines.size();++i)
                 text(lines[i],cx-210*s,cy-69*s+24*s*static_cast<float>(i),small,white);
         } else if (screen==TouchScreen::Map) {
@@ -269,7 +274,8 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
     for (const auto &button:layout.controls()) {
         if (city.practice && button.action==A::Journal) continue;
         const auto b=button.rect;
-        const char *caption=button.action==A::Tutorial && tutorial.active && tutorial.next!=TutorialStep::Complete ?
+        const char *caption=button.action==A::Ability && screen==TouchScreen::Inventory ? "SUIT UPGRADES":
+            button.action==A::Tutorial && tutorial.active && tutorial.next!=TutorialStep::Complete ?
             "SKIP TUTORIAL":(screen!=TouchScreen::Play && (button.action==A::Map || button.action==A::Inventory || button.action==A::Pause)) ?
             "CLOSE":label(button.action,settings,expedition);
         DrawRectangleRec(rect(b),(input.down(button.action) || input.hit(button.action)) ? Fade(cyan,.65f):Fade(ink,settings.button_opacity()));

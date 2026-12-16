@@ -211,9 +211,10 @@ void draw_wardrobe(CharacterStyle look) {
 
 void draw_journal(const City &city,const Expedition &expedition,const Exploration &exploration) {
     const int width=GetScreenWidth(),height=GetScreenHeight();
-    const int x=std::max(26,(width-600)/2),y=std::max(30,(height-306)/2);
+    const int panel_height=80+49*static_cast<int>(tracked_missions.size());
+    const int x=std::max(26,(width-600)/2),y=std::max(18,(height-panel_height)/2);
     DrawRectangle(0,0,width,height,{7,13,24,230});
-    framed({static_cast<float>(x),static_cast<float>(y),static_cast<float>(width-2*x),284});
+    framed({static_cast<float>(x),static_cast<float>(y),static_cast<float>(width-2*x),static_cast<float>(panel_height)});
     DrawText("MISSION JOURNAL",x+20,y+16,22,cyan);
     DrawText("Up / Down to track    L or Escape to return",x+20,y+45,14,muted_text);
     for (std::size_t i=0;i<tracked_missions.size();++i) {
