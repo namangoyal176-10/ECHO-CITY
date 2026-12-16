@@ -1,4 +1,5 @@
 #include "raven.h"
+#include "showcase_assets.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,14 +25,18 @@ constexpr int gesture_priority(SuitClip clip) {
 
 constexpr std::size_t index(SuitClip clip) { return static_cast<std::size_t>(clip); }
 
-Material suit_material(const SkinnedGeometry &surface,CharacterStyle style) {
-    Material material=surface.material;
+lam::three::Material suit_material(const SkinnedGeometry &surface,lam::three::Material material,CharacterStyle style,bool imported) {
     constexpr std::array accent{Rgb{87,231,250},Rgb{213,129,255},Rgb{255,181,72}};
     constexpr std::array panels{Rgb{54,66,81},Rgb{91,114,132},Rgb{141,113,88}};
     if (surface.material_name=="Cyan Signal Lights" || surface.material_name=="Visor Optical Glass")
         material.tint=accent[style.visor];
+    if (imported && surface.material_name=="Visor Optical Glass" && style.helmet==1) {
+        material.emission=.49f;
+        material.roughness=.27f;
+        material.tint=style.visor==0 ? Rgb{202,241,255}:accent[style.visor];
+    }
     else if (surface.material_name=="Graphite Ceramic Plating" || surface.material_name.starts_with("Helmet"))
-        material.tint=panels[style.armor];
+        material.tint=imported ? std::array{Rgb{154,179,201},Rgb{193,225,238},Rgb{237,191,142}}[style.armor]:panels[style.armor];
     return material;
 }
 
@@ -169,23 +174,27 @@ const SkeletonPose &CharacterAnimator::advance(const SkeletalAsset &asset,Locomo
 
 bool Raven::create(lam::World &world,Renderer &renderer,const Art &art) {
     if (asset_) return true;
-    asset_=load_skinned_glb(raven_glb());
+    asset_=load_skinned_glb(visual_blob("hero.glb"));
+    imported_=asset_.has_value();
+    if (!imported_) asset_=load_skinned_glb(raven_glb());
     if (!asset_ || !animator_.bind(*asset_) || !preview_animator_.bind(*asset_)) {
         asset_.reset();
         return false;
     }
-    const auto hand=std::ranges::find(asset_->joints,std::string_view{"hand.R"},&SkeletonJoint::name);
+    const auto textures=cache_images(renderer,imported_ ? "raven/watchline":"raven/legacy",asset_->images);
+    const auto hand=std::ranges::find(asset_->joints,imported_ ? "Hand.R":"hand.R",&SkeletonJoint::name);
     if (hand!=asset_->joints.end()) hand_=static_cast<std::size_t>(hand-asset_->joints.begin());
     skin_character(*asset_,asset_->bind_pose,matrices_);
     for (const auto &skin:asset_->surfaces) {
         auto &surface=surfaces_.emplace_back();
+        surface.material=bind_images(skin.material,skin.maps,textures);
         surface.indexed.resize(skin.vertices.size());
         std::vector<Vertex> triangles(skin.indices.size());
         deform_surface(skin,matrices_,surface.indexed,triangles);
         surface.mesh=renderer.add_mesh(triangles,2.46f);
         surface.entity=world.create();
         world.add<Transform3D>(surface.entity);
-        world.add<MeshInstance>(surface.entity,MeshInstance{surface.mesh,suit_material(skin,style_),false});
+        world.add<MeshInstance>(surface.entity,MeshInstance{surface.mesh,suit_material(skin,surface.material,style_,imported_),false});
     }
     if (art.shadow.value) {
         shadow_=world.create();
@@ -235,7 +244,8 @@ void Raven::update(lam::World &world,Renderer &renderer,const RavenPose &frame,b
     const auto &animation=preview ? preview_animator_:animator_;
     const auto gesture=animation.active_gesture();
     const float flash=gesture==SuitClip::Damage ? 1.f:gesture==SuitClip::Echo ? .60f:0.f;
-    const float size=.925f;
+    const float size=imported_ ? 1.26f:.925f;
+    const float mesh_yaw=frame.yaw;
     if (!preview) crouch_scale_=std::lerp(crouch_scale_,frame.body.crouched ? .76f:1.f,
                                          1.f-std::exp(-19.f*std::clamp(frame.dt,0.f,.10f)));
     const float height=preview ? size:size*crouch_scale_;
@@ -244,7 +254,7 @@ void Raven::update(lam::World &world,Renderer &renderer,const RavenPose &frame,b
         const auto hand=*hand_;
         const auto bind=MatrixInvert(asset_->joints[hand].inverse_bind);
         const auto p=Vector3Transform({bind.m12,bind.m13,bind.m14},matrices_[hand]);
-        grip_=frame.feet+rotate({p.x*size,p.y*height,p.z*size},{0,frame.yaw,0});
+        grip_=frame.feet+rotate({p.x*size,p.y*height,p.z*size},{0,mesh_yaw,0});
     }
     for (std::size_t i=0;i<surfaces_.size();++i) {
         auto &surface=surfaces_[i];
@@ -257,13 +267,13 @@ void Raven::update(lam::World &world,Renderer &renderer,const RavenPose &frame,b
 
         }
         if (applied_style_!=style_ || refresh) {
-            instance.material=suit_material(skin,style_);
+            instance.material=suit_material(skin,surface.material,style_,imported_);
             if (skin.material.emission>.3f) {
                 if (gesture==SuitClip::Damage) instance.material.tint={247,106,109};
-                instance.material.emission=std::lerp(skin.material.emission,1.f,flash);
+                instance.material.emission=std::lerp(instance.material.emission,1.f,flash);
             }
         }
-        world.get<Transform3D>(surface.entity)={frame.feet,{0,frame.yaw,0},{size,height,size}};
+        world.get<Transform3D>(surface.entity)={frame.feet,{0,mesh_yaw,0},{size,height,size}};
     }
     applied_style_=style_;
     if (shadow_) {

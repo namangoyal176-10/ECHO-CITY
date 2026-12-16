@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string_view>
 
 #include <lam/ecs/world.h>
@@ -28,6 +30,9 @@ struct Material {
     float emission = 0; // 0 = fully lit, 1 = full tint even in shadow
     float uv_repeat = 1;
     float sheen = 0;
+    TextureId normal{};
+    TextureId orm{}; // Occlusion, roughness, metallic in RGB.
+    float metallic=0.f, roughness=.7f;
 };
 
 struct MeshInstance {
@@ -47,6 +52,12 @@ struct SurfacePulse {
     float strength=0;
 };
 
+struct AccentLight {
+    Vec3 position;
+    Rgb tint;
+    float radius=0.f, energy=0.f;
+};
+
 struct Atmosphere {
     Rgb fog{12, 16, 31};
     Vec3 toward_light{-0.5f, 0.8f, 0.35f};
@@ -59,6 +70,8 @@ struct Atmosphere {
     int interior_floor = 0;
     SurfacePulse pulse{};
     bool use_render_target=false;
+    bool surface_detail=false;
+    std::array<AccentLight,4> accents{};
 };
 
 struct RenderStats {
@@ -84,6 +97,7 @@ public:
     TextureId checker_texture(std::string_view name, Rgb a, Rgb b);
     TextureId upload_texture(std::string_view name, int width, int height, std::span<const Rgba> pixels);
     TextureId load_texture(std::string_view path);
+    TextureId load_texture(std::string_view name,std::string_view extension,std::span<const unsigned char> encoded);
     void release_textures();
 
     RenderStats draw(World &world, const PerspectiveView &view, const Atmosphere &atmosphere,

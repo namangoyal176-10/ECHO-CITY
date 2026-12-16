@@ -232,7 +232,7 @@ void setup(lam::Ctx &ctx) {
     for (const auto entity:session.city.action_models)
         if (entity) world.get<MeshInstance>(entity).detail=false;
     session.scans.build(session.city.actions);
-    session.security.create(world,session.city,art,graphics || session.include_pose);
+    session.security.create(world,session.city,art,graphics || session.include_pose,&session.renderer);
     session.collision_cache.nearby.reserve(64);
     session.camera_cache.nearby.reserve(64);
     session.dynamic_solids.reserve(64);
@@ -253,6 +253,12 @@ void setup(lam::Ctx &ctx) {
         session.expedition.arsenal.reward(18);
         session.expedition.abilities.credits=1;
         session.expedition.abilities.upgrade(Ability::Shield);
+    }
+    const bool helix_showcase=options.has("--helix-showcase");
+    const bool meridian_showcase=options.has("--showcase");
+    if (!practice && (helix_showcase || meridian_showcase)) {
+        raven.body.feet=raven.previous=helix_showcase ? Vec3{34,.08f,47.2f}:Vec3{0,0,15.7f};
+        session.exploration.visit(raven.body.feet);
     }
     if (session.combat_drill) {
         raven.body.feet=raven.previous=landmarks[combat_checkpoint_index].respawn;
@@ -275,7 +281,7 @@ void setup(lam::Ctx &ctx) {
         raven.body.feet=raven.previous=session.echo_smoke ? Vec3{38.5f,-4.f,66.6f}:Vec3{35.5f,-4.f,65.2f};
         session.exploration.visit(landmarks[4].respawn);
     }
-    if (graphics && !practice && !options.scripted() && !session.yard_drill && !session.signal_drill && !session.relay_drill && !session.machine_drill && !session.combat_drill) {
+    if (graphics && !practice && !options.scripted() && !helix_showcase && !meridian_showcase && !session.yard_drill && !session.signal_drill && !session.relay_drill && !session.machine_drill && !session.combat_drill) {
 #ifdef __ANDROID__
         const auto &folder=data_dir;
 #else
@@ -1803,6 +1809,7 @@ void update_view(lam::Ctx &ctx) {
                                  1.f-std::exp(-12.f*std::clamp(dt,0.f,.1f)));
     camera.boom*=session.boom_scale*(session.aim ? .68f:1.f);
     session.view=follow_camera(camera,feet,height-.10f,near,session.follow,dt);
+    if (!first_person) session.view.vertical_fov=session.aim ? 56.f:enclosed ? 67.f:62.f;
     const bool drawn=kit.drawn && kit.owns(kit.selected) && !session.traversal.guided() &&
                      !session.circuit.active && player.operator_state.health>0;
     if (drawn && session.aim) session.view.vertical_fov=55.f;
@@ -1894,6 +1901,10 @@ void render(lam::Ctx &ctx) {
     if (session.mobile.effects==2) effects=Quality::High;
 #endif
     const bool inside=place.indoors || expansion_shelter(p);
+    const bool meridian=!inside && !underground && !session.city.practice && std::abs(p.x)<8.f && p.z>-15.f && p.z<25.f;
+    const bool helix=place.indoors && place.building==1 && place.floor==0 && !session.city.practice;
+    if (meridian) { ambient+=.105f; fog={49,63,80}; }
+    if (helix && power) ambient+=.10f;
     const auto weather=weather_profile(session.weather);
     if (inside && !place.indoors) ambient+=.11f;
     const auto region=district_at(p);
@@ -1916,7 +1927,17 @@ void render(lam::Ctx &ctx) {
                          .night_sky = !underground && !inside, .low_detail = session.quality==Quality::Low,
                          .interior_id=place.indoors ? place.building:-1,.interior_floor=place.floor,
                          .pulse={session.vision.origin(),session.vision.wave(),.76f*session.vision.opacity()}};
-    const bool distort=session.echo_distortion.begin(session.vision,effects,resolution_scale);
+    air.surface_detail=session.quality!=Quality::Low;
+    if (effects!=Quality::Low && meridian) {
+        air.accents={AccentLight{{-6,2.8f,7},{255,167,85},10.f,.25f},
+                     AccentLight{{4.4f,4.6f,-13.6f},{255,183,105},13.f,.30f},
+                     AccentLight{{5.7f,3.4f,4},{69,209,246},11.f,.21f}};
+    }
+    if (effects!=Quality::Low && helix && power) {
+        air.accents={AccentLight{{32.5f,2.9f,42},{255,159,86},5.6f,.28f},
+                     AccentLight{{35.5f,2.9f,45},{77,202,245},5.f,.30f}};
+    }
+    const bool distort=session.echo_distortion.begin(session.vision,effects,resolution_scale,meridian || helix);
     air.use_render_target=distort;
     session.stats = session.renderer.draw(ctx.world(), session.view, air, session.debug);
     if (session.vision.active()) draw_echo_world(session.vision,session.view,

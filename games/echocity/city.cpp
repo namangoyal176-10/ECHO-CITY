@@ -1,4 +1,5 @@
 #include "city.h"
+#include "showcase_assets.h"
 
 #include <algorithm>
 #include <array>
@@ -16,7 +17,7 @@ class District {
 public:
     District(lam::World &world, const Art &art) : world_(world), art_(art) {}
 
-    lam::Entity mesh(MeshId mesh_id, Vec3 center, Vec3 size, Material material, Vec3 angles = {},
+    lam::Entity mesh(MeshId mesh_id, Vec3 center, Vec3 size, lam::three::Material material, Vec3 angles = {},
               bool detail = false, bool shadow = false) {
         const auto e = world_.create();
         world_.add<Transform3D>(e, Transform3D{center, angles, size});
@@ -25,7 +26,7 @@ public:
         return e;
     }
 
-    void box(Vec3 center, Vec3 size, Material material, bool solid = false, bool detail = false) {
+    void box(Vec3 center, Vec3 size, lam::three::Material material, bool solid = false, bool detail = false) {
         mesh(art_.box, center, size, material, {}, detail && !solid);
         if (solid) city.solids.push_back({center - size * .5f, center + size * .5f});
     }
@@ -36,13 +37,13 @@ public:
     }
 
     // Local +Z is the front of a prop. Collision is reserved for axis-aligned road props.
-    void prop(Vec3 origin, float yaw, Vec3 center, Vec3 size, Material finish, MeshId shape,
+    void prop(Vec3 origin, float yaw, Vec3 center, Vec3 size, lam::three::Material finish, MeshId shape,
               bool detail = false) {
         mesh(shape, origin + rotate(center, {0,yaw,0}), size, finish, {0,yaw,0}, detail);
     }
 
     void entrance(Vec3 face, float yaw, Rgb accent) {
-        auto part = [&](Vec3 center, Vec3 size, Material material, MeshId shape) {
+        auto part = [&](Vec3 center, Vec3 size, lam::three::Material material, MeshId shape) {
             prop(face, yaw, center, size, material, shape);
         };
         part({0,1.12f,.06f}, {2.43f,2.28f,.16f}, {{34,44,59}}, art_.box);
@@ -114,7 +115,7 @@ public:
     void vehicle(Vec3 origin, bool reverse, Rgb paint, bool carrier) {
         const float yaw = reverse ? 3.1415926f : 0.f;
         const float length = carrier ? 4.1f : 3.50f;
-        auto part = [&](Vec3 center, Vec3 size, Material material, MeshId shape) {
+        auto part = [&](Vec3 center, Vec3 size, lam::three::Material material, MeshId shape) {
             prop(origin, yaw, center, size, material, shape);
         };
         part({0,.49f,0}, {1.81f,.55f,length}, {gunmetal}, art_.armor);
@@ -159,6 +160,76 @@ public:
         for (int line = 0; line < 4; ++line)
             box(p + Vec3{.28f,3.52f+.14f*static_cast<float>(line),0},
                 {.94f-.13f*static_cast<float>(line),.035f,.065f}, {accent,{},.90f}, false, true);
+    }
+
+    void meridian_showcase() {
+        if (!art_.showcase) return;
+        const auto &bank=*art_.showcase;
+        const auto model=[&](StreetProp kind,Vec3 at,float yaw,float scale,bool detail=false) {
+            for (const auto &part:bank.props[static_cast<std::size_t>(kind)])
+                mesh(part.mesh,at,{scale,scale,scale},part.material,{0,yaw,0},detail);
+        };
+        auto asphalt=bank.road;
+        asphalt.uv_repeat=5.f;
+        for (float z:{-5.8f,6.2f,18.2f})
+            mesh(art_.plane,{0,.025f,z},{9.35f,1,12},asphalt);
+        auto paving=bank.pavement;
+        paving.uv_repeat=2.f;
+        auto wall=bank.wall;
+        wall.uv_repeat=2.f;
+        auto metal=bank.panel;
+        metal.uv_repeat=1.5f;
+        for (float side:{-1.f,1.f}) {
+            const auto accent=side<0 ? amber:cyan;
+            for (float z:{-7.f,-1.f,5.f,11.f,17.f}) {
+                mesh(art_.plane,{side*5.8f,.023f,z},{2.45f,1,6.f},paving);
+                box({side*4.82f,.034f,z},{.28f,.051f,1.3f},metal,false,true);
+                for (int rib=0;rib<5;++rib)
+                    box({side*4.82f,.067f,z+static_cast<float>(rib-2)*.21f},{.21f,.013f,.045f},
+                        {{44,51,59}},false,true);
+            }
+            for (float z:{-8.6f,1.8f,16.5f}) {
+                const float x=side*7.66f;
+                box({x,2.12f,z},{.38f,4.23f,4.63f},wall,true);
+                box({x-side*.225f,1.51f,z+.32f},{.08f,2.56f,2.03f},metal);
+                box({x-side*.29f,1.58f,z-1.24f},{.08f,1.36f,.98f},{{45,94,107},{},.32f});
+                box({x-side*.33f,1.60f,z+.99f},{.085f,2.29f,.05f},{accent,{},.94f});
+                box({x-side*.70f,3.12f,z},{1.63f,.23f,4.88f},{gunmetal});
+                box({x-side*1.50f,3.04f,z},{.06f,.085f,4.60f},{accent,{},.90f});
+                for (float offset:{-1.69f,1.57f})
+                    box({x-side*.36f,3.58f,z+offset},{.39f,1.29f,.55f},metal,false,true);
+            }
+            for (float z:{-4.4f,8.2f,21.1f}) {
+                const Vec3 bed{side*6.75f,.18f,z};
+                box(bed,{.87f,.37f,1.53f},metal,true);
+                for (int leaves=0;leaves<5;++leaves) {
+                    const auto i=static_cast<float>(leaves);
+                    mesh(art_.slope,bed+Vec3{0,.38f+.035f*i,(i-2)*.23f},
+                         {.25f,.76f,.29f},{{72,98,71}},{.24f*(i-2),side*.45f,.19f*(i-2)},true);
+                }
+            }
+        }
+        model(StreetProp::Truck,{-3.25f,.32f,-9.1f},.08f,3.8f);
+        city.solids.push_back({{-4.32f,0,-10.88f},{-2.18f,2.16f,-7.32f}});
+        shade({-3.25f,.023f,-9.1f},{3.25f,1,4.9f});
+        model(StreetProp::Cargo,{5.95f,.028f,10.2f},.36f,1.44f);
+        city.solids.push_back({{5.47f,0,9.69f},{6.44f,.72f,10.73f}});
+        model(StreetProp::Containers,{-6.56f,.028f,-5.6f},.38f,1.06f,true);
+        model(StreetProp::Canopy,{7.77f,0,-5.1f},-1.57f,1.35f,true);
+        model(StreetProp::Turbine,{10.5f,5.4f,8.2f},.70f,1.3f,true);
+        box({4.42f,4.55f,-13.8f},{5.90f,3.52f,.32f},metal);
+        mesh(art_.plane,{4.42f,4.55f,-13.62f},{5.59f,1,3.18f},bank.poster,{1.5707963f,0,0});
+        box({4.42f,6.34f,-13.58f},{5.98f,.067f,.09f},{amber,{},.96f});
+        box({4.42f,2.75f,-13.58f},{5.98f,.042f,.08f},{cyan,{},.86f});
+        for (float x:{2.1f,6.7f})
+            box({x,1.38f,-13.8f},{.24f,2.76f,.27f},metal,true);
+        for (float z:{-6.7f,-5.4f,-4.8f}) {
+            const float spin=z*.97f;
+            mesh(art_.slope,{4.04f,.08f,z},{.47f,.13f,.28f},metal,{.31f,spin,.16f},true);
+        }
+        attach_action(city,{Use::Terminal,{6.28f,1.15f,-6.68f},"Read Meridian service relay",
+            "MERIDIAN SERVICE: The last train left empty. Helix moved the people still waiting into its emergency lobby."});
+        box({6.43f,1.15f,-6.68f},{.27f,.48f,.58f},{cyan,{},.62f},true);
     }
 
     void slab(float left,float right,float north,float south,float top,Rgb color) {
@@ -753,6 +824,7 @@ City build_city(lam::World &world, const Art &art,bool practice,bool expand,bool
 
     district.expand(expand);
     if (expand) {
+        district.meridian_showcase();
         // Seam aprons close the gaps between the old ground limits and the district grid.
         district.slab(-82,82,86,86.03f,-.01f,concrete);
         install_city_expansion(world,art,district.city);

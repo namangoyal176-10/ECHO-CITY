@@ -37,6 +37,10 @@ cannon. Recover the rifle in **Operation Blackout**, visit the armory to equip
 and upgrade weapons, or try all three in the isolated combat range.
 See the [Step 7 combat and play guide](docs/ECHO_CITY_STEP_7.md).
 
+Step 7F reworks the Meridian Gate street and Helix lobby, and adds Raven and
+robot models with CC0 source assets. The [showcase guide](docs/ECHO_CITY_STEP_7F.md)
+includes direct-start commands, the art direction and verification notes.
+
 ## Launch ECHO CITY on macOS
 
 Run these commands from the repository root in the macOS Terminal app.

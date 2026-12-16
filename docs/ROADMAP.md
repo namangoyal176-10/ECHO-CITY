@@ -19,6 +19,7 @@
 | Step 5 — Advanced movement and suit abilities | Add collision-checked parkour, relay circuits, earnable suit and Echo upgrades, and Above the Silence in Signal Heights. Verify interactive macOS and physical Android play separately from headless tests. See the [Step 5 guide](ECHO_CITY_STEP_5.md). |
 | Step 6 — Advanced enemy AI | Add coordinated searches, altitude-aware Watchers, telegraphed Hunter strikes, and a Stalker in The Machine Hunt. See the [Step 6 guide](ECHO_CITY_STEP_6.md). |
 | Step 7 — Futuristic weapons and combat | Add three energy weapons, the armory, progression, an isolated range, and Operation Blackout. See the [Step 7 guide](ECHO_CITY_STEP_7.md). |
+| Step 7F — Meridian showcase | Review the new Raven, robot roster, Meridian Gate street, and Helix lobby on macOS and a physical Android device before extending the art pass. [Showcase guide](ECHO_CITY_STEP_7F.md). |
 | Step 8 — First polished playable district | Polish one connected district and validate its exploration, combat and performance on the supported devices. |
 | Offline gameplay | Extend the fixed-tick patrol and detection systems as districts grow. Introduce player combat and futuristic equipment after movement, character and level architecture are verified. |
 | Android | Add a touch input adapter, native build and packaging, graphics compatibility checks, and device verification after the desktop foundation is verified. |

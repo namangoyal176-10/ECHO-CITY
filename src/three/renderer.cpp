@@ -140,6 +140,72 @@ struct Renderer::Resources {
         }
     }
 
+    Shader surface_shader{};
+    int normal_map=-1, orm_map=-1, surface_props=-1, sun=-1;
+    bool surface_tried=false;
+    void init_surface() {
+        if (surface_tried) return;
+        surface_tried=true;
+        const bool es=rlGetVersion()==RL_OPENGL_ES_30;
+        if (!es && rlGetVersion()!=RL_OPENGL_33) return;
+        constexpr std::string_view vertex=R"(
+            in vec3 vertexPosition;
+            in vec3 vertexNormal;
+            in vec2 vertexTexCoord;
+            in vec4 vertexColor;
+            uniform mat4 mvp;
+            out vec3 worldPoint;
+            out vec3 worldNormal;
+            out vec2 uv;
+            out vec4 color;
+            void main() {
+                worldPoint=vertexPosition;
+                worldNormal=vertexNormal;
+                uv=vertexTexCoord;
+                color=vertexColor;
+                gl_Position=mvp*vec4(vertexPosition,1.0);
+            }
+        )";
+        constexpr std::string_view fragment=R"(
+            in vec3 worldPoint;
+            in vec3 worldNormal;
+            in vec2 uv;
+            in vec4 color;
+            uniform sampler2D texture0;
+            uniform sampler2D normalMap;
+            uniform sampler2D ormMap;
+            uniform vec4 surfaceProps;
+            uniform vec3 sunDirection;
+            out vec4 finalColor;
+            void main() {
+                vec4 base=texture(texture0,uv)*color;
+                vec3 n=normalize(worldNormal);
+                vec3 shading=n;
+                if (surfaceProps.z>0.5) {
+                    vec3 dx=dFdx(worldPoint),dy=dFdy(worldPoint);
+                    vec2 ux=dFdx(uv),uy=dFdy(uv);
+                    vec3 tangent=cross(dy,n)*ux.x+cross(n,dx)*uy.x;
+                    vec3 bitangent=cross(dy,n)*ux.y+cross(n,dx)*uy.y;
+                    float scale=inversesqrt(max(max(dot(tangent,tangent),dot(bitangent,bitangent)),1e-8));
+                    vec3 mapped=texture(normalMap,uv).rgb*2.0-1.0;
+                    shading=normalize(n+0.63*scale*(tangent*mapped.x+bitangent*mapped.y));
+                }
+                vec3 orm=surfaceProps.w>0.5 ? texture(ormMap,uv).rgb : vec3(1.0,surfaceProps.y,surfaceProps.x);
+                float relief=clamp(dot(shading,sunDirection)-dot(n,sunDirection),-0.65,0.65);
+                float shine=(1.0-orm.g)*orm.b;
+                finalColor=vec4(base.rgb*(0.91+0.09*orm.r+relief*(0.37+0.18*shine)),base.a);
+            }
+        )";
+        const std::string header=es ? "#version 300 es\nprecision highp float;\n":"#version 330\n";
+        const auto vs=header+std::string(vertex), fs=header+std::string(fragment);
+        surface_shader=LoadShaderFromMemory(vs.c_str(),fs.c_str());
+        if (!surface_shader.id || surface_shader.id==rlGetShaderIdDefault()) return;
+        normal_map=GetShaderLocation(surface_shader,"normalMap");
+        orm_map=GetShaderLocation(surface_shader,"ormMap");
+        surface_props=GetShaderLocation(surface_shader,"surfaceProps");
+        sun=GetShaderLocation(surface_shader,"sunDirection");
+    }
+
     struct TextureEntry {
         std::string name;
         Texture2D texture;
@@ -222,12 +288,35 @@ TextureId Renderer::load_texture(std::string_view path) {
     return resources_->store(path, LoadTexture(std::string(path).c_str()));
 }
 
+TextureId Renderer::load_texture(std::string_view name,std::string_view extension,std::span<const unsigned char> encoded) {
+    if (const auto existing=resources_->find(name); existing.value) return existing;
+    if (!IsWindowReady() || encoded.empty() || encoded.size()>2*1024*1024 ||
+        (extension!=".png" && extension!=".jpg")) return {};
+    const auto image=LoadImageFromMemory(std::string(extension).c_str(),encoded.data(),static_cast<int>(encoded.size()));
+    if (!IsImageValid(image)) return {};
+    TextureId id{};
+    if (image.width<=2048 && image.height<=2048)
+        id=resources_->store(name,LoadTextureFromImage(image));
+    UnloadImage(image);
+    if (id.value) {
+        auto &texture=resources_->textures[id.value-1].texture;
+        GenTextureMipmaps(&texture);
+        SetTextureFilter(texture,TEXTURE_FILTER_TRILINEAR);
+    }
+    return id;
+}
+
 void Renderer::release_textures() {
     if (IsWindowReady()) {
         if (resources_->pulse_shader.id && resources_->pulse_shader.id!=rlGetShaderIdDefault())
             UnloadShader(resources_->pulse_shader);
+        if (resources_->surface_shader.id && resources_->surface_shader.id!=rlGetShaderIdDefault())
+            UnloadShader(resources_->surface_shader);
         for (const auto &entry : resources_->textures) UnloadTexture(entry.texture);
     }
+    resources_->surface_shader={};
+    resources_->surface_tried=false;
+    resources_->surface_props=-1;
     resources_->pulse_shader={};
     resources_->pulse_center=-1;
     resources_->textures.clear();
@@ -251,6 +340,8 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
     const Vec3 light = normalized(atmosphere.toward_light);
     const float ambient = std::clamp(atmosphere.ambient, 0.0f, 1.0f);
     const float fog_range = std::max(0.001f, atmosphere.fog_end - atmosphere.fog_start);
+    bool use_pulse=false;
+    if (atmosphere.surface_detail && !atmosphere.low_detail) resources_->init_surface();
     const auto pass = [&](bool shadows) {
         for (auto [entity, transform, instance] : world.view<Transform3D, MeshInstance>()) {
             (void)entity;
@@ -281,6 +372,18 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
                                         ? resources_->textures[material.texture.value - 1].texture.id
                                         : rlGetTextureIdDefault();
             const auto &vertices = mesh.vertices;
+            const auto valid_texture=[&](TextureId id) { return id.value>0 && id.value<=resources_->textures.size(); };
+            const bool has_normal=valid_texture(material.normal), has_orm=valid_texture(material.orm);
+            const bool detail_shader=atmosphere.surface_detail && !atmosphere.low_detail && !shadows && !use_pulse &&
+                depth<36.f && resources_->surface_props>=0 && (has_normal || has_orm);
+            if (detail_shader) {
+                BeginShaderMode(resources_->surface_shader);
+                const float props[]{material.metallic,material.roughness,has_normal ? 1.f:0.f,has_orm ? 1.f:0.f};
+                const float direction[]{light.x,light.y,light.z};
+                SetShaderValue(resources_->surface_shader,resources_->surface_props,props,SHADER_UNIFORM_VEC4);
+                SetShaderValue(resources_->surface_shader,resources_->sun,direction,SHADER_UNIFORM_VEC3);
+
+            }
             const float sheen=atmosphere.low_detail ? 0.f:material.sheen;
             const Vec3 reflection=sheen>0 ? normalized(light-normalized(offset)):Vec3{};
             const Basis basis{rotate({1, 0, 0}, transform.rotation), rotate({0, 1, 0}, transform.rotation),
@@ -296,10 +399,27 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
             const bool cheap_fog=atmosphere.low_detail && radius<2.f;
             const float center_fog=cheap_fog ?
                 std::clamp((std::sqrt(dot(offset,offset))-atmosphere.fog_start)/fog_range,0.f,1.f):0.f;
+            Vec3 accent{};
+            if (!shadows) for (const auto &local:atmosphere.accents) if (local.radius>0) {
+                const Vec3 v=local.position-transform.position;
+                const float fraction=std::clamp(1.f-std::sqrt(dot(v,v))/local.radius,0.f,1.f);
+                const float gain=fraction*fraction*local.energy;
+                accent=accent+Vec3{static_cast<float>(local.tint.r),static_cast<float>(local.tint.g),
+                                   static_cast<float>(local.tint.b)}*gain;
+            }
+            const auto spill=[](std::uint8_t c,float accent_value,float fog) {
+                return static_cast<std::uint8_t>(std::clamp(static_cast<float>(c)+accent_value*(1.f-fog),0.f,255.f));
+            };
             constexpr std::size_t batch_size = 768; // multiple of three, below raylib's default batch capacity
             for (std::size_t start = 0; start < vertices.size(); start += batch_size) {
                 const auto count = std::min(batch_size, vertices.size() - start);
                 rlCheckRenderBatchLimit(static_cast<int>(count) + 4);
+                if (detail_shader) {
+                    if (has_normal) SetShaderValueTexture(resources_->surface_shader,resources_->normal_map,
+                        resources_->textures[material.normal.value-1].texture);
+                    if (has_orm) SetShaderValueTexture(resources_->surface_shader,resources_->orm_map,
+                        resources_->textures[material.orm.value-1].texture);
+                }
                 rlBegin(RL_TRIANGLES);
                 rlSetTexture(texture);
                 for (const Vertex &vertex : std::span(vertices).subspan(start, count)) {
@@ -320,17 +440,18 @@ RenderStats Renderer::draw(World &world, const PerspectiveView &view, const Atmo
                         tint_at_vertex={metal(tint.r),metal(tint.g),metal(tint.b)};
                     }
                     const Rgb lit=shade(tint_at_vertex,intensity,atmosphere.fog,fog);
-                    rlColor4ub(lit.r, lit.g, lit.b, 255);
+                    rlColor4ub(spill(lit.r,accent.x,fog),spill(lit.g,accent.y,fog),spill(lit.b,accent.z,fog),255);
+                    if (detail_shader) rlNormal3f(normal.x,normal.y,normal.z);
                     rlTexCoord2f(vertex.u * material.uv_repeat, vertex.v * material.uv_repeat);
                     rlVertex3f(position.x, position.y, position.z);
                 }
                 rlEnd();
             }
+            if (detail_shader) EndShaderMode();
             ++stats.meshes;
             stats.triangles += vertices.size() / 3;
         }
     };
-    bool use_pulse=false;
     if (atmosphere.pulse.strength>0 && !atmosphere.low_detail) {
         resources_->init_pulse();
         use_pulse=resources_->pulse_center>=0;

@@ -10,7 +10,7 @@ class SecurityCrew {
 public:
     static constexpr std::size_t population=12;
     static constexpr std::size_t annex_first=10;
-    void create(lam::World &world,const City &city,const Art &art,bool models);
+    void create(lam::World &world,const City &city,const Art &art,bool models,lam::three::Renderer *renderer=nullptr);
     float step(const City &city,PlayerContact player,float seconds,Soundscape &audio,float relay_jam=0.f,float machine_jam=0.f);
     void pose(lam::World &world,Vec3 player,double time);
     void reset();
@@ -26,6 +26,15 @@ public:
     RobotHit strike(const Hit &hit,Vec3 attacker);
     void restore_annex(unsigned defeated);
 private:
+    struct RobotSurface { lam::three::MeshId mesh; lam::three::Material material; };
+    using RobotFrame=std::vector<RobotSurface>;
+    struct RobotKit {
+        std::array<std::vector<RobotFrame>,4> motion;
+        Vec3 scale{};
+        float base=0;
+    };
+    void load_models(lam::three::Renderer &renderer);
+    std::array<RobotKit,4> visual_kits_;
     struct Model {
         std::array<lam::Entity,40> parts{};
         std::size_t count=0;

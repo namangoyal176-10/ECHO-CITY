@@ -1,4 +1,7 @@
 #include "crew.h"
+#include "showcase_assets.h"
+
+#include <numbers>
 
 #include <algorithm>
 #include <cassert>
@@ -55,7 +58,57 @@ float region_distance(Bounds b,Vec3 p) {
 
 } // namespace
 
-void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool models) {
+void SecurityCrew::load_models(Renderer &renderer) {
+    constexpr std::array names{"sentinel.glb","watcher.glb","hunter.glb","stalker.glb"};
+    constexpr std::array clips{"Idle","Walk","Attack","Death"};
+    constexpr std::array heights{1.78f,.67f,2.13f,1.69f};
+    for (std::size_t i=0;i<names.size();++i) {
+        const auto asset=load_skinned_glb(visual_blob(names[i]));
+        if (!asset || asset->surfaces.size()>models_[0].parts.size()) continue;
+        const auto textures=cache_images(renderer,names[i],asset->images);
+        auto &kit=visual_kits_[i];
+        std::array<Matrix,max_character_joints> matrices;
+        skin_character(*asset,asset->bind_pose,matrices);
+        float min_y=1e6f,max_y=-1e6f,min_x=1e6f,max_x=-1e6f;
+        for (const auto &part:asset->surfaces) {
+            std::vector<Vertex> unique(part.vertices.size()),triangles(part.indices.size());
+            deform_surface(part,matrices,unique,triangles);
+            for (const auto &vertex:triangles) {
+                min_y=std::min(min_y,vertex.position.y);
+                max_y=std::max(max_y,vertex.position.y);
+                min_x=std::min(min_x,vertex.position.x);
+                max_x=std::max(max_x,vertex.position.x);
+            }
+        }
+        if (max_y-min_y<.02f || max_x-min_x<.02f) continue;
+        const float height=heights[i]/(max_y-min_y);
+        const float width=std::min(height,(i==1 ? 1.85f:i==2 ? 1.57f:1.19f)/(max_x-min_x));
+        kit.scale={width,height,std::min(height,width*1.24f)};
+        kit.base=-min_y*height-(i==1 ? heights[i]*.53f:0.f);
+        for (std::size_t motion=0;motion<clips.size();++motion) {
+            const auto clip=std::ranges::find_if(asset->clips,[&](const AnimationClip &c) {
+                return c.name==clips[motion] || (motion==3 && c.name=="Dead");
+            });
+            const int frames=motion==3 ? 2:motion==0 ? 3:motion==1 ? 5:4;
+            for (int index=0;index<frames;++index) {
+                SkeletonPose pose=asset->bind_pose;
+                if (clip!=asset->clips.end())
+                    sample_clip(*asset,static_cast<std::size_t>(clip-asset->clips.begin()),
+                                clip->length*static_cast<float>(index)/static_cast<float>(frames),pose);
+                skin_character(*asset,pose,matrices);
+                auto &frame=kit.motion[motion].emplace_back();
+                for (const auto &part:asset->surfaces) {
+                    std::vector<Vertex> unique(part.vertices.size()),triangles(part.indices.size());
+                    deform_surface(part,matrices,unique,triangles);
+                    frame.push_back({renderer.add_mesh(triangles),bind_images(part.material,part.maps,textures)});
+                }
+            }
+        }
+    }
+}
+
+void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool models,Renderer *renderer) {
+    if (models && renderer) load_models(*renderer);
     have_models_=models;
     first_post_=city.training ? annex_first:city.practice ? range_guard:0;
     last_post_=city.training || city.expanded ? population:yard_stalker;
@@ -97,6 +150,11 @@ void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool
             world.add<MeshInstance>(entity,MeshInstance{mesh,{tint,{},emission}}).visible=false;
             model.parts[model.count++]=entity;
         };
+        const auto &kit=visual_kits_[static_cast<std::size_t>(robot.kind)];
+        if (!kit.motion[0].empty()) {
+            for (const auto &surface:kit.motion[0][0]) part(surface.mesh,surface.material.tint);
+            continue;
+        }
         if (robot.kind==RobotKind::Watcher) {
             part(art.slope,gunmetal); part(art.armor,ink); part(art.actuator,red,.98f);
             for (int s=0;s<2;++s) {
@@ -370,6 +428,32 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
         const float scale=r.kind==RobotKind::Hunter ? 1.21f:1.f;
         const float scan=alerted ? 0.f:.29f*std::sin(clock*(r.kind==RobotKind::Watcher ? 2.7f:1.8f)+static_cast<float>(i));
         const Rgb optic=r.hit_flash>0 ? Rgb{255,220,159}:alerted ? red:r.outlined>0 ? Rgb{105,216,251}:Rgb{243,183,94};
+        const auto &kit=visual_kits_[static_cast<std::size_t>(r.kind)];
+        if (!kit.motion[0].empty()) {
+            const bool stepping=r.behavior==Behavior::Patrol || r.behavior==Behavior::Return ||
+                                r.behavior==Behavior::Chase || r.behavior==Behavior::Investigate ||
+                                r.behavior==Behavior::Retreat || r.behavior==Behavior::Search;
+            const std::size_t mode=offline ? 3:r.behavior==Behavior::Attack ? 2:stepping ? 1:0;
+            const auto &sequence=kit.motion[mode];
+            const float rate=mode==2 ? 12.f:mode==1 ? (alerted ? 15.f:9.f):4.f;
+            const auto frame=offline ? sequence.size()-1:(static_cast<std::size_t>(clock*rate)+i)%sequence.size();
+            const float hover=r.kind==RobotKind::Watcher ? .095f*std::sin(clock*3.f+static_cast<float>(i)):0.f;
+            for (std::size_t j=0;j<model.count;++j) {
+                const auto entity=model.parts[j];
+                auto &mesh=world.get<MeshInstance>(entity);
+                mesh.mesh=sequence[frame][j].mesh;
+                mesh.material=sequence[frame][j].material;
+                mesh.visible=true;
+                mesh.echo_enemy=std::min(1.f,r.outlined*2.8f);
+                if (mesh.material.emission>.22f) {
+                    mesh.material.tint=optic;
+                    mesh.material.emission=offline ? .06f:flash;
+                }
+                world.get<Transform3D>(entity)={r.position+Vec3{0,kit.base+hover,0},
+                    {r.hit_flash*.20f,r.yaw+std::numbers::pi_v<float>,0},kit.scale};
+            }
+            continue;
+        }
         const float bob=offline ? -.22f+.36f*r.disrupted:r.kind==RobotKind::Watcher ? .12f*std::sin(clock*3.2f+static_cast<float>(i)):
                         .014f*std::sin(clock*3.4f+static_cast<float>(i));
         const float cy=std::cos(r.yaw), sy=std::sin(r.yaw);

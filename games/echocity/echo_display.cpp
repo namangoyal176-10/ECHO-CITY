@@ -57,22 +57,36 @@ void clipped_edge(Vec3 a,Vec3 b,Vec3 origin,float radius,Color color) {
 }
 } // namespace
 
-bool EchoDistortion::begin(const EchoVision &vision,Quality quality,float resolution_scale) {
+bool EchoDistortion::begin(const EchoVision &vision,Quality quality,float resolution_scale,bool showcase) {
     const bool wants_distortion=quality==Quality::High && vision.active() && vision.age()<EchoVision::sweep_seconds &&
                                 (rlGetVersion()==RL_OPENGL_33 || rlGetVersion()==RL_OPENGL_ES_30);
-    if (wants_distortion && !tried_) {
+    const bool wants_grade=showcase && quality==Quality::High &&
+                           (rlGetVersion()==RL_OPENGL_33 || rlGetVersion()==RL_OPENGL_ES_30);
+    if ((wants_distortion || wants_grade) && !tried_) {
         tried_=true;
         constexpr auto fragment=R"(#version 330
             in vec2 fragTexCoord;
             in vec4 fragColor;
             uniform sampler2D texture0;
             uniform vec3 echoSweep;
+            uniform vec3 showcaseGrade;
+            vec3 highlights(vec2 uv) {
+                vec3 rgb=texture(texture0,clamp(uv,0.0,1.0)).rgb;
+                return max(rgb-vec3(0.64),vec3(0.0));
+            }
             out vec4 finalColor;
             void main() {
                 vec2 uv=fragTexCoord;
                 float band=1.0-smoothstep(0.0,0.13,abs(uv.y-echoSweep.x));
                 uv.x+=sin(uv.y*57.0+echoSweep.x*16.0)*band*echoSweep.y*echoSweep.z;
-                finalColor=texture(texture0,clamp(uv,0.0,1.0))*fragColor;
+                vec4 source=texture(texture0,clamp(uv,0.0,1.0));
+                if (showcaseGrade.z>0.0) {
+                    vec2 dx=vec2(showcaseGrade.x,0.0),dy=vec2(0.0,showcaseGrade.y);
+                    vec3 glow=(highlights(uv+dx)+highlights(uv-dx)+highlights(uv+dy)+highlights(uv-dy))*0.17;
+                    vec3 light=(source.rgb+glow)*vec3(1.045,1.040,1.067);
+                    source.rgb=light*(1.18/(1.0+0.18*light));
+                }
+                finalColor=source*fragColor;
             })";
         if (rlGetVersion()==RL_OPENGL_ES_30) {
             const std::string_view source=fragment;
@@ -80,10 +94,14 @@ bool EchoDistortion::begin(const EchoVision &vision,Quality quality,float resolu
                           std::string(source.substr(source.find('\n')+1));
             shader_=LoadShaderFromMemory(nullptr,es.c_str());
         } else shader_=LoadShaderFromMemory(nullptr,fragment);
-        if (shader_.id && shader_.id!=rlGetShaderIdDefault()) sweep_=GetShaderLocation(shader_,"echoSweep");
+        if (shader_.id && shader_.id!=rlGetShaderIdDefault()) {
+            sweep_=GetShaderLocation(shader_,"echoSweep");
+            grade_=GetShaderLocation(shader_,"showcaseGrade");
+        }
     }
     distort_=wants_distortion && sweep_>=0;
-    if (!distort_ && resolution_scale>=.999f) return false;
+    composite_=wants_grade && grade_>=0;
+    if (!distort_ && !composite_ && resolution_scale>=.999f) return false;
     const int width=static_cast<int>(static_cast<float>(GetScreenWidth())*resolution_scale);
     const int height=static_cast<int>(static_cast<float>(GetScreenHeight())*resolution_scale);
     if (width<1 || height<1) return false;
@@ -103,14 +121,16 @@ void EchoDistortion::end(const EchoVision &vision) {
     EndTextureMode();
     const float width=static_cast<float>(target_.texture.width),height=static_cast<float>(target_.texture.height);
     const float phase=std::clamp(vision.age()/EchoVision::sweep_seconds,0.f,1.f);
-    const float params[]{phase,1.5f/width,vision.opacity()*std::sin(phase*std::numbers::pi_v<float>)};
-    if (distort_) {
+    const float params[]{phase,1.5f/width,distort_ ? vision.opacity()*std::sin(phase*std::numbers::pi_v<float>):0.f};
+    if (distort_ || composite_) {
         BeginShaderMode(shader_);
         SetShaderValue(shader_,sweep_,params,SHADER_UNIFORM_VEC3);
+        const float grade[]{2.6f/width,2.6f/height,composite_ ? 1.f:0.f};
+        SetShaderValue(shader_,grade_,grade,SHADER_UNIFORM_VEC3);
     }
     DrawTexturePro(target_.texture,{0,0,width,-height},
                    {0,0,static_cast<float>(GetScreenWidth()),static_cast<float>(GetScreenHeight())},{},0,WHITE);
-    if (distort_) EndShaderMode();
+    if (distort_ || composite_) EndShaderMode();
 }
 
 void EchoDistortion::release() {
@@ -118,7 +138,7 @@ void EchoDistortion::release() {
     if (shader_.id && shader_.id!=rlGetShaderIdDefault()) UnloadShader(shader_);
     target_={};
     shader_={};
-    sweep_=-1;
+    sweep_=grade_=-1;
     tried_=false;
     target_width_=target_height_=0;
 }

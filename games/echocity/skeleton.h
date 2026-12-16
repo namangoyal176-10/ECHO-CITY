@@ -1,6 +1,7 @@
 #pragma once
 
 #include <lam/three/renderer.h>
+#include <raylib.h>
 #include <raymath.h>
 
 #include <array>
@@ -50,8 +51,30 @@ struct WeightedVertex {
     std::array<float,4> weights;
 };
 
+struct AssetMaps {
+    int color=-1, normal=-1, orm=-1;
+};
+struct AssetImage {
+    std::string extension;
+    std::vector<unsigned char> encoded;
+};
+struct StaticSurface {
+    std::vector<lam::three::Vertex> vertices;
+    lam::three::Material material;
+    AssetMaps maps;
+};
+struct StaticAsset {
+    std::vector<StaticSurface> surfaces;
+    std::vector<AssetImage> images;
+};
+std::optional<StaticAsset> load_static_glb(std::span<const unsigned char> bytes);
+std::vector<lam::three::TextureId> cache_images(lam::three::Renderer &renderer,std::string_view key,
+                                               std::span<const AssetImage> images);
+lam::three::Material bind_images(lam::three::Material material,AssetMaps maps,std::span<const lam::three::TextureId> ids);
+
 struct SkinnedGeometry {
     std::string material_name;
+    AssetMaps maps;
     lam::three::Material material;
     std::vector<WeightedVertex> vertices;
     std::vector<std::size_t> indices;
@@ -59,6 +82,7 @@ struct SkinnedGeometry {
 
 struct SkeletalAsset {
     std::vector<SkeletonJoint> joints;
+    std::vector<AssetImage> images;
     std::vector<SkinnedGeometry> surfaces;
     std::vector<AnimationClip> clips;
     SkeletonPose bind_pose;

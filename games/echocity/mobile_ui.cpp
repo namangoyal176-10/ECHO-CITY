@@ -191,13 +191,18 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
         panel({left,top,232*s,105*s});
         text("ECHO CITY",left+10*s,top+7*s,large,cyan);
         text(TextFormat("%d FPS",GetFPS()),left+173*s,top+11*s,small,white);
-        const auto bar=[&](float y,float value,Color color,const char *name) {
-            text(TextFormat("%s %.0f%%",name,value),left+10*s,y,small,white);
-            DrawRectangleRec({left+10*s,y+16*s,211*s,4*s},Fade(color,.25f));
-            DrawRectangleRec({left+10*s,y+16*s,211*s*std::clamp(value/100.f,0.f,1.f),4*s},color);
+        const auto bar=[&](float x,float value,Color color,const char *name) {
+            constexpr float width=99.f;
+            const float fill=std::clamp(value/100.f,0.f,1.f);
+            const int font=std::max(1,static_cast<int>(13*s));
+            text(name,x,top+40*s,font,white);
+            const char *percent=TextFormat("%.0f%%",value);
+            text(percent,x+width*s-static_cast<float>(MeasureText(percent,font)),top+40*s,font,color);
+            DrawRectangleRec({x,top+59*s,width*s,5*s},Fade(color,.25f));
+            DrawRectangleRec({x,top+59*s,width*s*fill,5*s},color);
         };
-        bar(top+39*s,player.health,rose,"HEALTH");
-        bar(top+61*s,player.energy,cyan,"ENERGY");
+        bar(left+10*s,player.health,rose,"HEALTH");
+        bar(left+122*s,player.energy,cyan,"ENERGY");
         constexpr std::array threat{"HIDDEN","SUSPICIOUS","DETECTED","PURSUED"};
         text(threat[static_cast<unsigned>(detection)],left+10*s,top+85*s,small,
              detection==Detection::Hidden ? cyan:rose);

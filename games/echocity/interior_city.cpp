@@ -1,4 +1,5 @@
 #include "city.h"
+#include "showcase_assets.h"
 
 #include <algorithm>
 #include <array>
@@ -94,19 +95,59 @@ public:
         floor_=0;
         const Vec3 sign{plan.center.x,ground_level+2.59f,front-.26f};
         box(sign,{2.55f,.42f,.09f},{{231,246,251},art_.sign,.68f});
+        if (index==1 && !city_.practice) helix(plan.center,front,back);
         const auto switch_model=box({plan.center.x-1.67f,1.12f,front+.52f},{.24f,.27f,.20f},{cyan,{},.84f});
         attach_action(city_,{Use::Lights,{plan.center.x-1.66f,1.18f,front+.72f},"Lighting switch",{},index},switch_model);
         ++city_.buildings;
     }
 
 private:
-    lam::Entity box(Vec3 center,Vec3 size,Material material,bool solid=false,bool detail=false,MeshId mesh={}) {
+    lam::Entity box(Vec3 center,Vec3 size,lam::three::Material material,bool solid=false,bool detail=false,MeshId mesh={}) {
         const auto entity=world_.create();
         world_.add<Transform3D>(entity,Transform3D{center,{},size});
         world_.add<MeshInstance>(entity,MeshInstance{mesh.value ? mesh:art_.box,material,true,detail && !solid,false,id_,floor_});
         if (solid) city_.solids.push_back({center-size*.5f,center+size*.5f});
         ++city_.meshes;
         return entity;
+    }
+
+    void helix(Vec3 center,float front,float back) {
+        if (!art_.showcase) return;
+        const auto &bank=*art_.showcase;
+        const float y=ground_level;
+        auto floor=bank.pavement;
+        floor.uv_repeat=2.8f;
+        box({center.x,y+.013f,center.z},{3.70f,1,back-front-.50f},floor,false,false,art_.plane);
+        auto metal=bank.panel;
+        metal.uv_repeat=1.5f;
+        for (float side:{-1.f,1.f}) {
+            const float wall=center.x+side*1.84f;
+            for (float z:{front+2.42f,front+5.54f,back-3.16f}) {
+                box({wall,y+1.44f,z},{.045f,2.60f,1.19f},bank.wall);
+                box({wall-side*.038f,y+.42f,z},{.05f,.11f,1.19f},metal);
+            }
+            box({center.x+side*1.56f,y+2.96f,center.z},{.06f,.10f,back-front-.96f},metal);
+            for (float z:{front+1.85f,center.z,back-2.22f}) {
+                const auto lamp=box({center.x+side*1.54f,y+2.89f,z},{.089f,.041f,2.13f},
+                                    {side<0 ? amber:cyan,{},.94f});
+                city_.interior_lights[1].panels.push_back(lamp);
+            }
+            for (float z:{front+2.4f,front+4.8f,back-3.3f})
+                box({center.x+side*1.41f,y+.021f,z},{.045f,.025f,1.77f},
+                    {amber,{},.53f},false,true);
+        }
+        const Vec3 equipment{center.x+4.64f,y,back-2.35f};
+        for (const auto &part:bank.props[static_cast<std::size_t>(StreetProp::Cargo)]) {
+            const auto e=box(equipment,{1.35f,1.35f,1.35f},part.material,false,true,part.mesh);
+            world_.get<Transform3D>(e).rotation.y=.58f;
+        }
+        city_.solids.push_back({equipment+Vec3{-.45f,0,-.44f},equipment+Vec3{.45f,.66f,.44f}});
+        box(equipment+Vec3{0,1.34f,-.65f},{1.65f,1.82f,.13f},metal);
+        for (float offset:{-.57f,-.30f,-.03f,.24f})
+            box(equipment+Vec3{offset,1.73f,-.56f},{.13f,.54f,.065f},{cyan,{},.75f},false,true);
+        const Vec3 item=equipment+Vec3{-.42f,.86f,.01f};
+        const auto cell=box(item,{.19f,.11f,.28f},{cyan,{},.81f},false,false,art_.armor);
+        attach_action(city_,{Use::Energy,item,"Salvage Helix reserve cell",{},1,19},cell);
     }
 
     void slab(float l,float r,float f,float b,float top) {

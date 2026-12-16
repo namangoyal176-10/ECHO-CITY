@@ -1,4 +1,5 @@
 #include "art.h"
+#include "showcase_assets.h"
 
 #include <algorithm>
 #include <array>
@@ -209,7 +210,7 @@ Art make_art(Renderer &renderer, bool graphics) {
     Art art{.box = renderer.add_mesh(cube), .armor = beveled(renderer, 0.90f),
             .slope = beveled(renderer, 0.62f), .plane = renderer.add_mesh(plane),
             .actuator=ring(0.f), .duct=ring(.35f),
-            .asphalt = {}, .paving = {}, .cyan_facade = {}, .violet_facade = {}, .industrial_facade = {}, .sign = {}, .shadow = {}, .reflection={}, .rail_sign={}, .dispatch_sign={}};
+            .asphalt = {}, .paving = {}, .cyan_facade = {}, .violet_facade = {}, .industrial_facade = {}, .sign = {}, .shadow = {}, .reflection={}, .rail_sign={}, .dispatch_sign={}, .showcase=std::make_shared<ShowcaseAssets>(load_showcase(renderer))};
     if (graphics) {
         art.asphalt = street_texture(renderer, false);
         art.paving = street_texture(renderer, true);

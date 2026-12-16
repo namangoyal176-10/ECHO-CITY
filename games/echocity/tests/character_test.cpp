@@ -1,4 +1,5 @@
 #include "raven.h"
+#include "showcase_assets.h"
 #include "save_writer.h"
 
 #include <doctest/doctest.h>
@@ -16,6 +17,32 @@ float highest(std::span<const Vertex> vertices) {
         result=std::max(result,v.position.y);
     }
     return result;
+}
+
+TEST_CASE("Showcase GLBs carry the shipped Raven rig, robot motions and embedded prop textures") {
+    const auto hero=load_skinned_glb(visual_blob("hero.glb"));
+    REQUIRE(hero);
+    CHECK(hero->joints.size()==25);
+    CHECK(hero->clips.size()==35);
+    CharacterAnimator animator;
+    CHECK(animator.bind(*hero));
+    CHECK(std::ranges::any_of(hero->joints,[](const auto &joint) {return joint.name=="Hand.R";}));
+    CHECK(std::ranges::any_of(hero->surfaces,[](const auto &surface) {return surface.maps.normal>=0;}));
+    CHECK(std::ranges::any_of(hero->surfaces,[](const auto &surface) {return surface.material.emission>.6f;}));
+    for (const auto name:{"sentinel.glb","watcher.glb","hunter.glb","stalker.glb"}) {
+        INFO(name);
+        const auto robot=load_skinned_glb(visual_blob(name));
+        REQUIRE(robot);
+        CHECK(robot->clips.size()==5);
+        for (const auto &part:robot->surfaces) CHECK(part.indices.size()%3==0);
+    }
+    for (const auto name:{"spacetruck.glb","cargo_A_packed.glb","structure_low.glb","containers_C.glb"}) {
+        INFO(name);
+        const auto mesh=load_static_glb(visual_blob(name));
+        REQUIRE(mesh);
+        CHECK_FALSE(mesh->images.empty());
+        CHECK(std::ranges::all_of(mesh->surfaces,[](const auto &surface) {return surface.maps.color>=0;}));
+    }
 }
 
 TEST_CASE("Raven loads the packaged skinned GLB and samples its bind and motion data") {
@@ -115,7 +142,13 @@ TEST_CASE("Raven renderer resources have an explicit lifetime and can be reloade
         CHECK(mesh.mesh.value>0);
         added.push_back(entity);
     }
-    CHECK(added.size()==7);
+    const auto packed=load_skinned_glb(visual_blob("hero.glb"));
+    REQUIRE(packed);
+    CHECK(added.size()==packed->surfaces.size());
+    const CharacterBody body{.grounded=true};
+    const OperatorState state{};
+    raven.pose(world,renderer,{{},0,body,state,1.f/60,true,0,Quality::Medium,Traversal::Ground,true});
+    CHECK(raven.grip().has_value());
     raven.preview(world,renderer,.17f,1.f/60);
     raven.release(world,renderer);
     CHECK_FALSE(raven.ready());

@@ -75,6 +75,7 @@ private:
     struct Surface {
         lam::Entity entity{};
         lam::three::MeshId mesh{};
+        lam::three::Material material;
         std::vector<lam::three::Vertex> indexed;
     };
     void update(lam::World &world,lam::three::Renderer &renderer,const RavenPose &frame,bool preview);
@@ -88,7 +89,7 @@ private:
     std::optional<std::size_t> hand_;
     std::optional<lam::three::Vec3> grip_;
     float pending_time_=0, previous_yaw_=0, crouch_scale_=1;
-    bool skinned_=false, previous_preview_=false;
+    bool skinned_=false, previous_preview_=false, imported_=false;
 };
 
 } // namespace echo

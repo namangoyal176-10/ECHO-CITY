@@ -37,6 +37,25 @@ bool walk(CharacterBody &body,Vec3 target,std::span<const Bounds> solids) {
     return false;
 }
 
+TEST_CASE("Meridian and Helix showcase dress the existing routes and keep critical space clear") {
+    Fixture showcase(false,true);
+    const auto &city=showcase.city;
+    auto find=[&](std::string_view label) { return std::ranges::find(city.actions,label,&Action::label); };
+    const auto terminal=find("Read Meridian service relay");
+    REQUIRE(terminal!=city.actions.end());
+    CHECK(terminal->kind==Use::Terminal);
+    const auto cache=find("Salvage Helix reserve cell");
+    REQUIRE(cache!=city.actions.end());
+    CHECK(locate_interior(cache->point).building==1);
+    CHECK(cache->kind==Use::Energy);
+    CharacterBody street{{1.52f,-.01f,15.7f}};
+    CHECK(walk(street,{1.52f,-.01f,1.70f},city.solids));
+    CharacterBody lobby{{34,.08f,47.2f}};
+    CHECK(walk(lobby,{34,.08f,36.5f},city.solids));
+    Fixture practice(true);
+    CHECK(std::ranges::find(practice.city.actions,"Salvage Helix reserve cell",&Action::label)==practice.city.actions.end());
+}
+
 TEST_CASE("district grid retains boundary walls without duplicating spanning colliders") {
     Fixture world;
     CHECK(surface_area==4.f*step1d_area);

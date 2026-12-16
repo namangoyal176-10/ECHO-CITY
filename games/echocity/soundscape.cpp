@@ -96,12 +96,14 @@ std::vector<float> bed(unsigned type) {
         const float swell=.65f+.28f*sine(1.f/3.f,t);
         float color=0;
         switch(type) {
-            case 0: color=.28f*filtered*swell+.021f*sine(48,t)+.009f*sine(96,t); break;
+            case 0: color=.23f*filtered*swell+.018f*sine(48,t)+.010f*sine(96,t)+
+                          .009f*(.57f+.43f*sine(.5f,t))*sine(145.f,t); break;
             case 1: color=.19f*filtered+.035f*sine(58,t)+.013f*sine(174,t)*swell; break;
             case 2: color=.22f*filtered+.043f*sine(63,t)+.021f*sine(126,t)+.014f*sine(231,t)*swell; break;
             case 3: color=.46f*filtered*swell+.014f*sine(46,t); break;
             case 4: color=.29f*wash+.22f*filtered; break;
-            default: color=.31f*filtered+.034f*sine(59.f,t)+.013f*sine(118.f,t)*swell; break;
+            default: color=.26f*filtered+.031f*sine(59.f,t)+.012f*sine(118.f,t)*swell+
+                           .006f*sine(123.f,t)*swell; break;
         }
         clip[i]=color*seam;
     }
@@ -128,7 +130,8 @@ std::vector<float> score(bool danger) {
                                .013f*sine(chord[0]*1.416f,t)+.024f*sine(2.01f*chord[0],t)*pulse):
                          fade*(.045f*sine(chord[0],t)*pulse+.024f*sine(chord[1],t)
                               +.019f*sine(chord[2],t)+.006f*sine(2.f*chord[1],t));
-        clip[i]+=fade*pluck;
+        const float bridge=std::sin(std::numbers::pi_v<float>*t/seconds);
+        clip[i]+=fade*pluck+bridge*.008f*sine(danger ? 83.33f:110.f,t)*pulse;
     }
     return clip;
 }
@@ -137,8 +140,16 @@ std::vector<float> score(bool danger) {
 
 void Soundscape::start() {
     if (!IsAudioDeviceReady()) return;
-    for (std::size_t i=0;i<effects_.size();++i) effects_[i]=effect(recipes[i],123u+static_cast<unsigned>(i)*41u,i==static_cast<std::size_t>(SoundCue::Drip) || i==static_cast<std::size_t>(SoundCue::IndoorWalk) ||
-        i==static_cast<std::size_t>(SoundCue::IndoorRun) || i==static_cast<std::size_t>(SoundCue::LiftArrive));
+    for (std::size_t i=0;i<effects_.size();++i) {
+        const auto cue=static_cast<SoundCue>(i);
+        auto recipe=recipes[i];
+        const bool reflection=cue==SoundCue::Drip || cue==SoundCue::IndoorWalk ||
+                              cue==SoundCue::IndoorRun || cue==SoundCue::LiftArrive;
+        if (cue==SoundCue::PulseFire) { recipe.hz=338; recipe.noise=.27f; recipe.ring=.31f; }
+        if (cue==SoundCue::PlasmaFire) { recipe.hz=108; recipe.noise=.69f; recipe.ring=.56f; }
+        if (cue==SoundCue::EmpFire) { recipe.hz=211; recipe.noise=.36f; recipe.ring=.70f; }
+        effects_[i]=effect(recipe,123u+static_cast<unsigned>(i)*41u,reflection);
+    }
     for (unsigned i=0;i<ambience_.size();++i) ambience_[i]=bed(i);
     rain_=bed(4);
     ventilation_=bed(5);

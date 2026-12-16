@@ -1,4 +1,5 @@
 #include "weapons_view.h"
+#include "showcase_assets.h"
 
 #include <raylib.h>
 #include <rlgl.h>
@@ -25,7 +26,13 @@ void WeaponView::create(lam::World &world,const Art &art) {
         const auto add=[&](MeshId mesh,Vec3 at,Vec3 size,Rgb tint,bool light=false,Vec3 angle={}) {
             const auto id=world.create();
             world.add<Transform3D>(id);
-            world.add<MeshInstance>(id,MeshInstance{mesh,{tint,{},light ? .94f:.0f}}).visible=false;
+            lam::three::Material finish{tint,{},light ? .88f:.0f};
+            if (!light && art.showcase && mesh.value!=art.duct.value) {
+                finish=art.showcase->panel;
+                finish.tint=tint.r==insert.r ? tint:Rgb{188,205,218};
+                finish.uv_repeat=1.35f;
+            }
+            world.add<MeshInstance>(id,MeshInstance{mesh,finish}).visible=false;
             models_[i].push_back({id,at,size,angle,tint,light});
         };
         const float length=i==0 ? .69f:i==1 ? .49f:.63f;
@@ -41,6 +48,9 @@ void WeaponView::create(lam::World &world,const Art &art) {
             add(art.slope,{side*half,.109f,-.22f},{.072f,.162f,length*.69f},steel,false,{0,side*.03f,side*.20f});
             add(art.armor,{side*(half+.023f),.135f,-.27f},{.014f,.042f,length*.50f},glow,true);
         }
+        for (float z:{-.18f,-.09f,.0f})
+            add(art.armor,{0,.219f,z},{width*.74f,.031f,.036f},insert);
+        add(art.slope,{0,.098f,.26f},{width*.75f,.098f,.16f},shells[i],false,{.09f,0,0});
         if (i==0) {
             add(art.actuator,{0,.14f,-.59f},{.106f,.32f,.106f},insert,false,{1.57f,0,0});
             add(art.duct,{0,.14f,-.726f},{.16f,.064f,.16f},glow,true,{1.57f,0,0});
@@ -69,7 +79,10 @@ void WeaponView::pose(lam::World &world,Weapon weapon,Vec3 grip,float yaw,float 
         const Vec3 angle{pitch,yaw,0};
         world.get<Transform3D>(part.entity)={grip+rotate(part.offset,angle),angle+part.angle,part.scale};
         if (part.light) instance.material.emission=energy;
-        instance.material.tint=finish && (part.light || part.tint.r==shells[i].r) ? finishes[i]:part.tint;
+        instance.material.tint=finish && (part.light || part.tint.r==shells[i].r) ? finishes[i]:
+            instance.material.texture.value && part.tint.r!=insert.r ?
+                Rgb{static_cast<unsigned char>(104+part.tint.r/2),static_cast<unsigned char>(111+part.tint.g/2),
+                    static_cast<unsigned char>(123+part.tint.b/2)}:part.tint;
     }
 }
 

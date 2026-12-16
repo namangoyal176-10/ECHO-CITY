@@ -111,3 +111,11 @@ common locomotion and gesture channels. The roster declares future ability
 profiles and the common rig contract. Those profiles can bind later attack or
 ability clips without introducing weapon simulation into the character renderer.
 See the [Step 4 guide](ECHO_CITY_STEP_4.md) for the asset and testing workflow.
+
+## Step 7F asset and rendering pipeline
+
+ECHO CITY now reads indexed, validated, self-contained GLBs for rigid and skinned content. It resolves node transforms for rigid meshes and accepts multiple mesh/material surfaces on one shared skin. Embedded JPEG or PNG images upload through the engine texture cache. Material records carry base color, emission strength, metallic, roughness and optional normal and packed occlusion/roughness/metallic maps. The showcase compiles these small payloads into the native executable to keep desktop and Android loading identical.
+
+The loader rejects unsupported animation interpolation, external image files and skin hierarchies outside the bounded subset. Blend and skin work stays on the native CPU. Raven keeps stable mutable mesh handles. Robots share sampled meshes and reduce pose update frequency with distance. Rigid props share one imported mesh bank and texture atlas. Renderer frustum/range culling and Low-detail filtering remain active. Material relief uses a GL 3.3 or GLES 3.0 derivative shader; basic textures and CPU lighting render when the shader is unavailable. The source builder is `tools/pack_showcase.py`.
+
+The fixed-step world and existing 2D renderer remain separate from this path. For quality tiers, art assets and test starts, see the [Step 7F report](ECHO_CITY_STEP_7F.md).

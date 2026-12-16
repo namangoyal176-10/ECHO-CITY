@@ -30,7 +30,62 @@ const cgltf_accessor *attribute(const cgltf_primitive &primitive,cgltf_attribute
     return nullptr;
 }
 
-bool read_surface(const cgltf_primitive &primitive,std::size_t joint_count,SkinnedGeometry &surface) {
+bool read_material(const cgltf_data &document,const cgltf_material *entry,lam::three::Material &out,AssetMaps &maps,
+                   std::string *name=nullptr) {
+    if (!entry) return true;
+    const auto &material=*entry;
+    if (name && material.name) *name=material.name;
+    const auto color=[](float c){return static_cast<std::uint8_t>(std::clamp(c,0.f,1.f)*255.f);};
+    const auto image=[&](const cgltf_texture_view &view) {
+        if (!view.texture || !view.texture->image || view.texcoord!=0) return -1;
+        return static_cast<int>(view.texture->image-document.images);
+    };
+    const auto &pbr=material.pbr_metallic_roughness;
+    if (!finite(pbr.base_color_factor) || !finite(material.emissive_factor) ||
+        !std::isfinite(pbr.metallic_factor) || !std::isfinite(pbr.roughness_factor)) return false;
+    if (material.has_pbr_metallic_roughness) {
+        out.tint={color(pbr.base_color_factor[0]),color(pbr.base_color_factor[1]),color(pbr.base_color_factor[2])};
+        out.metallic=std::clamp(pbr.metallic_factor,0.f,1.f);
+        out.roughness=std::clamp(pbr.roughness_factor,0.f,1.f);
+        maps.color=image(pbr.base_color_texture);
+        maps.orm=image(pbr.metallic_roughness_texture);
+        out.sheen=out.metallic*(1.f-out.roughness)*.45f;
+    }
+    maps.normal=image(material.normal_texture);
+    out.emission=std::clamp(*std::ranges::max_element(material.emissive_factor),0.f,1.f);
+    return true;
+}
+
+bool read_images(const cgltf_data &document,std::vector<AssetImage> &images) {
+    if (document.images_count>12) return false;
+    for (const auto &image:std::span(document.images,document.images_count)) {
+        if (!image.buffer_view || image.uri || !image.mime_type || image.buffer_view->size==0 ||
+            image.buffer_view->size>2*1024*1024) return false;
+        const std::string_view mime=image.mime_type;
+        if (mime!="image/png" && mime!="image/jpeg") return false;
+        const auto *bytes=cgltf_buffer_view_data(image.buffer_view);
+        if (!bytes) return false;
+        images.push_back({mime=="image/png" ? ".png":".jpg",{bytes,bytes+image.buffer_view->size}});
+    }
+    return true;
+}
+
+using Document=std::unique_ptr<cgltf_data,decltype(&cgltf_free)>;
+Document parse_glb(std::span<const unsigned char> bytes) {
+    Document document(nullptr,cgltf_free);
+    if (bytes.size()<20 || bytes.size()>6*1024*1024 || bytes[0]!='g' || bytes[1]!='l' || bytes[2]!='T' || bytes[3]!='F')
+        return document;
+    cgltf_options options{};
+    cgltf_data *raw{};
+    if (cgltf_parse(&options,bytes.data(),bytes.size(),&raw)!=cgltf_result_success) return document;
+    document.reset(raw);
+    if (raw->buffers_count!=1 || raw->buffers[0].uri ||
+        cgltf_load_buffers(&options,raw,nullptr)!=cgltf_result_success || cgltf_validate(raw)!=cgltf_result_success)
+        document.reset();
+    return document;
+}
+
+bool read_surface(const cgltf_data &document,const cgltf_primitive &primitive,std::size_t joint_count,SkinnedGeometry &surface) {
     const auto *p=attribute(primitive,cgltf_attribute_type_position);
     const auto *n=attribute(primitive,cgltf_attribute_type_normal);
     const auto *j=attribute(primitive,cgltf_attribute_type_joints);
@@ -41,19 +96,7 @@ bool read_surface(const cgltf_primitive &primitive,std::size_t joint_count,Skinn
         w->type!=cgltf_type_vec4 || n->count!=p->count || j->count!=p->count || w->count!=p->count ||
         p->count==0 || p->count>32768 || primitive.indices->count%3 || primitive.indices->count>196608)
         return false;
-    if (primitive.material) {
-        const auto &material=*primitive.material;
-        if (material.name) surface.material_name=material.name;
-        const auto color=[](float c){return static_cast<std::uint8_t>(std::clamp(c,0.f,1.f)*255.f);};
-        const auto &pbr=material.pbr_metallic_roughness;
-        if (!finite(pbr.base_color_factor) || !finite(material.emissive_factor) ||
-            !std::isfinite(pbr.metallic_factor) || !std::isfinite(pbr.roughness_factor)) return false;
-        if (material.has_pbr_metallic_roughness)
-            surface.material.tint={color(pbr.base_color_factor[0]),color(pbr.base_color_factor[1]),color(pbr.base_color_factor[2])};
-        surface.material.emission=std::clamp(*std::ranges::max_element(material.emissive_factor),0.f,1.f);
-        surface.material.sheen=material.has_pbr_metallic_roughness ?
-            std::clamp(pbr.metallic_factor*(1.f-pbr.roughness_factor)*.45f,0.f,.45f):0.f;
-    }
+    if (!read_material(document,primitive.material,surface.material,surface.maps,&surface.material_name)) return false;
     surface.vertices.resize(p->count);
     for (std::size_t i=0;i<p->count;++i) {
         std::array<float,3> position{},normal{};
@@ -115,18 +158,10 @@ std::optional<AnimationChannel> read_channel(const cgltf_animation_channel &inpu
 }
 
 std::optional<SkeletalAsset> load_skinned_glb(std::span<const unsigned char> bytes) {
-    if (bytes.size()<20 || bytes.size()>4*1024*1024 || bytes[0]!='g' || bytes[1]!='l' || bytes[2]!='T' || bytes[3]!='F')
-        return {};
-    cgltf_options options{};
-    cgltf_data *raw{};
-    if (cgltf_parse(&options,bytes.data(),bytes.size(),&raw)!=cgltf_result_success) return {};
-    const std::unique_ptr<cgltf_data,decltype(&cgltf_free)> document(raw,cgltf_free);
-    if (document->buffers_count!=1 || document->buffers[0].uri ||
-        cgltf_load_buffers(&options,raw,nullptr)!=cgltf_result_success ||
-        cgltf_validate(raw)!=cgltf_result_success || document->skins_count!=1 || document->meshes_count!=1)
-        return {};
-
+    const auto document=parse_glb(bytes);
+    if (!document || document->skins_count!=1 || document->meshes_count==0 || document->meshes_count>12) return {};
     SkeletalAsset result;
+    if (!read_images(*document,result.images)) return {};
     const auto &skin=document->skins[0];
     const auto palette=std::span(skin.joints,skin.joints_count);
     if (palette.empty() || palette.size()>max_character_joints ||
@@ -146,12 +181,14 @@ std::optional<SkeletalAsset> load_skinned_glb(std::span<const unsigned char> byt
         result.joints.push_back({node.name,static_cast<int>(parent),bind,matrix(inverse)});
         result.bind_pose[i]=bind;
     }
-    const auto &mesh=document->meshes[0];
-    if (mesh.primitives_count==0 || mesh.primitives_count>16 || document->animations_count>64) return {};
-    for (const auto &primitive:std::span(mesh.primitives,mesh.primitives_count)) {
-        SkinnedGeometry surface;
-        if (!read_surface(primitive,palette.size(),surface)) return {};
-        result.surfaces.push_back(std::move(surface));
+    if (document->animations_count>64) return {};
+    for (const auto &mesh:std::span(document->meshes,document->meshes_count)) {
+        if (mesh.primitives_count==0 || result.surfaces.size()+mesh.primitives_count>24) return {};
+        for (const auto &primitive:std::span(mesh.primitives,mesh.primitives_count)) {
+            SkinnedGeometry surface;
+            if (!read_surface(*document,primitive,palette.size(),surface)) return {};
+            result.surfaces.push_back(std::move(surface));
+        }
     }
     for (const auto &animation:std::span(document->animations,document->animations_count)) {
         if (!animation.name || animation.channels_count>max_character_joints*3) return {};
@@ -168,6 +205,67 @@ std::optional<SkeletalAsset> load_skinned_glb(std::span<const unsigned char> byt
         result.clips.push_back(std::move(clip));
     }
     return result;
+}
+
+std::optional<StaticAsset> load_static_glb(std::span<const unsigned char> bytes) {
+    const auto document=parse_glb(bytes);
+    if (!document || document->skins_count || document->nodes_count>128) return {};
+    StaticAsset asset;
+    if (!read_images(*document,asset.images)) return {};
+    std::size_t total=0;
+    for (const auto &node:std::span(document->nodes,document->nodes_count)) {
+        if (!node.mesh) continue;
+        std::array<float,16> transform{};
+        cgltf_node_transform_world(&node,transform.data());
+        if (!finite(transform)) return {};
+        const auto world=matrix(transform);
+        if (std::abs(MatrixDeterminant(world))<.000001f) return {};
+        const auto normal_matrix=MatrixTranspose(MatrixInvert(world));
+        for (const auto &primitive:std::span(node.mesh->primitives,node.mesh->primitives_count)) {
+            const auto *p=attribute(primitive,cgltf_attribute_type_position);
+            const auto *n=attribute(primitive,cgltf_attribute_type_normal);
+            const auto *uv=attribute(primitive,cgltf_attribute_type_texcoord);
+            if (primitive.type!=cgltf_primitive_type_triangles || !p || !n || n->count!=p->count) return {};
+            const auto count=primitive.indices ? primitive.indices->count:p->count;
+            if (count==0 || count%3 || count>180000-total) return {};
+            total+=count;
+            auto &surface=asset.surfaces.emplace_back();
+            if (!read_material(*document,primitive.material,surface.material,surface.maps)) return {};
+            surface.vertices.reserve(count);
+            const bool mirror=MatrixDeterminant(world)<0.f;
+            for (std::size_t i=0;i<count;++i) {
+                const std::size_t v=mirror && i%3!=0 ? (i%3==1 ? i+1:i-1):i;
+                const auto at=primitive.indices ? cgltf_accessor_read_index(primitive.indices,v):v;
+                std::array<float,3> pp{},nn{};
+                std::array<float,2> tt{};
+                if (at>=p->count || !cgltf_accessor_read_float(p,at,pp.data(),3) ||
+                    !cgltf_accessor_read_float(n,at,nn.data(),3) ||
+                    (uv && !cgltf_accessor_read_float(uv,at,tt.data(),2)) ||
+                    !finite(pp) || !finite(nn) || !finite(tt)) return {};
+                const auto normal=Vector3Transform(vec(nn.data()),normal_matrix);
+                surface.vertices.push_back({to_scene(Vector3Transform(vec(pp.data()),world)),
+                    to_scene(Vector3Normalize({normal.x-normal_matrix.m12,normal.y-normal_matrix.m13,normal.z-normal_matrix.m14})),tt[0],tt[1]});
+            }
+        }
+    }
+    if (asset.surfaces.empty()) return {};
+    return asset;
+}
+
+std::vector<TextureId> cache_images(Renderer &renderer,std::string_view key,std::span<const AssetImage> images) {
+    std::vector<TextureId> ids;
+    ids.reserve(images.size());
+    for (std::size_t i=0;i<images.size();++i)
+        ids.push_back(renderer.load_texture(std::string(key)+"/"+std::to_string(i),images[i].extension,images[i].encoded));
+    return ids;
+}
+
+lam::three::Material bind_images(lam::three::Material material,AssetMaps maps,std::span<const TextureId> ids) {
+    const auto texture=[&](int i) {return i>=0 && static_cast<std::size_t>(i)<ids.size() ? ids[static_cast<std::size_t>(i)]:TextureId{};};
+    material.texture=texture(maps.color);
+    material.normal=texture(maps.normal);
+    material.orm=texture(maps.orm);
+    return material;
 }
 
 JointPose blend_joint(const JointPose &a,const JointPose &b,float mix) {

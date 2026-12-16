@@ -3,7 +3,27 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${raven_asset}")
 file(READ "${raven_asset}" raven_hex HEX)
 string(REGEX REPLACE "(..)" "0x\\1," raven_bytes "${raven_hex}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/echocity_raven_glb.inc" CONTENT "@raven_bytes@" @ONLY)
-add_library(echocity_characters STATIC skeleton.cpp raven_asset.cpp)
+file(GLOB showcase_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/showcase/*.glb"
+                                            "${CMAKE_CURRENT_SOURCE_DIR}/assets/showcase/*.jpg")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${showcase_files})
+set(showcase_declarations "")
+set(showcase_entries "")
+set(showcase_index 0)
+foreach(file IN LISTS showcase_files)
+  get_filename_component(name "${file}" NAME)
+  file(READ "${file}" encoded HEX)
+  string(REGEX REPLACE "(..)" "0x\\1," bytes "${encoded}")
+  string(APPEND showcase_declarations "constexpr unsigned char payload_${showcase_index}[]{${bytes}};
+")
+  string(APPEND showcase_entries "Blob{\"${name}\",payload_${showcase_index}},
+")
+  math(EXPR showcase_index "${showcase_index}+1")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/echocity_showcase_data.inc"
+     CONTENT "@showcase_declarations@
+constexpr std::array showcase_blobs{@showcase_entries@};
+" @ONLY)
+add_library(echocity_characters STATIC skeleton.cpp raven_asset.cpp showcase_assets.cpp)
 target_include_directories(echocity_characters PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(echocity_characters PUBLIC lam_three_rl raylib)
 lam_target_defaults(echocity_characters)
@@ -28,7 +48,7 @@ if(LAM_BUILD_TESTS)
 
   lam_add_test(MODULE three NAME echocity_echo_tests SOURCES tests/echo_test.cpp DEPS echocity_sim)
   lam_add_test(MODULE three NAME echocity_security_tests SOURCES tests/security_test.cpp DEPS echocity_sim)
-  lam_add_test(MODULE three NAME echocity_world_tests SOURCES tests/world_test.cpp city.cpp city_expansion.cpp interior_city.cpp art.cpp crew.cpp soundscape.cpp DEPS echocity_sim lam_three_rl raylib)
+  lam_add_test(MODULE three NAME echocity_world_tests SOURCES tests/world_test.cpp city.cpp city_expansion.cpp interior_city.cpp art.cpp crew.cpp soundscape.cpp DEPS echocity_sim echocity_characters lam_three_rl raylib)
 endif()
 
 if(ANDROID)
@@ -42,5 +62,5 @@ else()
 add_executable(echocity_pursuit_bench EXCLUDE_FROM_ALL
   ../../tools/echocity_pursuit_bench.cpp city.cpp city_expansion.cpp interior_city.cpp art.cpp crew.cpp soundscape.cpp)
 target_include_directories(echocity_pursuit_bench PRIVATE $<TARGET_PROPERTY:raylib,INTERFACE_INCLUDE_DIRECTORIES>)
-target_link_libraries(echocity_pursuit_bench PRIVATE echocity_sim lam_three_rl lam_platform)
+target_link_libraries(echocity_pursuit_bench PRIVATE echocity_sim echocity_characters lam_three_rl lam_platform)
 endif()
