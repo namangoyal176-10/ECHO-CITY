@@ -1,0 +1,21 @@
+Relay Exchange evaluation asset notices
+
+Space Marine (Grab3D), CC0 1.0. https://grab3d.com/models/characters/space-marine/
+Source uses an AI-assisted base mesh and materials, with subsequent manual work by Grab3D.
+The rigged GLB was simplified using gltfpack and retains its source walk and run.
+See Grab3D-LICENSE.txt for origin details.
+
+Modular Sci-Fi MegaKit Standard (Quaternius), CC0 1.0.
+https://store.godotengine.org/asset/quaternius/modular-sci-fi-megakit/
+Selected textured parts used. Texture maps resized to a 1024 pixel limit.
+Watcher (Quaternius Cyberpunk Game Kit), CC0 1.0. https://quaternius.com/packs/cyberpunkgamekit.html
+Space Truck (Kay Lousberg, KayKit Space Base Bits), CC0 1.0.
+https://github.com/KayKit-Game-Assets/KayKit-Space-Base-Bits-1.0
+
+Poly Haven surface textures (CC0 1.0). https://polyhaven.com/license
+Asphalt Floor by eye-candy.xyz, Metal Plate by Rob Tuytel,
+Plastered Wall by Amal Kumar, Worn Concrete Floor by Dimitrios Savva.
+
+The Meridian poster was originally generated for ECHO CITY using OpenAI ImageGen.
+It is redistributed under the original ECHO CITY MIT terms to the extent applicable.
+The Godot engine copyright and terms are in Godot-LICENSE.txt.
