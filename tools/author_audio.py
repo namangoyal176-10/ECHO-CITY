@@ -1,0 +1,40 @@
+"""Synthesize original mono WAVs. No recordings or sample libraries are used."""
+import math
+from pathlib import Path
+import random
+import wave
+from array import array
+
+out = Path(__file__).resolve().parents[1] / "assets/audio"
+out.mkdir(exist_ok=True)
+rate = 22050
+tau = math.tau
+
+def render(name, duration, source):
+    rng = random.Random(1947)
+    pcm = array("h")
+    for index in range(int(duration * rate)):
+        t = index / rate
+        pcm.append(round(32767 * max(-1, min(1, source(t, rng, duration)))))
+    with wave.open(str(out / (name + ".wav")), "wb") as stream:
+        stream.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        stream.writeframes(pcm.tobytes())
+
+def tone(t, hz):
+    return math.sin(t * hz * tau)
+
+def music(t, rng, duration):
+    section = int(t / 2) % 4
+    chord = [(55, 82.5, 130.5), (49, 73.5, 116.5), (41.5, 62, 103.5), (46.5, 69.5, 110)][section]
+    local = t % 2
+    gate = min(1, local * 3.5, (2 - local) * 4)
+    step = (t % .5) * 2
+    return gate * (.071 * sum(tone(t, n) for n in chord) + .041 * (1 - step)**4 * tone(t, chord[int(t * 2) % 3] * 4))
+
+render("night_signal", 8, music)
+render("air_exchange", 6, lambda t,r,d: (.011*r.uniform(-1,1)+.05*tone(t,48)+.022*tone(t,96))*(.52+.48*tone(t,1/6))*min(1,t*4,(d-t)*4))
+render("boot", .21, lambda t,r,d: (.25*r.uniform(-1,1)+.34*tone(t,86-215*t))*math.exp(-27*t)*min(1,t*190))
+render("shutter", .77, lambda t,r,d: (.10*r.uniform(-1,1)+.18*tone(t,54+52*t)+.07*tone(t,125-72*t))*min(1,t*13,(d-t)*9))
+render("watcher", .70, lambda t,r,d: .24*tone(t,318+180*t)*(.35+.65*max(0,tone(t,12)))*min(1,t*30,(d-t)*14))
+render("pulse", .33, lambda t,r,d: (.24*tone(t,662-1400*t)+.11*r.uniform(-1,1))*math.exp(-10*t)*min(1,t*80))
+render("restored", 1.2, lambda t,r,d: sum(.16*tone(t,n)*max(0,min(1,(t-k)*42))*math.exp(-3.8*max(0,t-k)) for n,k in [(293.66,0),(392,.15),(587.33,.34)]))

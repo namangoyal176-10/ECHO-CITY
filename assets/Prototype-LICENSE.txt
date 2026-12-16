@@ -19,3 +19,28 @@ Plastered Wall by Amal Kumar, Worn Concrete Floor by Dimitrios Savva.
 The Meridian poster was originally generated for ECHO CITY using OpenAI ImageGen.
 It is redistributed under the original ECHO CITY MIT terms to the extent applicable.
 The Godot engine copyright and terms are in Godot-LICENSE.txt.
+
+Phase 1 additions
+
+Raven (Obsidian finish): derivative of Grab3D Space Marine, CC0 1.0.
+The original rig, normal and metallic/roughness maps, walk/run clips, and the
+38,998-triangle gameplay mesh are retained. The albedo grade and UV visor mask
+were created in this project. Original walk/run samples were used for the
+short supplemental poses. The source license permits commercial use and
+redistribution without mandatory attribution. See Grab3D-LICENSE.txt.
+
+Computer console, crate, pipe holder, window, and column additions: Quaternius,
+Modular Sci-Fi MegaKit Standard. CC0 1.0, which permits commercial use and
+redistribution, without required attribution. Source:
+https://quaternius.com/packs/modularscifimegakit.html
+The selected GLTFs share their original atlases. Some atlases were resized to
+1024 pixels for the showcase. See Quaternius-LICENSE.txt.
+
+Cargo A Packed, Wind Turbine Low, and Space Truck Trailer: Kay Lousberg,
+KayKit Space Base Bits 1.0. CC0 1.0, commercial use and redistribution permitted,
+with no attribution required. Source:
+https://github.com/KayKit-Game-Assets/KayKit-Space-Base-Bits-1.0
+The new props use the same palette texture as the evaluation truck.
+
+The seven Phase 1 WAVs are original synthesized audio. Their source is
+tools/author_audio.py. No recorded music, voice, or sound-effect packs were used.

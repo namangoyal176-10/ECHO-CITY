@@ -1,0 +1,132 @@
+extends CanvasLayer
+
+signal action_requested(action: StringName)
+signal option_changed(option: StringName,value: float)
+var objective: Label
+var status: Label
+var prompt: Label
+var toast: Label
+var panel: PanelContainer
+var touch_row: HBoxContainer
+var toast_timer := 0.0
+
+func frame_label(text: String, size: int, tint: Color) -> Label:
+	var label:=Label.new()
+	label.text=text
+	label.add_theme_font_size_override("font_size",size)
+	label.add_theme_color_override("font_color",tint)
+	label.add_theme_color_override("font_outline_color",Color("#08131e"))
+	label.add_theme_constant_override("outline_size",6)
+	label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	return label
+
+func _ready() -> void:
+	var margin:=MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for edge in ["left","right","top","bottom"]:
+		margin.add_theme_constant_override("margin_"+edge,23)
+	add_child(margin)
+	var rows:=VBoxContainer.new()
+	rows.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	rows.add_theme_constant_override("separation",7)
+	margin.add_child(rows)
+	rows.add_child(frame_label("ECHO CITY     /     RELAY EXCHANGE",19,Color("#6ceada")))
+	objective=frame_label("",22,Color("#e5eff5"))
+	objective.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	rows.add_child(objective)
+	status=frame_label("",16,Color("#a9b8c9"))
+	rows.add_child(status)
+	toast=frame_label("",18,Color("#ffce88"))
+	rows.add_child(toast)
+	var gap:=Control.new()
+	gap.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	gap.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	rows.add_child(gap)
+	prompt=frame_label("",19,Color("#91f6e8"))
+	prompt.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	rows.add_child(prompt)
+	if OS.has_feature("mobile"):
+		touch_row=HBoxContainer.new()
+		touch_row.alignment=BoxContainer.ALIGNMENT_END
+		touch_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		rows.add_child(touch_row)
+		for item in [[&"settings","SET"],[&"crouch","CROUCH"],[&"jump","JUMP"],[&"interact","USE"],[&"pulse","PULSE"]]:
+			add_touch_action(item[0],item[1])
+	else:
+		rows.add_child(frame_label("WASD  RUN     OPTION  WALK     SHIFT  SPRINT     SPACE  JUMP     C  CROUCH     Q  PULSE     E  USE     F2  SETTINGS",13,Color("#cad7e2")))
+	panel=PanelContainer.new()
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	panel.offset_left=-188
+	panel.offset_right=188
+	panel.offset_top=-155
+	panel.z_index=2
+	panel.visible=false
+	add_child(panel)
+
+func add_touch_action(action: StringName, caption: String) -> void:
+	var cell:=PanelContainer.new()
+	cell.custom_minimum_size=Vector2(92,48)
+	cell.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var style:=StyleBoxFlat.new()
+	style.bg_color=Color("#20384be6")
+	style.border_color=Color("#598297")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	cell.add_theme_stylebox_override("panel",style)
+	touch_row.add_child(cell)
+	var label:=frame_label(caption,15,Color("#ebf8ff"))
+	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	cell.add_child(label)
+	var press:=TouchScreenButton.new()
+	var hit:=RectangleShape2D.new()
+	hit.size=cell.custom_minimum_size
+	press.shape=hit
+	press.shape_centered=false
+	press.position=hit.size*.5
+	cell.add_child(press)
+	press.pressed.connect(func():
+		style.bg_color=Color("#28667e")
+		action_requested.emit(action))
+	press.released.connect(func(): style.bg_color=Color("#20384be6"))
+
+func blocks_touch(at: Vector2) -> bool:
+	if touch_row==null or not touch_row.visible: return false
+	for cell: Control in touch_row.get_children():
+		if cell.get_global_rect().has_point(at): return true
+	return false
+
+func settings(values: Dictionary) -> void:
+	var rows:=VBoxContainer.new()
+	rows.add_theme_constant_override("separation",8)
+	panel.add_child(rows)
+	rows.add_child(frame_label("SETTINGS",22,Color("#77efe3")))
+	for name in [&"Music",&"Ambience",&"Effects",&"Sensitivity"]:
+		rows.add_child(frame_label(str(name),15,Color.WHITE))
+		var slider:=HSlider.new()
+		slider.custom_minimum_size.x=340
+		slider.min_value=.25 if name==&"Sensitivity" else 0.
+		slider.max_value=2.25 if name==&"Sensitivity" else 1.
+		slider.step=.05
+		slider.set_value_no_signal(values[name])
+		slider.value_changed.connect(func(value): option_changed.emit(name,value))
+		rows.add_child(slider)
+	var quality:=OptionButton.new()
+	for name in ["Low","Balanced","High"]: quality.add_item(name)
+	quality.select(int(values[&"Quality"]))
+	quality.item_selected.connect(func(index): option_changed.emit(&"Quality",float(index)))
+	rows.add_child(quality)
+	var resume:=Button.new()
+	resume.text="Resume"
+	resume.pressed.connect(func(): action_requested.emit(&"settings"))
+	rows.add_child(resume)
+
+func flash(message: String) -> void:
+	toast.text=message
+	toast_timer=3.6
+
+func _process(delta: float) -> void:
+	if toast_timer>0:
+		toast_timer-=delta
+		if toast_timer<=0.: toast.text=""

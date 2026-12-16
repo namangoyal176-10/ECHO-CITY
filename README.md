@@ -1,33 +1,23 @@
-# ECHO CITY — Relay Exchange
-Godot 4.7 evaluation project. One street, one enterable room, one Watcher. This folder runs independently of the native game and uses its own Android package ID, `com.namangoyal.echocity.evaluation`.
+# ECHO CITY — Relay Exchange, Phase 1
 
-## Play on macOS
+**Dead Channel** is the first mission in the separate Godot 4.7 project. Scout the Exchange, recover its hidden relay cell, use a pulse to interrupt the Watcher, and restore the uplink to increase pulse capacity.
 
-Import this folder’s `project.godot` in the Godot 4.7 project manager and press **F6** with `exchange.tscn` open, or press **F5** from the project. A downloaded and verified Godot 4.7 copy is also available under this Codex workspace’s `tools/Godot-4.7` folder.
+## Launch on macOS
 
 ```sh
 godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/tools/Godot-4.7/Godot.app/Contents/MacOS/Godot"
 "$godot_bin" --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE"
 ```
 
-- **WASD** moves and **Shift** runs. Mouse movement or right-side touch dragging turns the camera.
-- **Q** or **Pulse** briefly disrupts the Watcher when it is in range and visible. The Watcher warns before attacking. Use the truck for cover.
-- Walk to the Relay Exchange sign. The shutter opens from either side. Walk to the end of the room, turn around and leave under **Street Exit**.
-- On Android, drag the lower left of the screen for movement and swipe the right side for camera control. **Escape** releases the mouse on desktop.
+If using another Godot 4.7 installation, substitute its executable. Open `project.godot` in the editor and press **F5** to launch the same gameplay scene. **WASD** moves, **Option** walks, **Shift** sprints, **Space** jumps, **C** crouches, **E** interacts, **Q** pulses, and **F2** opens settings.
 
-## Verification and technical details
+The [Phase 1 report](docs/PHASE_1.md) describes architecture, art and licensing, testing, controls and remaining work. The original evaluation is preserved in the local Git branch `prototype-baseline`. Commercial candidate development is on `codex/godot-phase-1`.
+
+## Headless verification
 
 ```sh
-"$godot_bin" --headless --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE" --fixed-fps 60 -- --smoke
-"$godot_bin" --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE" -- --review-capture
+"$godot_bin" --headless --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE" \
+  --fixed-fps 60 --log-file /tmp/echocity-phase1-smoke.log -- --smoke
 ```
 
-The first command checks a full entry/exit, source walk and run clips, the rig, and the pulse in the actual scene. The second writes `relay-exchange-street.png` and `relay-exchange-lobby.png` in this project if a graphical session starts. The check host ran the first successfully. Its graphical startup exited before capture. No interactive frame rate, phone run or final visual assessment was recorded there.
-
-**Mobile renderer** is the default. To evaluate the fallback before judging visual parity, launch with `--rendering-method gl_compatibility`. The configured Android Evaluation preset uses arm64 and a distinct package ID. The macOS and Android runtimes use the same scene and imported resources.
-
-The main scene assembles part of the street from reusable licensed modules. The scene and controller are intentionally small; there is no campaign progression. For a production port, move set dressing into editable scenes and resources. Use an animation graph with purpose-made idle, turns and traversal clips.
-
-## Asset provenance
-
-The [asset notice](assets/Prototype-LICENSE.txt) includes source links, CC0 licenses and the AI disclosure for the humanoid used in this evaluation. The 300,000-triangle rigged asset was simplified to 38,998 triangles while retaining its 24-joint skin and its two source motion clips. The native game keeps its existing character assets.
+The Android Evaluation export retains its separate evaluation app ID. Export through the Godot editor or pass `--headless --export-debug "Android Evaluation" /tmp/echocity-phase1.apk` after importing the assets and setting up the Android SDK and Godot 4.7 export template.
