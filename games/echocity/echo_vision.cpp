@@ -73,7 +73,10 @@ void ScanIndex::reveal(EchoVision &echo,std::span<const Action> actions,const Ex
         for (int x=cell(p.x-radius);x<=cell(p.x+radius);++x) {
             for (auto i:cells_[static_cast<std::size_t>(z*dimension+x)]) {
                 const auto &a=actions[i];
-                if (collectible(a.kind) && expedition.taken(a.token)) continue;
+                if ((collectible(a.kind) && expedition.taken(a.token)) || operation_taken(expedition,a.kind)) continue;
+                if (a.discover_site==combat_archive_index &&
+                    (expedition.operation.stage!=BlackoutStage::Scan || lam::three::dot(a.point-p,a.point-p)>18.f*18.f)) continue;
+                if (a.kind==Use::CombatModule && !expedition.allowed(a)) continue;
                 if ((a.discover_site==shelter_index || a.discover_site==blackout_site_index) && p.y>-1.4f)
                     continue;
                 if (a.discover_site==relay_archive_index &&

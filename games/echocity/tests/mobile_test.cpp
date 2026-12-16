@@ -296,7 +296,7 @@ TEST_CASE("mission journal buttons work independently of the existing gameplay p
     CHECK(play.controls().size()==10);
     const auto journal=echo::touch_layout({0,0,940,480},echo::TouchScreen::Journal);
     REQUIRE(journal.controls().size()==echo::journal_buttons.size()+1);
-    CHECK(journal.controls().back().action==TouchAction::TrackMachine);
+    CHECK(journal.controls().back().action==TouchAction::TrackOperation);
     echo::TouchMapper mapper;
     for (const auto &button:journal.controls()) {
         const auto hit=mapper.input(std::array{echo::TouchPoint{1,button.rect.x+2,button.rect.y+2}},journal);

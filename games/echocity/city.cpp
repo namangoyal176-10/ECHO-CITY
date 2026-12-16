@@ -580,6 +580,63 @@ public:
         bench({25.8f,0,-43.16f});
     }
 
+    void combat_annex() {
+        constexpr Rgb trim{79,199,197};
+        for (float x:{-17.8f,-7.5f}) {
+            const bool east=x>-10.f;
+            box({x,.98f,east ? -57.21f:-58.5f},{.26f,1.96f,east ? 2.52f:5.1f},{gunmetal,art_.industrial_facade},true);
+            box({x,.98f,-49.2f},{.26f,1.96f,5.6f},{gunmetal,art_.industrial_facade},true);
+        }
+        for (float x:{-15.3f,-9.6f}) box({x,.90f,-46.1f},{3.1f,1.8f,.34f},{gunmetal},true);
+        for (Vec3 point:std::array<Vec3,3>{{{-15.45f,0,-52.5f},{-11.3f,0,-49.85f},{-8.75f,0,-56.25f}}}) {
+            box(point+Vec3{0,.66f,0},{1.68f,1.32f,.88f},{gunmetal,art_.industrial_facade},true);
+            box(point+Vec3{0,1.28f,0},{1.73f,.10f,.92f},{amber,{},.72f});
+        }
+        slab(-12.9f,-10.8f,-56.7f,-54.6f,.92f,gunmetal);
+        box({-12,.96f,-54.63f},{1.72f,.075f,.12f},{trim,{},.83f});
+        slab(-17.25f,-13.1f,-62.35f,-58.20f,2.95f,gunmetal);
+        for (float x:{-17.2f,-13.15f})
+            box({x,1.34f,-60.3f},{.23f,2.68f,4.10f},{gunmetal},true);
+        box({-15.2f,1.34f,-62.30f},{4.13f,2.68f,.24f},{gunmetal},true);
+        for (float x:{-16.7f,-13.7f}) box({x,1.33f,-58.25f},{1.2f,2.66f,.24f},{gunmetal},true);
+        box({-15.2f,2.53f,-58.25f},{3.06f,.43f,.25f},{gunmetal},true);
+        door(combat_hatch,2.0f);
+        auto &door_action=city.actions.back();
+        door_action.label="Concealed annex power vault";
+        door_action.required_combat=BlackoutStage::Retrieve;
+        door_action.discover_site=combat_archive_index;
+        const auto panel=[&](Use kind,Vec3 p,std::string_view label,std::string_view message,Rgb tint,
+                             BlackoutStage gate=BlackoutStage::Locate) {
+            box(p-Vec3{0,.55f,0},{.67f,.76f,.52f},{gunmetal},true);
+            const auto entity=mesh(art_.armor,p,{.70f,.25f,.36f},{tint,{},.95f});
+            Action action{kind,p,label,message};
+            action.required_combat=gate;
+            attach_action(city,action,entity);
+        };
+        panel(Use::CombatBrief,combat_brief,"Read Watchline evacuation orders",
+              "Recover the ECHO-X1. Two machines are still guarding the annex.",trim);
+        panel(Use::CombatRifle,combat_rifle,"Recover ECHO-X1",
+              "ECHO-X1 ready. Aim at the guards, fire from cover and reload when low.",cyan,BlackoutStage::Recover);
+        panel(Use::CombatModule,combat_module,"Recover the power module",
+              "Power module secured. Connect it to the NEXUS disconnect.",cyan,BlackoutStage::Retrieve);
+        panel(Use::CombatDisable,combat_disable,"Disable NEXUS security",
+              "Security offline. East exit unlocked. Upload at a checkpoint.",amber,BlackoutStage::Disable);
+        box({-10.25f,1.59f,-61.2f},{4.9f,3.18f,.24f},{gunmetal,art_.industrial_facade},true);
+        door({-7.81f,1.15f,-59.78f},2.59f,true);
+        auto &exit=city.actions.back();
+        exit.label="NEXUS maintenance exit";
+        exit.required_combat=BlackoutStage::Return;
+        box({-7.8f,2.62f,-59.8f},{.27f,.62f,2.86f},{gunmetal},true);
+        panel(Use::CombatPlasma,{-8.2f,1.1f,-60.4f},"Recover INFERNO from the service locker",
+              "INFERNO unlocked. Close-range spread, separate reserve.",amber,BlackoutStage::Clear);
+        panel(Use::CombatSupply,{-8.9f,1.08f,-49.1f},"Use emergency energy cell bank",
+              "Energy ammunition replenished.",trim,BlackoutStage::Clear);
+        const Vec3 evac=landmarks[combat_checkpoint_index].location+Vec3{0,1.1f,0};
+        const auto beacon=mesh(art_.armor,evac,{.60f,.26f,.34f},{trim,{},.94f});
+        attach_action(city,{Use::Checkpoint,evac,"Watchline evac checkpoint",{},combat_checkpoint_index},beacon);
+        city.annex_light=mesh(art_.box,{-15.2f,2.52f,-58.02f},{2.4f,.105f,.18f},{amber,{},.96f});
+    }
+
     City city;
 private:
     lam::World &world_;
@@ -588,9 +645,11 @@ private:
 
 } // namespace
 
-City build_city(lam::World &world, const Art &art,bool practice,bool expand) {
+City build_city(lam::World &world, const Art &art,bool practice,bool expand,bool training) {
     District district(world, art);
     if (practice) {
+        district.city.training=training;
+        if (training) attach_action(district.city,{Use::TrainingReset,{32.4f,1.15f,55.5f},"Reset training targets and energy"});
         district.city.practice=true;
         district.slab(19,52,25,70,-.01f,concrete);
         district.box({19,1.5f,47.5f},{.32f,3,45}, {gunmetal},true);
@@ -707,6 +766,7 @@ City build_city(lam::World &world, const Art &art,bool practice,bool expand) {
     if (expand) {
         district.communications_route();
         district.machine_yard();
+        district.combat_annex();
     }
     district.city.collision.build(district.city.solids);
     return std::move(district.city);

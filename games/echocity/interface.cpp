@@ -211,7 +211,9 @@ void draw_wardrobe(CharacterStyle look) {
 
 void draw_journal(const City &city,const Expedition &expedition,const Exploration &exploration) {
     const int width=GetScreenWidth(),height=GetScreenHeight();
-    const int panel_height=80+49*static_cast<int>(tracked_missions.size());
+    const auto count=static_cast<int>(tracked_missions.size());
+    const int row_height=std::clamp((height-108)/count,35,49);
+    const int panel_height=80+row_height*count;
     const int x=std::max(26,(width-600)/2),y=std::max(18,(height-panel_height)/2);
     DrawRectangle(0,0,width,height,{7,13,24,230});
     framed({static_cast<float>(x),static_cast<float>(y),static_cast<float>(width-2*x),static_cast<float>(panel_height)});
@@ -221,8 +223,8 @@ void draw_journal(const City &city,const Expedition &expedition,const Exploratio
         const auto mission=tracked_missions[i];
         const auto objective=journal_objective(mission,expedition,exploration,city.actions);
         const bool selected=mission==expedition.tracked;
-        const int row=y+76+static_cast<int>(i)*49;
-        if (selected) DrawRectangle(x+12,row-4,width-2*x-24,44,{26,53,66,240});
+        const int row=y+76+static_cast<int>(i)*row_height;
+        if (selected) DrawRectangle(x+12,row-4,width-2*x-24,row_height-4,{26,53,66,240});
         DrawText(journal_title(mission).data(),x+21,row,16,selected ? cyan:muted_text);
         DrawText(objective.instruction.data(),x+21,row+20,13,text);
     }

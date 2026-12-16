@@ -59,6 +59,13 @@ bool collectible(Use kind) {
     return kind==Use::Health || kind==Use::Energy || kind==Use::Card || kind==Use::Data || kind==Use::Cache || kind==Use::Nexus || kind==Use::SignalCard || kind==Use::Fragment || kind==Use::DistrictCard;
 }
 
+bool operation_taken(const Expedition &state,Use kind) {
+    if (kind==Use::CombatRifle) return state.operation.stage>=BlackoutStage::Clear;
+    if (kind==Use::CombatModule) return state.operation.stage>=BlackoutStage::Disable;
+    if (kind==Use::CombatPlasma) return state.arsenal.owns(Weapon::Plasma);
+    return false;
+}
+
 bool Expedition::consume(Use kind,OperatorState &state) {
     if (kind==Use::Health && health_supplies>0 && state.health<100.f) {
         --health_supplies;
@@ -95,6 +102,17 @@ bool Expedition::award(unsigned token,unsigned credits) {
 }
 
 Reply Expedition::apply(const Action &action,OperatorState &state,bool quiet) {
+    switch (action.kind) {
+        case Use::CombatBrief: return operation.discover() ? Reply::Granted:Reply::Terminal;
+        case Use::CombatRifle: return operation.recover(arsenal) ? Reply::Pickup:Reply::Denied;
+        case Use::CombatModule: return operation.retrieve() ? Reply::Pickup:Reply::Denied;
+        case Use::CombatDisable: return operation.disable() ? Reply::Granted:Reply::Denied;
+        case Use::CombatPlasma:
+            if (!allowed(action) || !arsenal.unlock(Weapon::Plasma)) return Reply::Denied;
+            arsenal.reward(3);
+            return Reply::Pickup;
+        default: break;
+    }
     if (action.kind==Use::BlackoutNotice || action.kind==Use::BlackoutPower) {
         if (!allowed(action)) return Reply::Denied;
         const unsigned token=action.kind==Use::BlackoutNotice ? blackout_notice:blackout_power;
@@ -107,6 +125,7 @@ Reply Expedition::apply(const Action &action,OperatorState &state,bool quiet) {
         return award(action.kind==Use::RelayBrief ? above_brief:above_mast,1) ? Reply::Granted:Reply::Terminal;
     }
     if (action.kind==Use::Checkpoint) {
+        const bool combat_complete=quiet && operation.upload(arsenal);
         const bool above=taken(above_transmission) && award(above_complete,2);
         const bool machine=quiet && taken(machine_data) && award(machine_complete,2);
         if (machine) {
@@ -121,7 +140,7 @@ Reply Expedition::apply(const Action &action,OperatorState &state,bool quiet) {
         const bool aster=mission==Mission::ReturnData, relay=quiet && nexus==NexusStage::ReturnModule;
         const bool forgotten=quiet && signal==SignalStage::ReturnFragment;
         if (!aster && !relay && !forgotten)
-            return (blackout || above || machine) ? Reply::Complete:(nexus==NexusStage::ReturnModule || signal==SignalStage::ReturnFragment || (taken(machine_data) && !taken(machine_complete)) ? Reply::Denied:Reply::Checkpoint);
+            return (blackout || above || machine || combat_complete) ? Reply::Complete:(nexus==NexusStage::ReturnModule || signal==SignalStage::ReturnFragment || (taken(machine_data) && !taken(machine_complete)) || operation.stage==BlackoutStage::Return ? Reply::Denied:Reply::Checkpoint);
         if (aster) { mission=Mission::Complete; ++recovered; }
         if (relay) { nexus=NexusStage::Complete; ++recovered; }
         if (forgotten) { signal=SignalStage::Complete; ++recovered; }
@@ -166,6 +185,7 @@ bool discover_echo_site(Expedition &expedition,Exploration &exploration,const Ac
         if (!expedition.taken(above_hack)) return false;
         expedition.award(above_scan,0);
     }
+    if (action.discover_site==combat_archive_index && !expedition.operation.scan()) return false;
     if (action.discover_site==machine_archive_index) {
         if (!expedition.taken(machine_power)) return false;
         expedition.award(machine_scan,0);
@@ -183,7 +203,8 @@ std::optional<std::size_t> select_action(std::span<const Action> actions,const E
     std::optional<std::size_t> selected;
     for (std::size_t i=0;i<actions.size();++i) {
         const auto &action=actions[i];
-        if (collectible(action.kind) && state.taken(action.token)) continue;
+        if ((collectible(action.kind) && state.taken(action.token)) || operation_taken(state,action.kind)) continue;
+        if ((action.kind==Use::CombatModule || action.kind==Use::CombatDisable) && !state.allowed(action)) continue;
         if ((action.signal_gate==1 && state.signal<SignalStage::FindCard) ||
             (action.kind==Use::SignalCard && state.signal<SignalStage::FindCard) ||
             (action.kind==Use::Fragment && state.signal<SignalStage::RecoverFragment)) continue;
@@ -252,7 +273,7 @@ Bounds Lift::car_gate() const {
 
 std::string serialize_progress(const Progress &p) {
     std::ostringstream stream;
-    stream << "ECHO_PROGRESS_6 " << p.expedition.collected << ' ' << p.expedition.buildings << ' '
+    stream << "ECHO_PROGRESS_7 " << p.expedition.collected << ' ' << p.expedition.buildings << ' '
            << static_cast<unsigned>(p.expedition.mission) << ' ' << p.expedition.recovered << ' '
            << p.expedition.health_supplies << ' ' << p.expedition.energy_supplies << ' '
            << p.exploration.discovered << ' ' << p.exploration.checkpoint_index << ' '
@@ -260,7 +281,11 @@ std::string serialize_progress(const Progress &p) {
            << static_cast<unsigned>(p.expedition.tracked) << ' ' << p.expedition.abilities.credits << ' '
            << static_cast<unsigned>(p.expedition.abilities.equipped);
     for (const auto level:p.expedition.abilities.levels) stream << ' ' << level;
-    stream << '\n';
+    const auto &kit=p.expedition.arsenal;
+    stream << ' ' << kit.unlocked << ' ' << kit.salvage << ' ' << kit.cosmetics << ' '
+           << weapon_index(kit.selected) << ' ' << kit.drawn;
+    for (const auto &slot:kit.slots) stream << ' ' << slot.rounds << ' ' << slot.reserve << ' ' << slot.upgrades;
+    stream << ' ' << static_cast<unsigned>(p.expedition.operation.stage) << ' ' << p.expedition.operation.defeated << '\n';
     return stream.str();
 }
 
@@ -269,24 +294,41 @@ std::optional<Progress> parse_progress(std::string_view text) {
     std::string version,extra;
     Progress p;
     unsigned state=0, nexus=0, signal=0, tracked=0;
-    if (!(stream >> version >> p.expedition.collected >> p.expedition.buildings >> state >>
+    constexpr std::array<std::string_view,7> formats{"ECHO_PROGRESS_1","ECHO_PROGRESS_2","ECHO_PROGRESS_3",
+        "ECHO_PROGRESS_4","ECHO_PROGRESS_5","ECHO_PROGRESS_6","ECHO_PROGRESS_7"};
+    if (!(stream>>version)) return {};
+    const auto match=std::ranges::find(formats,version);
+    if (match==formats.end()) return {};
+    const std::size_t rev=static_cast<std::size_t>(match-formats.begin())+1;
+    if (!(stream >> p.expedition.collected >> p.expedition.buildings >> state >>
           p.expedition.recovered >> p.expedition.health_supplies >> p.expedition.energy_supplies >>
           p.exploration.discovered >> p.exploration.checkpoint_index) ||
-        (version!="ECHO_PROGRESS_1" && version!="ECHO_PROGRESS_2" && version!="ECHO_PROGRESS_3" && version!="ECHO_PROGRESS_4" && version!="ECHO_PROGRESS_5" && version!="ECHO_PROGRESS_6") || state>static_cast<unsigned>(Mission::Complete) ||
+        state>static_cast<unsigned>(Mission::Complete) ||
         p.exploration.checkpoint_index>=landmarks.size() || !landmarks[p.exploration.checkpoint_index].checkpoint ||
         p.expedition.buildings>=(1u<<building_plans.size()) || p.exploration.discovered>=(1u<<landmarks.size()) ||
         p.expedition.health_supplies>64u || p.expedition.energy_supplies>64u || p.expedition.recovered>64u ||
-        (version!="ECHO_PROGRESS_1" && (!(stream >> nexus) || nexus>static_cast<unsigned>(NexusStage::Complete))) ||
-        ((version=="ECHO_PROGRESS_3" || version=="ECHO_PROGRESS_4" || version=="ECHO_PROGRESS_5" || version=="ECHO_PROGRESS_6") &&
-         (!(stream >> signal) || signal>static_cast<unsigned>(SignalStage::Complete))) ||
-        ((version=="ECHO_PROGRESS_4" || version=="ECHO_PROGRESS_5" || version=="ECHO_PROGRESS_6") &&
-         (!(stream >> tracked) || tracked>=(version=="ECHO_PROGRESS_4" ? 4u:version=="ECHO_PROGRESS_5" ? 5u:tracked_missions.size())))) return std::nullopt;
-    if (version=="ECHO_PROGRESS_5" || version=="ECHO_PROGRESS_6") {
+        (rev>=2 && (!(stream >> nexus) || nexus>static_cast<unsigned>(NexusStage::Complete))) ||
+        (rev>=3 && (!(stream >> signal) || signal>static_cast<unsigned>(SignalStage::Complete))) ||
+        (rev>=4 && (!(stream >> tracked) || tracked>=rev))) return {};
+    if (rev>=5) {
         unsigned equipped=0;
         if (!(stream>>p.expedition.abilities.credits>>equipped) || equipped>=ability_catalog.size()) return {};
         p.expedition.abilities.equipped=static_cast<Ability>(equipped);
         for (auto &level:p.expedition.abilities.levels) if (!(stream>>level)) return {};
         if (!p.expedition.abilities.valid()) return {};
+    }
+    if (rev>=7) {
+        auto &kit=p.expedition.arsenal;
+        auto &operation=p.expedition.operation;
+        unsigned weapon=0,stage=0;
+        if (!(stream>>kit.unlocked>>kit.salvage>>kit.cosmetics>>weapon>>kit.drawn) || weapon>=weapon_count) return {};
+        kit.selected=static_cast<Weapon>(weapon);
+        for (auto &slot:kit.slots) if (!(stream>>slot.rounds>>slot.reserve>>slot.upgrades)) return {};
+        if (!(stream>>stage>>operation.defeated) || stage>static_cast<unsigned>(BlackoutStage::Complete)) return {};
+        operation.stage=static_cast<BlackoutStage>(stage);
+        if (!operation.valid() || !kit.valid() ||
+            (operation.stage>=BlackoutStage::Clear && !kit.owns(Weapon::Pulse)) ||
+            (operation.stage==BlackoutStage::Complete && !kit.owns(Weapon::Emp))) return {};
     }
     if (stream>>extra) return {};
     p.expedition.signal=static_cast<SignalStage>(signal);

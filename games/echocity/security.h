@@ -1,5 +1,6 @@
 #pragma once
 
+#include "combat.h"
 #include "exploration.h"
 #include <optional>
 
@@ -7,7 +8,7 @@ namespace echo {
 enum class RobotKind { Sentinel, Watcher, Hunter, Stalker };
 enum class Behavior { Idle, Patrol, Suspicious, Investigate, Alert, Chase, Attack, Search, Return, Retreat, Shutdown, Recover };
 enum class Detection { Hidden, Suspicious, Detected, Pursued };
-enum class NoiseKind { Walk, Sprint, Crouch, Jump, Land, Echo, Slide, Dodge, Climb, Circuit };
+enum class NoiseKind { Walk, Sprint, Crouch, Jump, Land, Echo, Slide, Dodge, Climb, Circuit, Weapon };
 
 struct NoisePulse {
     Vec3 position;
@@ -43,6 +44,7 @@ struct Robot {
     float route_time=0,phase=0,ping=0,outlined=0,sense_clock=0;
     float radio_lock=0, impact=0, disrupted=0, detour=0;
     Vec3 blocked_target;
+    float health=80.f, hit_flash=0;
     bool sensed=false,was_near=false,has_search_offset=false;
     bool strike_applied=false;
     unsigned patrol_index=0;
@@ -68,6 +70,9 @@ bool sees(const Robot &robot,PlayerContact player,std::span<const Bounds> blocke
 void receive_alert(Robot &listener,Vec3 point,Vec3 sweep_offset={});
 bool jam_robot(Robot &robot,float duration);
 float hunter_core_exposure(const Robot &robot);
+float robot_health(RobotKind kind);
+enum class RobotHit { Ignored, Damage, Jammed, Defeated };
+RobotHit hit_robot(Robot &robot,const Hit &hit,Vec3 attacker);
 void highlight_robot(Robot &robot,float duration);
 Detection detection(const Robot &robot);
 std::string_view behavior_name(Behavior behavior);

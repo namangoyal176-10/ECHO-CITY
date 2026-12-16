@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gameplay.h"
+#include "combat.h"
 #include "operations.h"
 #include "exploration.h"
 
@@ -9,7 +9,7 @@
 
 namespace echo {
 
-enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus, SignalRelay, SignalCard, Fragment, DistrictCard, BlackoutNotice, BlackoutPower, Ladder, RelayBrief, RelayMast, Hack };
+enum class Use : std::uint8_t { Door, CallLift, RideLift, Lights, Health, Energy, Card, Data, Cache, Terminal, Checkpoint, Nexus, SignalRelay, SignalCard, Fragment, DistrictCard, BlackoutNotice, BlackoutPower, Ladder, RelayBrief, RelayMast, Hack, CombatBrief, CombatRifle, CombatModule, CombatDisable, CombatPlasma, CombatSupply, TrainingReset };
 enum class SignalStage : std::uint8_t { Trace, ScanRoute, FindCard, RecoverFragment, ReturnFragment, Complete };
 enum class NexusStage : std::uint8_t { ReachRelay, RecoverModule, ReturnModule, Complete };
 enum class Mission : std::uint8_t { FindCard, RecoverData, ReturnData, Complete };
@@ -52,6 +52,7 @@ struct Action {
     unsigned signal_gate=0; // 1 concealed route, 2 card reader
     unsigned required_token=64;
     unsigned discover_site=0;
+    BlackoutStage required_combat=BlackoutStage::Locate;
 };
 
 inline constexpr unsigned quarantine_card=36, south_shelter_token=62;
@@ -69,9 +70,12 @@ inline constexpr Vec3 relay_brief_point{12.5f,1.15f,-50.8f},relay_ladder_point{1
 inline constexpr unsigned machine_power=59, machine_scan=60, machine_data=61, machine_complete=63;
 inline constexpr Vec3 machine_terminal{26.6f,1.15f,-52.15f}, machine_hatch{32.8f,1.15f,-53.9f},
                       machine_module{33.9f,1.04f,-56.5f};
-enum class TrackedMission : std::uint8_t { Aster, Infiltration, Signal, Blackout, Above, Machine };
+inline constexpr Vec3 combat_brief{-13.6f,1.1f,-45.5f},combat_rifle{-15.1f,1.03f,-48.4f},
+                      combat_hatch{-15.25f,1.15f,-58.25f},combat_module{-15.4f,.99f,-61.1f},
+                      combat_disable{-12.6f,1.14f,-59.8f};
+enum class TrackedMission : std::uint8_t { Aster, Infiltration, Signal, Blackout, Above, Machine, Operation };
 inline constexpr std::array tracked_missions{TrackedMission::Aster,TrackedMission::Infiltration,
-                                             TrackedMission::Signal,TrackedMission::Blackout,TrackedMission::Above,TrackedMission::Machine};
+                                             TrackedMission::Signal,TrackedMission::Blackout,TrackedMission::Above,TrackedMission::Machine,TrackedMission::Operation};
 
 struct Expedition {
     std::uint64_t collected=0;
@@ -79,6 +83,8 @@ struct Expedition {
     Mission mission=Mission::FindCard;
     TrackedMission tracked=TrackedMission::Aster;
     AbilityProgress abilities;
+    Arsenal arsenal;
+    Blackout operation;
     NexusStage nexus=NexusStage::ReachRelay;
     SignalStage signal=SignalStage::Trace;
     unsigned recovered=0, health_supplies=0, energy_supplies=0;
@@ -90,6 +96,7 @@ struct Expedition {
     bool enter_relay(Vec3 feet);
     bool reveal_route();
     bool allowed(const Action &action) const {
+        if (operation.stage<action.required_combat) return false;
         if (action.required_token<64 && !taken(action.required_token)) return false;
         if (action.signal_gate==1) return signal>=SignalStage::FindCard;
         if (action.signal_gate==2) return signal>=SignalStage::RecoverFragment;
@@ -101,6 +108,7 @@ struct Expedition {
 };
 
 bool collectible(Use kind);
+bool operation_taken(const Expedition &state,Use kind);
 bool discover_echo_site(Expedition &expedition,Exploration &exploration,const Action &action);
 inline constexpr Vec3 signal_relay{38.5f,-2.85f,67.85f};
 std::optional<std::size_t> select_action(std::span<const Action> actions,const Expedition &state,Vec3 feet,

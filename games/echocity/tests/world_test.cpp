@@ -296,8 +296,8 @@ TEST_CASE("the live roster spawns on supported patrol geometry and the NEXUS roo
         CHECK(travel_clear(robot.position,robot.position,profile(robot.kind),world.city.solids));
         CHECK(std::hypot(robot.patrol[1].x-robot.home.x,robot.patrol[1].z-robot.home.z) > .5f);
     }
-    CHECK(count[0]==6);
-    CHECK(count[1]==2);
+    CHECK(count[0]==7);
+    CHECK(count[1]==3);
     CHECK(count[2]==1);
     CHECK(count[3]==1);
     std::array<std::size_t,SecurityCrew::population> ids{};
@@ -793,4 +793,47 @@ TEST_CASE("The Machine Hunt is traversable from either side and rewards a quiet 
     CHECK(saved->expedition.tracked==TrackedMission::Machine);
     CHECK(saved->expedition.taken(machine_complete));
     CHECK(saved->expedition.mission==Mission::FindCard);
+}
+
+TEST_CASE("Watchline annex has two entrances, supported guards and a physically gated power vault") {
+    Fixture fixture(false,true);
+    const auto &city=fixture.city;
+    auto west=CharacterBody{{-18.4f,0,-54.9f}};
+    auto east=CharacterBody{{-6.4f,0,-54.0f}};
+    REQUIRE(walk(west,{-16.9f,0,-54.9f},city.solids));
+    REQUIRE(walk(east,{-8.5f,0,-54.0f},city.solids));
+    REQUIRE(walk(east,{-10.10f,0,-54.1f},city.solids));
+    REQUIRE(walk(east,{-10.10f,0,-57.27f},city.solids));
+    REQUIRE(walk(east,{-13.f,0,-57.27f},city.solids));
+
+    const auto hatch=std::ranges::find(city.actions,combat_archive_index,&Action::discover_site);
+    REQUIRE(hatch!=city.actions.end());
+    REQUIRE(walk(east,{-15.1f,0,-57.4f},city.solids));
+    auto shut=city.solids;
+    auto portal=city.doors[hatch->target].motion;
+    shut.push_back(portal.collider());
+    auto stopped=east;
+    for (int i=0;i<90;++i) step_character(stopped,{}, {.forward=1.f},0,1.f/60,shut);
+    CHECK(stopped.feet.z>-58.25f);
+    portal.open=true;
+    for (int i=0;i<90;++i) portal.step(1.f/60,east.feet);
+    REQUIRE(portal.opening==1.f);
+    REQUIRE(walk(east,{-15.1f,0,-59.9f},city.solids));
+
+    SecurityCrew guards;
+    guards.create(fixture.app.main_world(),city,make_art(fixture.renderer,false),false);
+    std::array<Target,SecurityCrew::population> bodies;
+    CHECK(guards.targets(bodies)==SecurityCrew::population);
+    guards.restore_annex(1);
+    CHECK(guards.targets(bodies)==SecurityCrew::population-1);
+    CHECK(guards.roster()[SecurityCrew::annex_first].health==0);
+    CHECK(guards.roster()[SecurityCrew::annex_first+1].health>0);
+    const auto exit=std::ranges::find_if(city.actions,[](const Action &a){return a.label=="NEXUS maintenance exit";});
+    REQUIRE(exit!=city.actions.end());
+    Expedition expedition;
+    CHECK_FALSE(expedition.allowed(*exit));
+    expedition.operation.stage=BlackoutStage::Return;
+    CHECK(expedition.allowed(*exit));
+    CharacterBody escape{{-9.7f,0,-59.7f}};
+    REQUIRE(walk(escape,{-6.7f,0,-59.7f},city.solids));
 }

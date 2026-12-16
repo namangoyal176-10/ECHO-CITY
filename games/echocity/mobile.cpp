@@ -14,7 +14,7 @@ bool ScreenRect::contains(float px,float py) const {
     return px>=x && py>=y && px<x+width && py<y+height;
 }
 
-TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
+TouchLayout touch_layout(ScreenRect safe,TouchScreen screen,bool combat) {
     TouchLayout layout;
     layout.safe=safe;
     const float s=layout.scale=std::max(.25f,std::min(safe.width/760.f,safe.height/425.f));
@@ -37,6 +37,20 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::Echo,panel-138*s,bottom-159*s,65,65);
         add(A::Sprint,safe.x+187*s,bottom-78*s,65,57);
         add(A::Ability,safe.x+260*s,bottom-78*s,65,57);
+        if (combat) {
+            add(A::Fire,panel-65*s,bottom-234*s,65,65);
+            add(A::Aim,panel-138*s,bottom-234*s,65,65);
+            add(A::Reload,panel-215*s,bottom-145*s,66,48);
+            add(A::CycleWeapon,panel-215*s,bottom-85*s,66,48);
+        }
+    } else if (screen==TouchScreen::Armory) {
+        const float cx=safe.x+safe.width*.5f,cy=safe.y+safe.height*.5f;
+        add(A::Pause,right-109*s,safe.y+15*s,92,44);
+        for (unsigned i=0;i<3;++i)
+            add(operation_buttons[i],cx+(-245.f+static_cast<float>(i)*165.f)*s,cy+58*s,154,41);
+        constexpr std::array upgrades{A::OptionFour,A::OptionFive,A::OptionSix,A::Reload,A::CycleWeapon};
+        for (unsigned i=0;i<upgrades.size();++i)
+            add(upgrades[i],cx+(-300.f+static_cast<float>(i)*121.f)*s,cy+115*s,114,41);
     } else if (screen==TouchScreen::Abilities || screen==TouchScreen::Circuit) {
         add(A::Pause,right-109*s,safe.y+15*s,92,47);
         const bool circuit=screen==TouchScreen::Circuit;
@@ -80,7 +94,7 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
         add(A::Pause,right-110*s,safe.y+15*s,92,50);
         const float cx=safe.x+safe.width*.5f,cy=safe.y+safe.height*.5f;
         for (std::size_t i=0;i<journal_buttons.size();++i)
-            add(journal_buttons[i],cx-270*s,cy-108*s+static_cast<float>(i)*43*s,184,38);
+            add(journal_buttons[i],cx-270*s,cy-113*s+static_cast<float>(i)*38*s,184,32);
     } else if (screen==TouchScreen::Camera) {
         const float left=safe.x+safe.width*.5f-178*s,top=safe.y+safe.height*.5f-62*s;
         constexpr std::array controls{A::Sensitivity,A::Vertical,A::Invert,A::Smooth,A::Boom,A::DeadZone};
@@ -97,7 +111,8 @@ TouchLayout touch_layout(ScreenRect safe,TouchScreen screen) {
             const float cx=safe.x+safe.width*.5f, cy=safe.y+safe.height*.5f;
             add(A::Health,cx-146*s,cy+30*s,140,51);
             add(A::Energy,cx+6*s,cy+30*s,140,51);
-            add(A::Ability,cx-70*s,cy+88*s,140,43);
+            add(A::Ability,cx-146*s,cy+88*s,140,43);
+            add(A::Armory,cx+6*s,cy+88*s,140,43);
         }
     }
     return layout;

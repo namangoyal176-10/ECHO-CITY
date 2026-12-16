@@ -32,6 +32,11 @@ bring the patrol ledger to a checkpoint after losing pursuit. Sentinels share
 alerts, Watchers inspect rooftops, and Hunters telegraph energy strikes.
 See the [Step 6 play and AI guide](docs/ECHO_CITY_STEP_6.md).
 
+Step 7 adds the ECHO-X1 pulse rifle, INFERNO plasma blaster and THUNDER EMP
+cannon. Recover the rifle in **Operation Blackout**, visit the armory to equip
+and upgrade weapons, or try all three in the isolated combat range.
+See the [Step 7 combat and play guide](docs/ECHO_CITY_STEP_7.md).
+
 ## Launch ECHO CITY on macOS
 
 Run these commands from the repository root in the macOS Terminal app.
@@ -63,9 +68,15 @@ cmake --build --preset release --parallel 2
 | H, J | Use a carried medkit or energy cell |
 | N | Expand or collapse the navigation map |
 | L, then Up / Down | Open the mission journal and choose the tracked objective |
-| R | Cycle clear weather, light rain, heavy rain, and fog |
+| T | Cycle clear weather, light rain, heavy rain, and fog |
+| Left / right mouse button | Fire / hold to aim |
+| R | Reload the drawn weapon |
+| 1–3 or mouse wheel | Equip or cycle available weapons |
+| Tab | Holster or draw the selected weapon |
+| B | Open the armory |
+| F4 | Enter combat training or return to the campaign |
 | M | Toggle audio |
-| 1, 2, 3 then [ or ] | Select Master, Music, or Effects and adjust volume |
+| Alt+1, Alt+2, Alt+3, then [ or ] | Select Master, Music, or Effects and adjust volume |
 | - and = | Adjust mouse sensitivity |
 | Escape | Close the active menu or circuit, or toggle pause and mouse capture |
 | Click or use Up/Down and Enter while paused | Choose Resume or Quit to desktop |
@@ -82,7 +93,8 @@ highlights by 3 seconds.
 Use `--yard-drill` to start south of Relay Freight or `--signal-drill` to begin inside Rainline
 without loading or changing saved progress. Run with `--relay-drill` to start at
 the Signal Heights dispatch with a separate temporary session. Run with
-`--machine-drill` to start at the Machine Hunt safehouse with temporary progress.
+`--machine-drill` to start at the Machine Hunt safehouse with temporary progress. Use `--combat-training` for the isolated firing range
+or `--blackout-drill` to start at Watchline with temporary progress.
 
 The [Step 1H guide](docs/ECHO_CITY_STEP_1H.md) covers Echo Vision, The Forgotten Signal and manual testing.
 The [Step 1G guide](docs/ECHO_CITY_STEP_1G.md) covers patrols, stealth, Silent Infiltration and benchmarks.
@@ -91,6 +103,9 @@ The [Step 1E guide](docs/ECHO_CITY_STEP_1E.md) covers the wider world.
 See the [3D foundation](docs/ECHO_CITY_3D.md) for the engine and the [roadmap](docs/ROADMAP.md) for future milestones.
 
 ## Android arm64
+
+Combat controls appear after a weapon unlock. Tap **Aim** to toggle, hold **Fire**,
+and tap **Reload** or **Switch**. **Kit → Armory** shows weapon statistics and upgrades.
 
 The Android app uses the same C++ game and raylib renderer as macOS. It runs in landscape
 with a movement stick, camera swipe, touch actions and a mobile pause screen. The default

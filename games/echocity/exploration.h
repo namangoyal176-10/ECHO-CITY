@@ -88,10 +88,13 @@ inline constexpr std::array landmarks{
     Landmark{"NEXUS Archive Loft",{19.6f,3.55f,-65.6f},{},false,true},
     Landmark{"Signal Heights Safehouse",{28.3f,0,-43.5f},{28.3f,0,-43.f},true,false},
     Landmark{"Machine Control Archive",{33.6f,0,-56.f},{},false,true},
+    Landmark{"Watchline Security Annex",{-12.2f,0,-51.2f},{},false,false},
+    Landmark{"Annex Power Vault",{-15.4f,0,-60.5f},{},false,true},
+    Landmark{"Watchline Evac Point",{-12.7f,0,-41.6f},{-12.7f,0,-41.f},true,false},
 };
 inline constexpr unsigned original_landmark_count=8, required_discoveries=5;
 inline constexpr unsigned plaza_checkpoint_index=15, roof_cache_index=16, shelter_index=17;
-inline constexpr unsigned egress_checkpoint_index=20, blackout_site_index=21, relay_archive_index=23, machine_checkpoint_index=24, machine_archive_index=25;
+inline constexpr unsigned egress_checkpoint_index=20, blackout_site_index=21, relay_archive_index=23, machine_checkpoint_index=24, machine_archive_index=25, combat_archive_index=27, combat_checkpoint_index=28;
 struct MapFocus { Vec3 center; float span; };
 MapFocus map_focus(Vec3 feet,bool expanded,bool outer_city,bool underground);
 

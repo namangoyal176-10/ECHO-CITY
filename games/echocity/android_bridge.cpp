@@ -18,7 +18,7 @@ std::array<int,6> insets{};
 // Raylib delivers snapshots on the native game thread while polling the looper.
 std::array<echo::TouchPacket,64> packets;
 std::size_t pending=0;
-std::atomic_bool is_foreground=false, has_audio_focus=false, back=false, practice=false;
+std::atomic_bool is_foreground=false, has_audio_focus=false, back=false, practice=false, training=false;
 
 class AndroidLog final : public lam::LogSink {
 public:
@@ -49,6 +49,7 @@ std::string storage() {
 }
 
 bool practice_requested() { return practice.load(); }
+bool training_requested() { return training.load(); }
 bool foreground() { return is_foreground.load(); }
 bool audio_focus() { return has_audio_focus.load(); }
 bool consume_back() { return back.exchange(false); }
@@ -128,4 +129,4 @@ extern "C" JNIEXPORT void JNICALL Java_com_namangoyal_echocity_EchoActivity_send
 
 
 extern "C" JNIEXPORT void JNICALL Java_com_namangoyal_echocity_EchoActivity_sendPractice(
-    JNIEnv *,jclass,jboolean enabled) { practice=enabled; }
+    JNIEnv *,jclass,jboolean enabled,jboolean combat) { practice=enabled; training=combat; }

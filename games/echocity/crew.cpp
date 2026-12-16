@@ -36,6 +36,10 @@ constexpr std::array posts{
          {{{34,0,34.7f},{34.5f,0,39.9f},{34,0,46.8f},{33.4f,0,42.8f}}}},
     Post{RobotKind::Stalker,{{24.1f,0,-58.1f},{37.9f,2.7f,-48.5f}},-.01f,
          {{{27.3f,0,-56.8f},{25.6f,0,-54.1f},{31.4f,0,-51.4f},{35.5f,0,-52.8f}}}},
+    Post{RobotKind::Sentinel,{{-17.5f,0,-58.1f},{-8.f,2,-49.f}},-.01f,
+         {{{-13.3f,0,-55.7f},{-14.4f,0,-54.6f},{-12.4f,0,-52.6f},{-10.1f,0,-53.9f}}}},
+    Post{RobotKind::Watcher,{{-17.f,2,-59.1f},{-8.f,5,-49.f}},2.85f,
+         {{{-9.65f,0,-54.3f},{-11.2f,0,-56.9f},{-14.6f,0,-53.9f},{-13.6f,0,-51.1f}}}},
 };
 
 constexpr Rgb ink{35,43,55}, gunmetal{77,96,111}, red{255,75,86}, steel{127,150,160};
@@ -53,11 +57,19 @@ float region_distance(Bounds b,Vec3 p) {
 
 void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool models) {
     have_models_=models;
-    first_post_=city.practice ? range_guard:0;
-    last_post_=city.practice || !city.expanded ? yard_stalker:population;
+    first_post_=city.training ? annex_first:city.practice ? range_guard:0;
+    last_post_=city.training || city.expanded ? population:yard_stalker;
     moving_solids_.reserve(120);
     for (std::size_t i=first_post_;i<last_post_;++i) {
-        const auto &post=posts[i];
+        auto post=posts[i];
+        if (city.training) {
+            const float y=i==annex_first ? -.01f:2.70f;
+            const float x=i==annex_first ? 26.4f:43.3f;
+            post.area={{x-2.3f,y,55.1f},{x+2.4f,y+2.4f,66.4f}};
+            post.level=y;
+            post.patrol={{{x,y,61.5f},{x,y,64.4f},{x+1.2f,y,63.3f},{x,y,58.8f}}};
+        }
+        areas_[i]=post.area;
         travel_queries_[i].nearby.reserve(32);
         sensor_queries_[i].nearby.reserve(120);
         for (std::size_t j=0;j<city.doors.size();++j)
@@ -67,6 +79,7 @@ void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool
         nav_[i].bake(post.area,post.level,profile(post.kind),city.solids,post.kind==RobotKind::Watcher);
         auto &robot=robots_[i];
         robot.kind=post.kind;
+        robot.health=robot_health(post.kind);
         for (std::size_t w=0;w<post.patrol.size();++w)
             robot.patrol[w]=nav_[i].snap(post.patrol[w]).value_or(Vec3{post.patrol[w].x,post.level,post.patrol[w].z});
         robot.position=robot.home=robot.patrol[0];
@@ -122,7 +135,7 @@ void SecurityCrew::create(lam::World &world,const City &city,const Art &art,bool
 std::size_t SecurityCrew::nearby(Vec3 p,float radius,std::span<std::size_t> ids) const {
     std::size_t count=0;
     for (std::size_t i=first_post_;i<last_post_ && count<ids.size();++i) {
-        if (region_distance(posts[i].area,p)>radius*radius) continue;
+        if (robots_[i].health<=0 || region_distance(areas_[i],p)>radius*radius) continue;
         const auto offset=robots_[i].position-p;
         if (dot(offset,offset)<=radius*radius) ids[count++]=i;
     }
@@ -137,6 +150,38 @@ void SecurityCrew::clear_highlights() {
     for (auto &robot:robots_) robot.outlined=0;
 }
 
+std::size_t SecurityCrew::targets(std::span<Target> result) const {
+    std::size_t count=0;
+    for (std::size_t i=first_post_;i<last_post_ && count<result.size();++i) {
+        const auto &robot=robots_[i];
+        if (robot.health<=0) continue;
+        const auto specs=profile(robot.kind);
+        auto p=robot.position;
+        const bool drone=robot.kind==RobotKind::Watcher;
+        const float radius=drone ? .76f:specs.radius;
+        Bounds body{p-Vec3{radius,drone ? .41f:0.f,radius},
+                    p+Vec3{radius,drone ? .43f:specs.height,radius}};
+        std::optional<Bounds> core;
+        if (robot.outlined>0 && hunter_core_exposure(robot)>.5f) {
+            const auto center=p+rotate({0,1.55f,.44f},{0,robot.yaw,0});
+            const Vec3 size{.23f,.22f,.23f};
+            core=Bounds{center-size,center+size};
+        }
+        result[count++]={i,body,core};
+    }
+    return count;
+}
+
+RobotHit SecurityCrew::strike(const Hit &hit,Vec3 attacker) {
+    if (hit.id<first_post_ || hit.id>=last_post_) return RobotHit::Ignored;
+    return hit_robot(robots_[hit.id],hit,attacker);
+}
+
+void SecurityCrew::restore_annex(unsigned defeated) {
+    for (unsigned i=0;i<2;++i)
+        if (defeated & (1u<<i)) robots_[annex_first+i].health=0;
+}
+
 void SecurityCrew::reset() {
     threat_=Detection::Hidden;
     noises_=NoiseField{};
@@ -148,6 +193,7 @@ void SecurityCrew::reset() {
         const auto kind=r.kind;
         r=Robot{};
         r.kind=kind;
+        r.health=robot_health(kind);
         r.position=r.home=r.goal=r.last_known=home;
         r.patrol=patrol;
         r.patrol_index=1;
@@ -164,7 +210,7 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
         const Vec3 center{(static_cast<float>(cell[0])+.5f)*size,0,(static_cast<float>(cell[1])+.5f)*size};
         std::uint32_t mask=0;
         for (std::size_t i=first_post_;i<last_post_;++i) {
-            if (region_distance(posts[i].area,center)<(idle_radius+9.f)*(idle_radius+9.f)) mask|=1u<<i;
+            if (region_distance(areas_[i],center)<(idle_radius+9.f)*(idle_radius+9.f)) mask|=1u<<i;
             else if ((active_regions_&(1u<<i))!=0) {
                 auto &robot=robots_[i];
                 robot.was_near=false;
@@ -189,6 +235,7 @@ float SecurityCrew::step(const City &city,PlayerContact player,float dt,Soundsca
     for (std::size_t i=first_post_;i<last_post_;++i) {
         if ((active_regions_&(1u<<i))==0) continue;
         auto &robot=robots_[i];
+        if (robot.health<=0) continue;
         const float jam=i==relay_watcher ? relay_jam:i==yard_stalker ? machine_jam:0.f;
         if (jam_robot(robot,jam)) audio.emit({SoundCue::RobotShutdown,robot.position,.75f});
         const Vec3 offset=player.feet-robot.position;
@@ -303,7 +350,7 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
         auto &model=models_[i];
         const Vec3 delta=player-r.position;
         const float distance=dot(delta,delta);
-        if (distance>=82.f*82.f) {
+        if (distance>=82.f*82.f || r.health<=0) {
             if (model.visible) {
                 for (std::size_t j=0;j<model.count;++j) world.get<MeshInstance>(model.parts[j]).visible=false;
                 model.visible=false;
@@ -322,7 +369,7 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
         const bool detail=distance<33.f*33.f;
         const float scale=r.kind==RobotKind::Hunter ? 1.21f:1.f;
         const float scan=alerted ? 0.f:.29f*std::sin(clock*(r.kind==RobotKind::Watcher ? 2.7f:1.8f)+static_cast<float>(i));
-        const Rgb optic=alerted ? red:r.outlined>0 ? Rgb{105,216,251}:Rgb{243,183,94};
+        const Rgb optic=r.hit_flash>0 ? Rgb{255,220,159}:alerted ? red:r.outlined>0 ? Rgb{105,216,251}:Rgb{243,183,94};
         const float bob=offline ? -.22f+.36f*r.disrupted:r.kind==RobotKind::Watcher ? .12f*std::sin(clock*3.2f+static_cast<float>(i)):
                         .014f*std::sin(clock*3.4f+static_cast<float>(i));
         const float cy=std::cos(r.yaw), sy=std::sin(r.yaw);
@@ -330,7 +377,7 @@ void SecurityCrew::pose(lam::World &world,Vec3 player,double time) {
             const auto id=model.parts[cursor++];
             const Vec3 turned{offset.x*cy+offset.z*sy,offset.y,-offset.x*sy+offset.z*cy};
             const Vec3 world_pos=r.position+Vec3{0,bob,0}+turned*scale;
-            world.get<Transform3D>(id)={world_pos,{tilt+(offline ? .27f:waking ? .16f*r.timer:0.f),r.yaw+twist,0},size*scale};
+            world.get<Transform3D>(id)={world_pos,{tilt+(offline ? .27f:waking ? .16f*r.timer:r.hit_flash*.47f),r.yaw+twist,0},size*scale};
             auto &mesh=world.get<MeshInstance>(id);
             mesh.visible=shown;
             mesh.echo_enemy=std::min(1.f,r.outlined*2.8f);

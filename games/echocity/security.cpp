@@ -63,7 +63,7 @@ RobotProfile profile(RobotKind kind) {
 }
 
 void NoiseField::emit(Vec3 position,NoiseKind kind,float custom_radius) {
-    constexpr std::array radii{7.f,14.f,2.15f,8.7f,10.5f,0.f,12.f,7.4f,6.1f,10.2f};
+    constexpr std::array radii{7.f,14.f,2.15f,8.7f,10.5f,0.f,12.f,7.4f,6.1f,10.2f,19.f};
     const float radius=kind==NoiseKind::Echo ? custom_radius:radii[static_cast<unsigned>(kind)];
     if (radius<=0) return;
     events_[next_++%events_.size()]={position,radius,.55f,kind};
@@ -86,7 +86,7 @@ std::optional<Vec3> NoiseField::hear(Vec3 listener,std::span<const Bounds> block
     std::optional<Vec3> heard;
     for (const auto &event:events_) {
         if (event.remaining<=0 || std::abs(event.position.y-listener.y)>3.9f) continue;
-        if (kind==RobotKind::Watcher && event.kind!=NoiseKind::Echo) continue;
+        if (kind==RobotKind::Watcher && event.kind!=NoiseKind::Echo && event.kind!=NoiseKind::Weapon) continue;
         const float sensitivity=profile(kind).hearing;
         const float range=event.radius*sensitivity;
         const float squared=dot(event.position-listener,event.position-listener);
@@ -152,10 +152,39 @@ float hunter_core_exposure(const Robot &r) {
     return r.behavior==Behavior::Attack || r.impact>0 || r.behavior==Behavior::Retreat ? 1.f:.35f;
 }
 
+float robot_health(RobotKind kind) {
+    constexpr std::array health{78.f,56.f,142.f,66.f};
+    return health[static_cast<unsigned>(kind)];
+}
+
+RobotHit hit_robot(Robot &robot,const Hit &hit,Vec3 attacker) {
+    if (robot.health<=0 || hit.damage<=0 || !std::isfinite(hit.damage)) return RobotHit::Ignored;
+    const float armor=robot.kind==RobotKind::Hunter && !hit.core && hit.weapon!=Weapon::Emp ? .63f:1.f;
+    const float weak=hit.core ? 1.65f:1.f;
+    robot.health=std::max(0.f,robot.health-hit.damage*armor*weak);
+    robot.hit_flash=.24f;
+    if (robot.health==0) {
+        robot.awareness=0;
+        robot.sensed=false;
+        robot.outlined=0;
+        robot.was_near=false;
+        return RobotHit::Defeated;
+    }
+    if (hit.shutdown>0 && jam_robot(robot,hit.shutdown)) return RobotHit::Jammed;
+    if (robot.behavior!=Behavior::Shutdown && robot.behavior!=Behavior::Recover) {
+        if (robot.behavior!=Behavior::Attack && robot.behavior!=Behavior::Chase)
+            enter(robot,Behavior::Alert,.28f);
+        robot.last_known=attacker;
+        robot.awareness=1.f;
+        robot.hidden_time=0.f;
+    }
+    return RobotHit::Damage;
+}
+
 void highlight_robot(Robot &r,float duration) { r.outlined=std::max(r.outlined,duration); }
 
 Detection detection(const Robot &r) {
-    if (!r.was_near) return Detection::Hidden;
+    if (!r.was_near || r.health<=0) return Detection::Hidden;
     if (r.behavior==Behavior::Attack || r.behavior==Behavior::Chase || r.behavior==Behavior::Retreat) return Detection::Pursued;
     if (r.behavior==Behavior::Alert) return Detection::Detected;
     return r.awareness>.13f || r.behavior==Behavior::Search ? Detection::Suspicious:Detection::Hidden;
@@ -303,6 +332,8 @@ std::size_t Navigation::route(Vec3 from,Vec3 to,std::span<Vec3> output,std::opti
 RobotEvent update_robot(Robot &r,Navigation &nav,PlayerContact p,const NoiseField &sound,
                         std::span<const Bounds> blockers,float dt,float sensor_dt) {
     RobotEvent events;
+    if (r.health<=0) return events;
+    r.hit_flash=std::max(0.f,r.hit_flash-dt);
     const auto config=profile(r.kind);
     r.was_near=true;
     r.timer-=dt;

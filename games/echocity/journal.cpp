@@ -12,7 +12,7 @@ std::optional<Vec3> action_point(std::span<const Action> actions,Use kind) {
 }
 
 std::string_view journal_title(TrackedMission mission) {
-    return std::array<std::string_view,6>{"ASTER RECOVERY","SILENT INFILTRATION","THE FORGOTTEN SIGNAL","BLACKOUT RELAY","ABOVE THE SILENCE","THE MACHINE HUNT"}
+    return std::array<std::string_view,7>{"ASTER RECOVERY","SILENT INFILTRATION","THE FORGOTTEN SIGNAL","BLACKOUT RELAY","ABOVE THE SILENCE","THE MACHINE HUNT","OPERATION BLACKOUT"}
         [static_cast<std::size_t>(mission)];
 }
 
@@ -70,6 +70,18 @@ Objective journal_objective(TrackedMission mission,const Expedition &state,const
             if (!state.taken(machine_complete))
                 return {"Break pursuit and upload at a checkpoint",landmarks[machine_checkpoint_index].location};
             return {"Patrol data delivered",{} };
+        case TrackedMission::Operation:
+            switch (state.operation.stage) {
+                case BlackoutStage::Locate: return {"Find the abandoned Watchline annex",combat_brief};
+                case BlackoutStage::Recover: return {"Recover the ECHO-X1 from the equipment cradle",combat_rifle};
+                case BlackoutStage::Clear: return {"Fire from cover and disable both annex guards",Vec3{-11,0,-55}};
+                case BlackoutStage::Scan: return {"Scan the power vault with Echo Vision",combat_hatch};
+                case BlackoutStage::Retrieve: return {"Open the hatch and recover its power module",combat_module};
+                case BlackoutStage::Disable: return {"Use the NEXUS security disconnect",combat_disable};
+                case BlackoutStage::Return: return {"Escape to a checkpoint and upload",landmarks[combat_checkpoint_index].location};
+                case BlackoutStage::Complete: return {"NEXUS security disabled. THUNDER recovered.",{}};
+            }
+            break;
     }
     return {};
 }

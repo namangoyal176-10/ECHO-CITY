@@ -40,7 +40,7 @@ struct CircuitFixture {
 };
 
 struct City {
-    bool practice=false;
+    bool practice=false,training=false;
     bool expanded=false;
     Art expansion_art{};
     Weather surface_weather=Weather::Clear;
@@ -50,7 +50,7 @@ struct City {
     std::vector<Action> actions;
     std::vector<Ladder> ladders;
     std::vector<CircuitFixture> circuits;
-    lam::Entity relay_camera{}, relay_light{}, machine_light{};
+    lam::Entity relay_camera{}, relay_light{}, machine_light{}, annex_light{};
     bool relay_installed=false;
     std::vector<lam::Entity> action_models;
     std::vector<LiftFixture> lifts;
@@ -73,7 +73,7 @@ struct City {
 
 void attach_action(City &city,Action action,lam::Entity model={});
 void install_interiors(lam::World &world,const Art &art,City &city);
-City build_city(lam::World &world, const Art &art,bool practice=false,bool expand=true);
+City build_city(lam::World &world, const Art &art,bool practice=false,bool expand=true,bool training=false);
 void install_city_expansion(lam::World &world,const Art &art,City &city);
 void stream_city(lam::World &world,City &city,Vec3 position,Weather weather=Weather::Clear);
 

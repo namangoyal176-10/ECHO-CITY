@@ -8,6 +8,7 @@ void log_device();
 std::string storage();
 bool foreground();
 bool practice_requested();
+bool training_requested();
 bool audio_focus();
 bool consume_back();
 std::span<const TouchPacket> drain_touch();

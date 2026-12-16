@@ -54,6 +54,12 @@ const char *label(A action,const MobileSettings &settings,const Expedition &expe
         case A::TrackBlackout: return "BLACKOUT RELAY";
         case A::TrackAbove: return "ABOVE THE SILENCE";
         case A::TrackMachine: return "THE MACHINE HUNT";
+        case A::TrackOperation: return "OP. BLACKOUT";
+        case A::Fire: return "FIRE";
+        case A::Aim: return "AIM";
+        case A::Reload: return "RELOAD";
+        case A::CycleWeapon: return "SWITCH";
+        case A::Armory: return "ARMORY";
         case A::Ability: return expedition.abilities.equipped==Ability::Shield ? "SHIELD":
                                 ability_catalog[ability_index(expedition.abilities.equipped)].name.data();
         case A::OptionOne: case A::OptionTwo: case A::OptionThree: case A::OptionFour:
@@ -239,7 +245,7 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
             text("MISSION JOURNAL",cx-268*s,cy-145*s,large,cyan);
             for (std::size_t i=0;i<tracked_missions.size();++i) {
                 const auto mission=tracked_missions[i];
-                const float y=cy-108*s+static_cast<float>(i)*43*s;
+                const float y=cy-113*s+static_cast<float>(i)*38*s;
                 const auto goal=journal_objective(mission,expedition,exploration,city.actions);
                 if (expedition.tracked==mission) text("TRACKED",cx-75*s,y+4*s,small,cyan);
                 compact(goal.instruction,cx-75*s,y+22*s,346*s,white);

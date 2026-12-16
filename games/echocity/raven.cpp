@@ -17,6 +17,7 @@ constexpr int gesture_priority(SuitClip clip) {
     if (clip==SuitClip::Defeat || clip==SuitClip::Recover) return 4;
     if (clip==SuitClip::Damage) return 3;
     if (clip==SuitClip::Echo || clip==SuitClip::Hack || clip==SuitClip::Shield) return 2;
+    if (clip>=SuitClip::WeaponEquip && clip<SuitClip::Count) return 1;
     if (clip==SuitClip::Door || clip==SuitClip::Pickup || clip==SuitClip::Land || clip==SuitClip::RoofLand) return 1;
     return 0;
 }
@@ -88,7 +89,7 @@ bool CharacterAnimator::bind(const SkeletalAsset &asset) {
 void CharacterAnimator::reset() {
     initialized_=false;
     gesture_.reset();
-    time_=blend_=gesture_time_=0;
+    time_=blend_=gesture_time_=weapon_blend_=0;
 }
 
 void CharacterAnimator::signal(SuitClip clip) {
@@ -128,6 +129,16 @@ const SkeletonPose &CharacterAnimator::advance(const SkeletalAsset &asset,Locomo
             base_[i]=blend_joint(source_[i],base_[i],curve);
     }
     result_=base_;
+    weapon_blend_=std::clamp(weapon_blend_+dt*(motion.armed ? 6.f:-7.f),0.f,1.f);
+    if (weapon_blend_>0) {
+        const auto hold=clips_[index(motion.aim ? SuitClip::WeaponAim:SuitClip::WeaponHold)];
+        sample_clip(asset,hold,0.f,sample_);
+        const float blend=weapon_blend_*(motion.sprinting ? .75f:1.f);
+        for (const auto &channel:asset.clips[hold].channels) {
+            const auto i=channel.joint;
+            result_[i].rotation=QuaternionNlerp(result_[i].rotation,sample_[i].rotation,blend);
+        }
+    }
     if (!gesture_) return result_;
     const auto overlay=clips_[index(*gesture_)];
     const float duration=asset.clips[overlay].length;
@@ -145,7 +156,7 @@ const SkeletonPose &CharacterAnimator::advance(const SkeletalAsset &asset,Locomo
     for (const auto &channel:asset.clips[overlay].channels) {
         const auto i=channel.joint;
         if (channel.property==JointChannel::Rotation) {
-            const auto q=full_body ? sample_[i].rotation :
+            const auto q=full_body || *gesture_>=SuitClip::WeaponEquip ? sample_[i].rotation :
                 QuaternionMultiply(result_[i].rotation,QuaternionMultiply(
                     QuaternionInvert(asset.bind_pose[i].rotation),sample_[i].rotation));
             result_[i].rotation=QuaternionNlerp(result_[i].rotation,q,strength);
@@ -163,6 +174,8 @@ bool Raven::create(lam::World &world,Renderer &renderer,const Art &art) {
         asset_.reset();
         return false;
     }
+    const auto hand=std::ranges::find(asset_->joints,std::string_view{"hand.R"},&SkeletonJoint::name);
+    if (hand!=asset_->joints.end()) hand_=static_cast<std::size_t>(hand-asset_->joints.begin());
     skin_character(*asset_,asset_->bind_pose,matrices_);
     for (const auto &skin:asset_->surfaces) {
         auto &surface=surfaces_.emplace_back();
@@ -210,12 +223,12 @@ void Raven::update(lam::World &world,Renderer &renderer,const RavenPose &frame,b
     if (refresh) {
         const auto &pose=(preview ? preview_animator_:animator_).advance(*asset_,
             {velocity,frame.body.grounded,frame.body.crouched,frame.state.sprinting,
-             switched ? 0.f:yaw_delta/std::max(frame.dt,.016f),frame.traversal},frame.state.stride,pending_time_);
+             switched ? 0.f:yaw_delta/std::max(frame.dt,.016f),frame.traversal,frame.armed,frame.aim},frame.state.stride,pending_time_);
         skin_character(*asset_,pose,matrices_);
         pending_time_=0;
         skinned_=true;
     } else if (!frame.visible && pending_time_>=.08f) {
-        animator_.advance(*asset_,{velocity,frame.body.grounded,frame.body.crouched,frame.state.sprinting,0.f,frame.traversal},
+        animator_.advance(*asset_,{velocity,frame.body.grounded,frame.body.crouched,frame.state.sprinting,0.f,frame.traversal,frame.armed,frame.aim},
                           frame.state.stride,pending_time_);
         pending_time_=0;
     }
@@ -226,6 +239,13 @@ void Raven::update(lam::World &world,Renderer &renderer,const RavenPose &frame,b
     if (!preview) crouch_scale_=std::lerp(crouch_scale_,frame.body.crouched ? .76f:1.f,
                                          1.f-std::exp(-19.f*std::clamp(frame.dt,0.f,.10f)));
     const float height=preview ? size:size*crouch_scale_;
+    grip_.reset();
+    if (frame.visible && frame.armed && hand_ && !preview) {
+        const auto hand=*hand_;
+        const auto bind=MatrixInvert(asset_->joints[hand].inverse_bind);
+        const auto p=Vector3Transform({bind.m12,bind.m13,bind.m14},matrices_[hand]);
+        grip_=frame.feet+rotate({p.x*size,p.y*height,p.z*size},{0,frame.yaw,0});
+    }
     for (std::size_t i=0;i<surfaces_.size();++i) {
         auto &surface=surfaces_[i];
         const auto &skin=asset_->surfaces[i];

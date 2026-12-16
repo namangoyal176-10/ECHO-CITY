@@ -8,7 +8,8 @@ namespace echo {
 
 class SecurityCrew {
 public:
-    static constexpr std::size_t population=10;
+    static constexpr std::size_t population=12;
+    static constexpr std::size_t annex_first=10;
     void create(lam::World &world,const City &city,const Art &art,bool models);
     float step(const City &city,PlayerContact player,float seconds,Soundscape &audio,float relay_jam=0.f,float machine_jam=0.f);
     void pose(lam::World &world,Vec3 player,double time);
@@ -21,6 +22,9 @@ public:
     std::size_t nearby(Vec3 point,float radius,std::span<std::size_t> indices) const;
     void highlight(std::size_t id,float seconds);
     void clear_highlights();
+    std::size_t targets(std::span<Target> result) const;
+    RobotHit strike(const Hit &hit,Vec3 attacker);
+    void restore_annex(unsigned defeated);
 private:
     struct Model {
         std::array<lam::Entity,40> parts{};
@@ -28,6 +32,7 @@ private:
         int last_distant_pose=-1;
         bool visible=false;
     };
+    std::array<Bounds,population> areas_{};
     std::array<Robot,population> robots_{};
     std::array<Navigation,population> nav_{};
     std::array<CollisionGrid::Query,population> travel_queries_{},sensor_queries_{};

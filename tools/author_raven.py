@@ -206,6 +206,30 @@ def gait(t,strength,direction=1,sideways=0,crouch=False):
 
 def gesture(t,name):
     rise=math.sin(math.pi*t)
+    if name=="weapon_holster":
+        pose=gesture(1-t,"weapon_equip")
+        pose["arm.R"]=(1.09-1.05*t,0,.17+.13*t)
+        return pose
+    if name in ("weapon_hold","weapon_aim","weapon_equip","weapon_pulse","weapon_plasma","weapon_emp","weapon_reload","plasma_reload"):
+        hold={"chest":(-.08,-.12,0),"arm.R":(1.04,0,.16),"forearm.R":(.38,0,-.22),
+              "arm.L":(1.19,-.22,-.11),"forearm.L":(.58,.15,.35),"hand.R":(-.19,0,.05),"hand.L":(.12,0,0)}
+        if name=="weapon_aim":
+            hold.update({"arm.R":(1.34,0,.11),"forearm.R":(.12,0,-.16),
+                         "arm.L":(1.40,-.23,-.10),"forearm.L":(.35,.12,.40)})
+        if name=="weapon_equip":
+            raise_arm=min(1,t*1.7)
+            hold.update({"arm.R":(.42+raise_arm*.65,0,.35-.18*raise_arm),"forearm.R":(.31+raise_arm*.09,0,-.19)})
+        if name in ("weapon_pulse","weapon_plasma","weapon_emp"):
+            recoil={"weapon_pulse":.16,"weapon_plasma":.37,"weapon_emp":.24}[name]*rise
+            hold.update({"arm.R":(1.13+recoil,0,.15),"forearm.R":(.29+recoil*.65,0,-.20),
+                         "arm.L":(1.23+recoil*.5,-.18,-.11),"chest":(-.09+recoil*.42,-.13,0)})
+        if name in ("weapon_reload","plasma_reload"):
+            hold.update({"arm.R":(1.04-.34*rise,0,.17+.14*rise),"forearm.R":(.37+.38*rise,0,-.23),
+                         "arm.L":(1.12-.62*rise,-.29,-.25),"forearm.L":(.55+.44*rise,.13,.35),
+                         "chest":(-.11,-.17*rise,0)})
+            if name=="plasma_reload":
+                hold["hand.L"]=(.52*rise,-.38*rise,0)
+        return hold
     if name in ("climb","ledge"):
         wave=math.sin(TAU*t)
         pose={"pelvis": (0,0,0,0,.024*wave,0),"spine":(-.17,0,0),"head":(.21,0,0)}
@@ -280,6 +304,10 @@ clips += [clip(name,length,False,lambda t,n=name:gesture(t,n)) for name,length i
            ("vault",.52),("slide",.56),("dodge",.24),("hack",1.05),("shield",.66),("roof_land",.40)]]
 clips += [clip(name,length,True,lambda t,n=name:gesture(t,n))
           for name,length in [("climb",.87),("ledge",1.4)]]
+
+clips += [clip(name,length,False,lambda t,n=name:gesture(t,n)) for name,length in
+          [("weapon_hold",1.0),("weapon_aim",1.0),("weapon_equip",.42),("weapon_pulse",.18),
+           ("weapon_plasma",.55),("weapon_emp",.70),("weapon_reload",1.15),("plasma_reload",1.48),("weapon_holster",.36)]]
 
 def quat(euler):
     cx,cy,cz = (math.cos(v/2) for v in euler)
