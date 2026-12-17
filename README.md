@@ -20,7 +20,13 @@ You can also open `project.godot` with Godot 4.7 and press **F5**.
 | Equip, reload | 1–3, R |
 | Settings and pause, fullscreen | F2, F11 |
 
-See the [Phase 2 report](docs/PHASE_2.md) for verification, limitations, and art and performance notes. The [Phase 1 report](docs/PHASE_1.md) describes the original slice. [Asset notices](assets/Prototype-LICENSE.txt) cover commercial-use permissions. Godot development is on `codex/godot-phase-1`.
+## Test all weapons immediately
+
+Run `"$godot_bin" --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE" -- --practice` for an isolated session with all three weapons. Face the street from spawn and aim at the moving Sentinel. Press **1–3** to equip, **right mouse** to aim, **left mouse** to fire, and **R** to reload. Approach the display rack beside the uplink and press **E** to view stats, refill, and reset a defeated target. Practice never loads or writes the campaign save.
+
+For campaign play, complete Dead Channel, then take the illuminated ECHO-X1 from the equipment rack next to the dispatch terminal. The pickup equips ECHO-X1 and issues the other two weapons. Read the dispatch on the roof via the rear service ramp to unlock the hidden alley supply room.
+
+See the [Phase 2B report](docs/PHASE_2B.md) for the boundary and weapon repairs. The [Phase 2 report](docs/PHASE_2.md) covers the earlier Operation Blackout build. The [Phase 1 report](docs/PHASE_1.md) describes the original slice. [Asset notices](assets/Prototype-LICENSE.txt) cover commercial-use permissions. Godot development is on `codex/godot-phase-1`.
 
 ## Headless verification
 
@@ -28,6 +34,8 @@ See the [Phase 2 report](docs/PHASE_2.md) for verification, limitations, and art
 project="$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE"
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 3600 --log-file /tmp/echocity-smoke.log -- --smoke
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 3600 --log-file /tmp/echocity-combat.log -- --combat-smoke
+"$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 3600 --log-file /tmp/echocity-district.log -- --district-smoke
+"$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 3600 --log-file /tmp/echocity-practice.log -- --practice-smoke
 ```
 
-On a fresh checkout, first import the project with Godot 4.7 using `--headless --editor --path "$project" --import`. To export after configuring the SDK and Godot templates, use `--headless --editor --path "$project" --export-debug "Android Evaluation" /tmp/echocity-phase2.apk`. The debug build uses the evaluation application ID `com.namangoyal.echocity.evaluation`.
+On a fresh checkout, first import the project with Godot 4.7 using `--headless --editor --path "$project" --import`. To export after configuring the SDK and Godot templates, use `--headless --editor --path "$project" --export-debug "Android Evaluation" /tmp/echocity-phase2b.apk`. The debug build uses the evaluation application ID `com.namangoyal.echocity.evaluation`.

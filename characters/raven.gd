@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const POSES = preload("res://animations/raven_pose_library.gd")
+const SUPPORT_GRIPS := [Vector3(-.070,.026,-.27),Vector3(-.065,.040,-.090),Vector3(-.068,.045,-.14)]
 const SUIT = preload("res://assets/marine.glb")
 
 var command := Vector2.ZERO
@@ -20,6 +21,12 @@ var reloading:=false
 var last_yaw:=0.
 var dodge_heading:=Vector3.ZERO
 var weapon_socket:Node3D
+var hand:BoneAttachment3D
+var pickup_pose:=0.
+var weapon_slot:=0
+var support_hand:TwoBoneIK3D
+var support_target:Node3D
+var support_pole:Node3D
 var finish_ready := false
 var jump_pending := false
 var touch_crouch := false
@@ -61,13 +68,14 @@ func _ready() -> void:
 	apply_finish()
 	POSES.install(animator)
 	var skeleton:Skeleton3D=suit.find_children("*","Skeleton3D",true,false).front()
-	var hand:=BoneAttachment3D.new()
+	hand=BoneAttachment3D.new()
 	hand.bone_name="RightHand"
 	skeleton.add_child(hand)
 	weapon_socket=Node3D.new()
 	hand.add_child(weapon_socket)
-	var bone_scale:=skeleton.global_basis.get_scale().abs()
-	weapon_socket.scale=Vector3.ONE/bone_scale.max(Vector3.ONE*.001)
+	weapon_socket.top_level=true
+	skeleton.skeleton_updated.connect(update_weapon_mount)
+	install_support_hand(skeleton)
 	animator.play("stance/idle")
 	pivot = Node3D.new()
 	pivot.position.y = 1.52
@@ -86,6 +94,34 @@ func _ready() -> void:
 	view.near = 0.06
 	boom.add_child(view)
 	view.current = true
+
+func install_support_hand(skeleton: Skeleton3D) -> void:
+	support_target=Node3D.new()
+	support_pole=Node3D.new()
+	add_child(support_target)
+	add_child(support_pole)
+	support_hand=TwoBoneIK3D.new()
+	support_hand.influence=0.
+	support_hand.mutable_bone_axes=false
+	skeleton.add_child(support_hand)
+	support_hand.setting_count=1
+	support_hand.set_root_bone_name(0,"LeftArm")
+	support_hand.set_middle_bone_name(0,"LeftForeArm")
+	support_hand.set_end_bone_name(0,"LeftHand")
+	support_hand.set_target_node(0,support_hand.get_path_to(support_target))
+	support_hand.set_pole_node(0,support_hand.get_path_to(support_pole))
+
+func update_weapon_mount() -> void:
+	var heading:=suit.global_basis.orthonormalized().z
+	if aiming: heading=Vector3.FORWARD.rotated(Vector3.RIGHT,pitch).rotated(Vector3.UP,yaw)
+	var hold:=Basis.looking_at(heading)
+	if reloading:
+		hold=hold.rotated(hold.x,-.31 if weapon_slot==1 else -.53)
+		hold=hold.rotated(hold.z,.45 if weapon_slot==2 else .23)
+	elif not aiming:
+		hold=hold.rotated(hold.x,-.15)
+	hold=hold.rotated(hold.x,weapon_pose*.12)
+	weapon_socket.global_transform=Transform3D(hold,hand.global_position+hold*Vector3(.008,-.026,-.021))
 
 func apply_finish() -> void:
 	for surface in suit.find_children("*","MeshInstance3D",true,false):
@@ -185,9 +221,11 @@ func _physics_process(dt: float) -> void:
 		landed.emit()
 		landing_pose=.19
 	var horizontal := Vector2(velocity.x, velocity.z).length()
-	if direction.length_squared()>.01 and horizontal>.10:
+	if aiming:
+		suit.rotation.y=lerp_angle(suit.rotation.y,yaw+PI,1.0-exp(-16.0*dt))
+	elif direction.length_squared()>.01 and horizontal>.10:
 		var heading := atan2(direction.x,direction.z)
-		suit.rotation.y=lerp_angle(suit.rotation.y,yaw+PI if aiming else heading,1.0-exp(-14.0*dt))
+		suit.rotation.y=lerp_angle(suit.rotation.y,heading,1.0-exp(-14.0*dt))
 	suit.scale.y=lerpf(suit.scale.y,.70 if crouching else 1.0,1.0-exp(-13.0*dt))
 	var clip := "stance/idle"
 	if not is_on_floor(): clip="stance/airborne"
@@ -198,6 +236,8 @@ func _physics_process(dt: float) -> void:
 	if dodge_left>0: clip="stance/dodge"
 	elif reaction>0: clip="stance/hit"
 	elif landing_pose>0 and is_on_floor(): clip="stance/land"
+	elif pickup_pose>0. and is_on_floor():
+		clip="stance/pickup"
 	elif armed and horizontal<.26 and is_on_floor():
 		clip="stance/reload" if reloading else "stance/fire" if weapon_pose>.32 else "stance/aim" if aiming else "stance/hold"
 	if animator.current_animation!=clip:
@@ -217,6 +257,10 @@ func _physics_process(dt: float) -> void:
 	var shoulder:=.39*clampf(boom.get_hit_length()/maxf(.01,boom.spring_length),0.,1.)
 	boom.position.x=lerpf(boom.position.x,shoulder if aiming else 0.,1.0-exp(-11.*dt))
 	view.fov=lerpf(view.fov,51. if aiming else 66.,1.0-exp(-11.*dt))
-	weapon_socket.rotation.x=-weapon_pose*.24
-	weapon_socket.rotation.z=weapon_pose*.18
+	pickup_pose=maxf(0.,pickup_pose-dt)
+	update_weapon_mount()
+	support_target.global_position=weapon_socket.to_global(SUPPORT_GRIPS[weapon_slot])
+	support_pole.global_position=suit.to_global(Vector3(.75,.82,.28))
+	var brace:=armed and aiming and not reloading and pickup_pose<=0. and dodge_left<=0. and reaction<=0.
+	support_hand.influence=move_toward(support_hand.influence,1. if brace else 0.,dt*8.)
 	suit.rotation.z=lerpf(suit.rotation.z,-.16 if dodge_left>0 else 0.,1.-exp(-14.*dt))

@@ -6,9 +6,12 @@ const DAMAGE := [24,53,17]
 const RANGE := [34.,12.,24.]
 const INTERVAL := [.24,.56,.70]
 const COLORS := [Color("#57efff"),Color("#ff872d"),Color("#ad99ff")]
-const SCENES := ["inferno","inferno","thunder"]
+const MODELS = preload("res://weapons/weapon_models.gd")
+const RELOAD := [1.05,.87,1.28]
 
-var equipped := false
+var owned := 0
+var equipped: bool:
+	get: return owns(slot)
 var slot:=0
 var cells:=CAPACITY.duplicate()
 var reserve:Array[int]=[24,15,9]
@@ -54,46 +57,43 @@ func _ready() -> void:
 func attach(hand:Node3D) -> void:
 	socket=hand
 
-func switch_to(index:int) -> void:
-	if not equipped or index<0 or index>=NAMES.size(): return
-	slot=index
+func owns(index: int) -> bool:
+	return index>=0 and index<NAMES.size() and (owned & (1<<index))!=0
+
+func issue(mask: int, preferred: int = 0) -> void:
+	owned=mask & 7
+	slot=preferred if owns(preferred) else 0
 	reload_left=0.
 	present()
 
+func switch_to(index: int) -> bool:
+	if not owns(index): return false
+	if slot!=index or model==null:
+		slot=index
+		reload_left=0.
+		present()
+	return true
+
 func present() -> void:
-	if model!=null: model.visible=false
+	if model!=null: model.hide()
 	model=null
 	if not equipped or socket==null: return
-	if displays.has(slot):
-		model=displays[slot]
-		model.visible=true
-		return
-	var path:String="res://assets/armory/"+SCENES[slot]+".glb"
-	if not ResourceLoader.exists(path): return
-	var packed:PackedScene=load(path)
-	model=packed.instantiate()
-	var radius:=0.
-	for mesh in model.find_children("*","MeshInstance3D",true,false):
-		var aabb:AABB=mesh.get_aabb()
-		radius=maxf(radius,aabb.size.length())
-	if radius>.01:
-		var size:=Vector3.ONE*((.49 if slot==1 else .73)/radius)
-		if slot==0: size=Vector3(size.x*.72,size.y*.75,size.z*1.45)
-		model.scale=size
-	for mesh in model.find_children("*","MeshInstance3D",true,false):
-		for index in mesh.mesh.get_surface_count():
-			var original:Material=mesh.get_active_material(index)
-			if original is StandardMaterial3D:
-				var finish:StandardMaterial3D=original.duplicate()
-				finish.albedo_color=COLORS[slot].lerp(Color.WHITE,.52)
-				mesh.set_surface_override_material(index,finish)
-	model.rotation_degrees=Vector3(0,90,0)
-	socket.add_child(model)
-	displays[slot]=model
+	if not displays.has(slot):
+		var mounted:=MODELS.create(slot)
+		socket.add_child(mounted)
+		displays[slot]=mounted
+	model=displays[slot]
+	model.show()
 
-func start_reload() -> void:
-	if equipped and reload_left<=0 and cells[slot]<CAPACITY[slot] and reserve[slot]>0:
-		reload_left=1.05
+func start_reload() -> bool:
+	if not equipped or reload_left>0. or cells[slot]>=CAPACITY[slot] or reserve[slot]<=0: return false
+	reload_left=RELOAD[slot]
+	return true
+
+func practice_refill() -> void:
+	cells.assign(CAPACITY)
+	refill()
+	reload_left=0.
 
 func launch(start:Vector3, direction:Vector3) -> bool:
 	if not equipped or cooldown>0 or reload_left>0 or pending.size()>=16: return false

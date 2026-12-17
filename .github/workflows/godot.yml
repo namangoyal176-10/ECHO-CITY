@@ -1,0 +1,37 @@
+name: Godot headless regression
+
+on:
+  push:
+    branches: ["codex/godot-*"]
+  pull_request:
+    branches: ["codex/godot-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.7
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7-stable/Godot_v4.7-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+      - name: Import and run gameplay regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$RUNNER_TEMP/Godot_v4.7-stable_linux.x86_64"
+          "$godot" --headless --editor --path "$PWD" --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          if grep -qE 'SCRIPT ERROR|Failed to load' "$RUNNER_TEMP/import.log"; then exit 1; fi
+          modes=(smoke combat-smoke district-smoke practice-smoke)
+          assertions=(PHASE1_SMOKE PHASE2_SMOKE PHASE2B_DISTRICT PHASE2B_PRACTICE)
+          for index in "${!modes[@]}"; do
+            mode="${modes[$index]}"
+            "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 3600 -- "--$mode" 2>&1 | tee "$RUNNER_TEMP/$mode.log"
+            if grep -q 'ERROR:' "$RUNNER_TEMP/$mode.log"; then exit 1; fi
+            grep -q "${assertions[$index]} completed=true" "$RUNNER_TEMP/$mode.log"
+          done

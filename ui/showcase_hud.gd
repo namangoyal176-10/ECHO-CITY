@@ -6,6 +6,7 @@ var objective: Label
 var health:ProgressBar
 var energy:ProgressBar
 var weapon:Label
+var armory_stats:Label
 var crosshair:Label
 var status: Label
 var prompt: Label
@@ -47,6 +48,9 @@ func _ready() -> void:
 	energy=add_meter(meters,"SUIT CELLS",4.,Color("#68ebea"))
 	weapon=frame_label("",18,Color("#d9f7fa"))
 	rows.add_child(weapon)
+	armory_stats=frame_label("",16,Color("#99dbe3"))
+	rows.add_child(armory_stats)
+	armory_stats.hide()
 	crosshair=frame_label("+",27,Color("#dafcfc"))
 	crosshair.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	crosshair.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -54,6 +58,7 @@ func _ready() -> void:
 	add_child(crosshair)
 	crosshair.visible=false
 	toast=frame_label("",18,Color("#ffce88"))
+	toast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(toast)
 	var gap:=Control.new()
 	gap.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -70,7 +75,7 @@ func _ready() -> void:
 		for item in [[&"settings","SET"],[&"jump","JUMP"],[&"crouch","CROUCH"],[&"interact","USE"],[&"pulse","PULSE"],[&"aim","AIM"],[&"shoot","FIRE"],[&"reload","LOAD"],[&"swap","SWAP"]]:
 			add_touch_action(item[0],item[1])
 	else:
-		rows.add_child(frame_label("WASD MOVE  ·  SHIFT SPRINT  ·  SPACE JUMP  ·  C CROUCH  ·  V DODGE  ·  E USE  ·  Q PULSE  ·  F2 PAUSE",13,Color("#cad7e2")))
+		rows.add_child(frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  F2 SETTINGS",13,Color("#cad7e2")))
 	panel=PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	panel.offset_left=-188
