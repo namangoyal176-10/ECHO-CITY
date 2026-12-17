@@ -1,6 +1,7 @@
 extends "res://environments/relay_exchange.gd"
 
 const RUNNER=preload("res://characters/raven.gd")
+const NAV=preload("res://enemies/patrol_navigation.gd")
 const WATCHER=preload("res://enemies/watcher.gd")
 const PULSE=preload("res://abilities/pulse_tuning.gd")
 const EMITTER=preload("res://weapons/pulse_emitter.gd")
@@ -16,6 +17,7 @@ const CITY=preload("res://world/city_layout.gd")
 const STREAM=preload("res://world/district_stream.gd")
 const CITY_PROGRESS=preload("res://world/district_progress.gd")
 const WEATHER=preload("res://world/city_weather.gd")
+const SIGNAL_TRACE=preload("res://missions/signal_trace.gd")
 const DISTRICT=preload("res://environments/district_perimeter.gd")
 const MODELS=preload("res://weapons/weapon_models.gd")
 const ARMORY_BENCH:=Vector3(-2.1,.76,5.72)
@@ -43,6 +45,14 @@ var city_patrol_origin:=Vector3.ZERO
 var city_patrol_progress:=false
 var city_detour:=false
 var city_hit:=false
+var enemy_practice:=false
+var enemy_practice_smoke:=false
+var practice_variant:=0
+var signal_trace:=SIGNAL_TRACE.new()
+var trace_smoke:=false
+var trace_step:=0
+var trace_frames:=0
+var trace_verified:=false
 var practice:=false
 var practice_smoke:=false
 var district_smoke:=false
@@ -96,9 +106,12 @@ func _ready() -> void:
 	combat_smoke="--combat-smoke" in args
 	district_smoke="--district-smoke" in args
 	city_smoke="--city-smoke" in args
+	trace_smoke="--trace-smoke" in args
 	practice_smoke="--practice-smoke" in args
-	practice="--practice" in args or practice_smoke
-	smoke="--smoke" in args or "--benchmark" in args or combat_smoke or district_smoke or practice_smoke or city_smoke
+	enemy_practice_smoke="--enemy-practice-smoke" in args
+	enemy_practice="--enemy-practice" in args or enemy_practice_smoke
+	practice="--practice" in args or practice_smoke or enemy_practice
+	smoke="--smoke" in args or "--benchmark" in args or combat_smoke or district_smoke or practice_smoke or city_smoke or trace_smoke or enemy_practice_smoke
 	benchmark="--benchmark" in args
 	capture_city="--city-review" in args
 	capture_mode="--review-capture" in args or capture_city
@@ -114,6 +127,7 @@ func _ready() -> void:
 	build_exchange()
 	supply_gate=DISTRICT.build(self)
 	city_progress.load_progress(config)
+	signal_trace.restore(config)
 	streamer=STREAM.new()
 	add_child(streamer)
 	streamer.install(self)
@@ -139,13 +153,16 @@ func _ready() -> void:
 	runner.sensitivity=clampf(choices[&"Sensitivity"],.25,2.25)
 	runner.hud_touch=hud
 	add_child(runner)
-	runner.footstep.connect(func(): audio.play_at(&"metal_step" if is_interior(runner.position) else &"footstep",runner.global_position))
+	runner.footstep.connect(func():
+		audio.play_at(&"metal_step" if is_interior(runner.position) else &"footstep",runner.global_position)
+		var speed:=Vector2(runner.velocity.x,runner.velocity.z).length()
+		if not runner.crouching and speed>3.65: broadcast_noise(runner.position+Vector3.UP*.35,.75 if speed>5.1 else .43))
 	runner.landed.connect(func(): audio.play_at(&"footstep",runner.global_position))
 	guard=WATCHER.new()
 	guard.position=Vector3(2.65,1.34,-.65)
 	add_child(guard)
-	guard.warning.connect(func(): audio.play_at(&"warning",guard.global_position))
-	guard.attack.connect(hit_player)
+	bind_robot(guard)
+	NAV.install(self,[Rect2(-2.55,-4.45,5.34,8.39)])
 	if practice:
 		guard.hide()
 		guard.process_mode=Node.PROCESS_MODE_DISABLED
@@ -153,10 +170,13 @@ func _ready() -> void:
 	add_child(armory)
 	armory.attach(runner.weapon_socket)
 	armory.emptied.connect(func(): hud.flash("Cell empty · recharging" if armory.reserve[armory.slot]>0 else "Cell and reserve empty · refill at the safehouse"))
-	armory.shot.connect(func(slot): audio.play_at([&"shot_echo",&"shot_plasma",&"shot_thunder"][slot],runner.global_position))
-	armory.confirmed.connect(func():
+	armory.shot.connect(func(slot):
+		audio.play_at([&"shot_echo",&"shot_plasma",&"shot_thunder"][slot],runner.global_position)
+		broadcast_noise(runner.position+Vector3.UP*.92,1.15))
+	armory.confirmed.connect(func(target):
 		confirmed_hits+=1
-		hud.flash("Energy hit"))
+		var label: String="Sentinel" if target.ground else "Watcher"
+		hud.flash(label+" offline" if target.defeated else "%s · %d%% integrity" % [label,target.health]))
 	armory.loaded.connect(func():
 		loaded_count+=1
 		audio.play_at(&"reload",runner.global_position))
@@ -176,7 +196,7 @@ func _ready() -> void:
 		unlock_armory()
 		armory.practice_refill()
 		spawn_sentinel(true)
-		hud.flash("Practice mode · 1–3 select · E at safehouse refills all loads")
+		hud.flash("Enemy practice · T cycles Sentinel and Watcher · E at armory refills" if enemy_practice else "Practice mode · 1–3 select · E at safehouse refills all loads")
 	if blackout.phase==BLACKOUT.Phase.COMPLETE: armory.refill()
 	if mission.phase>=MISSION.Phase.DISRUPT: cache_visual.visible=false
 	if not runner.automated and DisplayServer.get_name()!="headless" and not OS.has_feature("mobile"):
@@ -208,6 +228,9 @@ func request_action(action: StringName) -> void:
 		&"fullscreen": toggle_fullscreen()
 		&"map": toggle_city_map()
 		&"weather": cycle_weather()
+		&"enemy": cycle_practice_robot()
+		&"log": switch_objective()
+		&"field_cell": use_field_cell()
 
 func toggle_settings() -> void:
 	hud.panel.visible=not hud.panel.visible
@@ -232,6 +255,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_city_map()
 	elif event.is_action_pressed("weather"):
 		cycle_weather()
+	elif event.is_action_pressed("log"):
+		switch_objective()
+	elif event.is_action_pressed("field_cell"):
+		use_field_cell()
+	elif event.is_action_pressed("enemy") and enemy_practice:
+		cycle_practice_robot()
 	elif event.is_action_pressed("fullscreen"):
 		toggle_fullscreen()
 	elif not hud.panel.visible:
@@ -278,14 +307,31 @@ func update_city(dt:float) -> void:
 			var unlocked:=city_progress.home>=2
 			section.barrier.visible=not unlocked
 			section.barrier.collision_layer=0 if unlocked else 1
+		if zone!=id: continue
 		var mask:=1 if id==&"market" else 2
-		if zone!=id or (city_progress.cleared & mask)!=0: continue
-		if section.local_guard==null: create_patrol(section,id)
-		var robot:Node3D=section.local_guard
-		robot.step(dt,runner.global_position+Vector3.UP)
-		if robot.defeated:
-			city_progress.cleared|=mask
-			save_city()
+		if (city_progress.cleared & mask)==0:
+			if section.local_guard==null: create_patrol(section,id)
+			step_district_robot(section.local_guard,mask,dt)
+		if id==&"residential" and runner.position.y>2.9 and (city_progress.cleared & 4)==0:
+			if section.roof_guard==null: create_roof_patrol(section)
+			step_district_robot(section.roof_guard,4,dt)
+
+func step_district_robot(robot:Node3D,mask:int,dt:float) -> void:
+	robot.step(dt,runner.global_position+Vector3.UP,.78 if runner.crouching else 0.)
+	if robot.defeated:
+		city_progress.cleared|=mask
+		save_city()
+
+func create_roof_patrol(section:Node3D) -> void:
+	var drone:=WATCHER.new()
+	drone.route=PackedVector3Array([
+		Vector3(-47.9,5.22,21.12),Vector3(-46.15,5.38,24.48),
+		Vector3(-48.1,5.33,25.2),Vector3(-51.7,5.08,21.12)])
+	drone.position=drone.route[0]
+	drone.pursuit_limits=Rect2(-54.20,20.00,9.72,8.40)
+	section.add_child(drone)
+	bind_robot(drone)
+	section.roof_guard=drone
 
 func is_interior(at:Vector3) -> bool:
 	if absf(at.x)<3.7 and at.z< -5.1 and at.z> -14.9 and at.y<3.3: return true
@@ -304,9 +350,9 @@ func create_patrol(section:Node3D,id:StringName) -> void:
 	])
 	robot.pursuit_limits=Rect2(5.7,40,4.25,10.1) if market else Rect2(-43,22.,7.6,8.)
 	robot.position=robot.route[0]
-	robot.warning.connect(func(): audio.play_at(&"warning",robot.global_position))
-	robot.attack.connect(hit_player)
+	if market: NAV.install(section,[Rect2(6.21,40.2,3.58,10.15)])
 	section.add_child(robot)
+	bind_robot(robot)
 	section.local_guard=robot
 
 func interact_city(at:Vector3) -> bool:
@@ -337,18 +383,80 @@ func unlock_armory(preferred := 0) -> void:
 	runner.armed=true
 	if blackout.phase==BLACKOUT.Phase.SENTINEL and not practice: spawn_sentinel()
 
-func spawn_sentinel(training := false) -> void:
+func active_robot(robot:Node3D) -> bool:
+	if not is_instance_valid(robot) or robot.defeated or not robot.is_inside_tree() or robot.process_mode==Node.PROCESS_MODE_DISABLED: return false
+	if practice: return robot==sentinel
+	if zone==&"relay": return robot==guard or robot==sentinel
+	if not streamer.active.has(zone): return false
+	var section:Node3D=streamer.active[zone]
+	return section.local_guard==robot or section.roof_guard==robot
+
+func bind_robot(robot:Node3D, harmless:=false) -> void:
+	robot.warning.connect(func(): audio.play_at(&"warning",robot.global_position))
+	robot.motor.connect(func(at): audio.play_at(&"servo" if robot.ground else &"drone_scan",at))
+	robot.alarm.connect(func(contact):
+		audio.play_at(&"robot_alert",robot.global_position)
+		for member in get_tree().get_nodes_in_group(&"city_robot"):
+			if member!=robot and active_robot(member) and robot.global_position.distance_to(member.global_position)<9.:
+				member.share_contact(contact))
+	if not harmless: robot.attack.connect(hit_player)
+
+func broadcast_noise(at:Vector3,loudness:float) -> void:
+	for member in get_tree().get_nodes_in_group(&"city_robot"):
+		if active_robot(member): member.hear(at,loudness)
+
+func spawn_sentinel(training:=false) -> void:
 	if sentinel!=null: return
 	sentinel=WATCHER.new()
-	sentinel.ground=true
+	sentinel.ground=not enemy_practice or practice_variant==0
+	sentinel.patrol_only=training and not enemy_practice
 	sentinel.protected_hull=not blackout.disabled and not training
-	sentinel.position=Vector3(0,.04,.50) if training else Vector3(2.05,.04,1.0)
+	sentinel.position=Vector3(0,.04 if sentinel.ground else 1.36,.50) if training else Vector3(2.05,.04,1.0)
+	if training:
+		sentinel.route=PackedVector3Array([sentinel.position,sentinel.position+Vector3(-1.12,0,-1.1),sentinel.position+Vector3(1.17,0,-2.22)])
+		if enemy_practice: sentinel.pursuit_limits=Rect2(-4.0,-4.55,8.0,8.5)
 	add_child(sentinel)
-	sentinel.warning.connect(func(): audio.play_at(&"warning",sentinel.global_position))
-	if not training: sentinel.attack.connect(hit_player)
+	bind_robot(sentinel,training)
+
+func cycle_practice_robot() -> void:
+	if not enemy_practice: return
+	practice_variant=(practice_variant+1)%2
+	respawn_practice_robot()
+	hud.flash("Training unit: "+("Sentinel" if practice_variant==0 else "Watcher"))
+
+func respawn_practice_robot() -> void:
+	if sentinel!=null:
+		sentinel.process_mode=Node.PROCESS_MODE_DISABLED
+		sentinel.hide()
+		sentinel.queue_free()
+		sentinel=null
+	spawn_sentinel(true)
+
+func save_trace() -> void:
+	signal_trace.record(config)
+	if save_enabled and save.write(config)!=OK: push_warning("Signal Trace progress could not be saved.")
+
+func switch_objective() -> void:
+	if practice: return
+	signal_trace.tracked=not signal_trace.tracked
+	save_trace()
+	hud.flash("Tracking Signal Trace" if signal_trace.tracked else "Tracking local mission")
+
+func use_field_cell() -> void:
+	if practice or signal_trace.cells<=0: return
+	var pulse_max:=INVENTORY.MAX_CELLS if mission.phase==MISSION.Phase.COMPLETE else 3
+	if integrity==100 and inventory.pulse_cells>=pulse_max:
+		hud.flash("Integrity and pulse cells are full")
+		return
+	signal_trace.cells-=1
+	integrity=mini(100,integrity+45)
+	inventory.pulse_cells=mini(pulse_max,inventory.pulse_cells+1)
+	save_trace()
+	hud.flash("Emergency field cell used")
 
 func map_goal() -> Vector3:
 	if practice: return Vector3.ZERO
+	if signal_trace.tracked and signal_trace.goal()!=Vector3.ZERO: return signal_trace.goal()
 	if zone!=&"relay": return city_progress.destinations(zone)
 	if mission.phase!=MISSION.Phase.COMPLETE:
 		return [MISSION.DESK,MISSION.CACHE,guard.position,MISSION.OUTSIDE][mission.phase]
@@ -405,12 +513,7 @@ func interact_district(at: Vector3) -> bool:
 		if practice or armory.equipped:
 			armory.practice_refill()
 			if practice: inventory.pulse_cells=INVENTORY.MAX_CELLS
-			if practice and sentinel.defeated:
-				var old:=sentinel
-				sentinel=null
-				old.process_mode=Node.PROCESS_MODE_DISABLED
-				old.queue_free()
-				spawn_sentinel(true)
+			if practice and sentinel.defeated: respawn_practice_robot()
 			hud.flash("Safehouse · energy cells replenished")
 		else: hud.flash("Training display · campaign weapons are issued during Operation Blackout")
 		return true
@@ -511,6 +614,12 @@ func interact() -> void:
 	if practice:
 		interact_district(at)
 		return
+	var recovered:=signal_trace.use(at)
+	if not recovered.is_empty():
+		save_trace()
+		audio.play_at(&"reward",runner.position)
+		hud.flash(recovered)
+		return
 	if zone!=&"relay":
 		interact_city(at)
 		return
@@ -563,7 +672,8 @@ func fire() -> bool:
 	if pulse_cooldown>0. or inventory.pulse_cells<=0: return false
 	var receiver:=sentinel if sentinel!=null and not sentinel.defeated and (practice or blackout.phase==BLACKOUT.Phase.SENTINEL) else guard
 	if zone!=&"relay" and streamer.active.has(zone):
-		receiver=streamer.active[zone].local_guard
+		var section:Node3D=streamer.active[zone]
+		receiver=section.roof_guard if runner.position.y>2.90 and section.roof_guard!=null else section.local_guard
 	if receiver==null: return false
 	if receiver.disrupted>0 or receiver.defeated or (practice and receiver==guard): return false
 	var start: Vector3=runner.global_position+Vector3.UP*1.35
@@ -588,12 +698,15 @@ func fire() -> bool:
 func encounter_state() -> int:
 	if zone!=&"relay":
 		var section:Node3D=streamer.active.get(zone)
-		if section!=null and section.local_guard!=null and not section.local_guard.defeated:
-			return section.local_guard.state
+		if section!=null:
+			var active:Node3D=section.roof_guard if runner.position.y>2.90 and section.roof_guard!=null else section.local_guard
+			if active!=null and not active.defeated: return active.state
 		return WATCHER.State.PATROL
-	var local:int=guard.state if not guard.defeated else WATCHER.State.PATROL
+	var local:int=guard.state if not guard.defeated and not practice else WATCHER.State.PATROL
 	var blocker:int=sentinel.state if sentinel!=null and not sentinel.defeated else WATCHER.State.PATROL
-	return WATCHER.State.CHARGE if WATCHER.State.CHARGE in [local,blocker] else WATCHER.State.PURSUE if WATCHER.State.PURSUE in [local,blocker] else WATCHER.State.PATROL
+	for state in [WATCHER.State.CHARGE,WATCHER.State.PURSUE,WATCHER.State.ALERT,WATCHER.State.SEARCH,WATCHER.State.INVESTIGATE,WATCHER.State.SUSPICIOUS,WATCHER.State.DISRUPTED]:
+		if state in [local,blocker]: return state
+	return WATCHER.State.PATROL
 
 func hit_player() -> void:
 	integrity=maxi(0,integrity-15)
@@ -619,9 +732,9 @@ func _physics_process(dt: float) -> void:
 	supply_gate.position.y=move_toward(supply_gate.position.y,2.3 if found_dispatch else 0.,dt*2.65)
 	if not capture_mode and not hud.panel.visible:
 		update_city(dt)
-		if not practice and zone==&"relay": guard.step(dt,runner.global_position+Vector3.UP)
+		if not practice and zone==&"relay": guard.step(dt,runner.global_position+Vector3.UP,.78 if runner.crouching else 0.)
 		if sentinel!=null and zone==&"relay":
-			sentinel.step(dt,Vector3(0,1.,25.) if practice else runner.global_position+Vector3.UP)
+			sentinel.step(dt,Vector3(0,1.,25.) if practice and not enemy_practice else runner.global_position+Vector3.UP,.78 if runner.crouching else 0.)
 			if sentinel.defeated and blackout.phase==BLACKOUT.Phase.SENTINEL and blackout.disabled:
 				blackout.phase=BLACKOUT.Phase.NEXUS
 				record_blackout()
@@ -632,8 +745,6 @@ func _physics_process(dt: float) -> void:
 			shoot_at(aim_target())
 		armory.tick(dt)
 		audio.set_combat(encounter_state() in [WATCHER.State.PURSUE,WATCHER.State.CHARGE],dt)
-		if sentinel!=null and not sentinel.defeated and sentinel.state==1 and Engine.get_physics_frames()%38==0:
-			audio.play_at(&"servo",sentinel.global_position)
 		runner.weapon_pose=armory.recoil if armory.reload_left<=0. else .9
 		runner.reloading=armory.reload_left>0.
 		runner.weapon_slot=armory.slot
@@ -648,7 +759,7 @@ func _physics_process(dt: float) -> void:
 	hud_elapsed-=dt
 	if hud_elapsed<=0:
 		hud_elapsed=.1
-		hud.objective.text=("Combat practice · all weapons unlocked. Resupply and reset the target at the safehouse." if practice else blackout.objective() if mission.phase==MISSION.Phase.COMPLETE else mission.objective())
+		hud.objective.text=("Enemy practice · T switches unit · E at safehouse resupplies" if enemy_practice else "Combat practice · all weapons unlocked. Resupply and reset the target at the safehouse." if practice else blackout.objective() if mission.phase==MISSION.Phase.COMPLETE else mission.objective())
 		var map_overlay:Control=hud.city_map
 		map_overlay.player=runner.position
 		map_overlay.heading=runner.yaw
@@ -658,10 +769,20 @@ func _physics_process(dt: float) -> void:
 		map_overlay.visible=not hud.panel.visible
 		map_overlay.queue_redraw()
 		if zone!=&"relay": hud.objective.text=city_progress.objective(zone)
+		if not practice and signal_trace.tracked:
+			hud.objective.text=SIGNAL_TRACE.TEXT[signal_trace.stage]
+		var destination:=map_goal()
+		if destination!=Vector3.ZERO and not practice:
+			hud.objective.text+="  [%d m]" % roundi(runner.position.distance_to(destination))
 		hud.armory_stats.visible=bench_stats and runner.position.distance_to(ARMORY_BENCH)<2.5 and not hud.panel.visible
 		hud.armory_stats.text=armory_summary() if hud.armory_stats.visible else ""
 		var detection:=encounter_state()
-		var warning_text: String="  /  ROBOT CHARGING" if detection==WATCHER.State.CHARGE else "  /  DETECTED" if detection==WATCHER.State.PURSUE else "  /  CLEAR"
+		var sensor_label:Dictionary={
+			WATCHER.State.CHARGE:"ATTACK INCOMING", WATCHER.State.PURSUE:"PURSUIT",
+			WATCHER.State.ALERT:"ALERT", WATCHER.State.SEARCH:"SEARCHING",
+			WATCHER.State.SUSPICIOUS:"SUSPICIOUS", WATCHER.State.INVESTIGATE:"INVESTIGATING",
+			WATCHER.State.DISRUPTED:"ROBOT DISABLED"}
+		var warning_text:String="  /  "+sensor_label.get(detection,"CLEAR")
 		hud.status.text="INTEGRITY %d   /   PULSE %d   /   %d FPS%s" % [integrity,inventory.pulse_cells,Engine.get_frames_per_second(),warning_text]
 		hud.crosshair.visible=armory.equipped and not hud.panel.visible
 		hud.crosshair.modulate.a=1. if runner.aiming else .58
@@ -669,6 +790,7 @@ func _physics_process(dt: float) -> void:
 		hud.energy.value=float(inventory.pulse_cells)
 		hud.weapon.text=("%s   %d / %d%s" % [ARMORY.NAMES[armory.slot],armory.cells[armory.slot],armory.reserve[armory.slot],"   RECHARGING" if armory.reload_left>0 else ""]) if armory.equipped else "SUIT PULSE"
 		if pulse_cooldown>0.: hud.weapon.text+="   ·   PULSE %.1fs" % pulse_cooldown
+		if signal_trace.cells>0 and not practice: hud.weapon.text+="   ·   CELL ×%d" % signal_trace.cells
 		var at:Vector3=runner.global_position+Vector3.UP*.6
 		var text_now:=mission.prompt(at) if not practice else ""
 		if mission.phase==MISSION.Phase.COMPLETE:
@@ -677,9 +799,13 @@ func _physics_process(dt: float) -> void:
 		if text_now.is_empty() and inventory.pulse_cells==0 and runner.global_position.distance_to(MISSION.OUTSIDE)<1.75:
 			text_now="Recharge pulse cells"
 		if zone!=&"relay": text_now=city_progress.prompt(zone,at)
+		var discovery:=signal_trace.prompt(at)
+		if not practice and not discovery.is_empty(): text_now=discovery
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
 	if smoke:
-		if city_smoke: test_city()
+		if enemy_practice_smoke: test_enemy_practice()
+		elif trace_smoke: test_signal_trace()
+		elif city_smoke: test_city()
 		elif district_smoke: test_district()
 		elif practice_smoke: test_practice()
 		elif combat_smoke and step_index>=9: test_blackout()
@@ -874,7 +1000,7 @@ func test_practice() -> void:
 				if armory.displays[slot].visible!=(slot==tutorial_weapon):
 					district_failure("inactive model visibility")
 					return
-			var target:Vector3=sentinel.global_position+Vector3.UP*.80
+			var target:Vector3=sentinel.global_position+Vector3.UP*(.80 if sentinel.ground else .04)
 			runner.view.look_at(target)
 			if shoot_at(aim_target()): tutorial_weapon+=1
 			if tutorial_weapon==3: district_stage+=1
@@ -1013,6 +1139,72 @@ func verify_city_save() -> bool:
 	restored.load_progress(save.read(path))
 	DirAccess.remove_absolute(path)
 	return restored.market==3 and restored.home==3 and restored.discovered==7 and restored.checkpoint==&"residential" and restored.tech==2
+
+func test_enemy_practice() -> void:
+	trace_frames+=1
+	if trace_frames<19: return
+	var armed:bool=armory.owned==7 and mounted_correctly()
+	var start:bool=sentinel.ground and not sentinel.patrol_only
+	cycle_practice_robot()
+	var flight:bool=not sentinel.ground and sentinel.shell!=null
+	cycle_practice_robot()
+	var valid:bool=armed and start and flight and sentinel.ground and not save_enabled and blackout.phase==BLACKOUT.Phase.ARMORY
+	print("PHASE3F_RANGE completed=",valid," Sentinel=",start," Watcher=",flight," isolated=",not save_enabled)
+	get_tree().quit(0 if valid else 22)
+
+func test_signal_trace() -> void:
+	trace_frames+=1
+	if trace_frames>1350:
+		push_error("Signal Trace stalled at %d, %s stages %d" % [trace_step,runner.position,signal_trace.stage])
+		get_tree().quit(19)
+		return
+	match trace_step:
+		0:
+			runner.position=Vector3(-3.42,.05,8.04)
+			interact()
+			if signal_trace.stage!=1: return
+			streamer.ready_at(&"market",CITY.MARKET_ENTRY)
+			runner.position=Vector3(-9.08,.04,35.4)
+			trace_step+=1
+		1:
+			if zone!=&"market": return
+			if move_toward_point(Vector2(-9.15,36.15)):
+				interact()
+				if signal_trace.stage==2:
+					streamer.ready_at(&"residential",CITY.RESIDENTIAL_ENTRY)
+					runner.position=Vector3(-56.28,.05,18.27)
+					runner.velocity=Vector3.ZERO
+					trace_step+=1
+		2:
+			if move_toward_point(Vector2(-56.30,27.99)):
+				if runner.position.y<3.3: return
+				trace_step+=1
+		3:
+			if move_toward_point(Vector2(-49.16,27.99)): trace_step+=1
+		4:
+			if move_toward_point(Vector2(-49.13,26.04)):
+				interact()
+				if signal_trace.stage==3: trace_step+=1
+		5:
+			interact()
+			var capped:=signal_trace.cells==2
+			integrity=21
+			inventory.pulse_cells=1
+			use_field_cell()
+			var persisted:=SIGNAL_TRACE.new()
+			var file:=OS.get_temp_dir().path_join("echo-city-trace-"+str(OS.get_process_id())+".cfg")
+			var save_ok:=save.write(config,file)==OK
+			persisted.restore(save.read(file))
+			DirAccess.remove_absolute(file)
+			trace_verified=save_ok and capped and integrity==66 and inventory.pulse_cells==2 and persisted.cells==1 and persisted.stage==3
+			trace_step+=1
+		6:
+			if move_toward_point(Vector2(-56.30,27.99)): trace_step+=1
+		7:
+			if move_toward_point(Vector2(-56.3,18.15)):
+				var returned:bool=runner.position.y<.35
+				print("PHASE3F_TRACE completed=",trace_verified and returned," roof_round_trip=",returned," one_time_save=",trace_verified," ticks=",trace_frames)
+				get_tree().quit(0 if trace_verified and returned else 19)
 
 func capture_review() -> void:
 	if DisplayServer.get_name()=="headless":

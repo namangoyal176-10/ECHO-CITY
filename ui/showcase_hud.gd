@@ -42,7 +42,7 @@ func _ready() -> void:
 	rows.add_child(frame_label("ECHO CITY     /     RELAY EXCHANGE",19,Color("#6ceada")))
 	objective=frame_label("",22,Color("#e5eff5"))
 	objective.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	rows.add_child(objective)
+	rows.add_child(with_map_margin(objective))
 	status=frame_label("",16,Color("#a9b8c9"))
 	rows.add_child(status)
 	var meters:=HBoxContainer.new()
@@ -62,7 +62,7 @@ func _ready() -> void:
 	crosshair.visible=false
 	toast=frame_label("",18,Color("#ffce88"))
 	toast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	rows.add_child(toast)
+	rows.add_child(with_map_margin(toast))
 	var gap:=Control.new()
 	gap.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	gap.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -75,10 +75,10 @@ func _ready() -> void:
 		touch_row.alignment=BoxContainer.ALIGNMENT_END
 		touch_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		rows.add_child(touch_row)
-		for item in [[&"settings","SET"],[&"map","MAP"],[&"jump","JUMP"],[&"crouch","CROUCH"],[&"interact","USE"],[&"pulse","PULSE"],[&"aim","AIM"],[&"shoot","FIRE"],[&"reload","LOAD"],[&"swap","SWAP"]]:
+		for item in [[&"settings","SET"],[&"map","MAP"],[&"log","TRACK"],[&"field_cell","CELL"],[&"jump","JUMP"],[&"crouch","CROUCH"],[&"interact","USE"],[&"pulse","PULSE"],[&"aim","AIM"],[&"shoot","FIRE"],[&"reload","LOAD"],[&"swap","SWAP"]]:
 			add_touch_action(item[0],item[1])
 	else:
-		rows.add_child(frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  M MAP  ·  F6 WEATHER  ·  F2 SETTINGS",13,Color("#cad7e2")))
+		rows.add_child(frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  M MAP  ·  J TRACK  ·  H CELL  ·  F2 SETTINGS",13,Color("#cad7e2")))
 	panel=PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	panel.offset_left=-188
@@ -89,6 +89,13 @@ func _ready() -> void:
 	add_child(panel)
 	city_map=CITY_MAP.new()
 	add_child(city_map)
+
+func with_map_margin(label:Label) -> MarginContainer:
+	var wrap:=MarginContainer.new()
+	wrap.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	wrap.add_theme_constant_override("margin_right",226)
+	wrap.add_child(label)
+	return wrap
 
 func add_meter(parent:Container,title:String,maximum:float,tint:Color) -> ProgressBar:
 	var item:=VBoxContainer.new()

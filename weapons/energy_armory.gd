@@ -28,7 +28,7 @@ var tracer_finishes:Array[StandardMaterial3D]=[]
 
 signal shot
 signal loaded
-signal confirmed
+signal confirmed(target:Node3D)
 signal emptied
 
 func refill() -> void:
@@ -134,8 +134,9 @@ func tick(dt:float) -> void:
 			finish=hit.position
 			var body:Node=hit.collider
 			if body.has_meta("energy_target"):
-				body.get_meta("energy_target").receive_energy(DAMAGE[bolt.weapon],1.9 if bolt.weapon==2 else 0.)
-				confirmed.emit()
+				var target:Node3D=body.get_meta("energy_target")
+				target.receive_energy(DAMAGE[bolt.weapon],1.9 if bolt.weapon==2 else 0.,bolt.at)
+				confirmed.emit(target)
 		trace(start,finish,bolt.weapon)
 		if not hit.is_empty() or bolt.range<=travel:
 			pending.remove_at(i)

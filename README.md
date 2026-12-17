@@ -20,7 +20,15 @@ You can also open `project.godot` with Godot 4.7 and press **F5**.
 | Equip, reload | 1–3, R |
 | Settings and pause, fullscreen | F2, F11 |
 
-## Explore Phase 3
+## Phase 3F
+
+Follow **Signal Trace** from the Relay safehouse patch bay to Meridian's Noctiluca repeater and Lantern Court's roof. Press **J** to toggle mission tracking and **H** to spend an emergency field cell after earning the reward. **M** opens the city map, and tracked objectives include distance. Windowed and fullscreen controls remain available.
+
+To test both robots immediately, use `"$godot_bin" --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE" -- --enemy-practice`. Press **T** to switch between Sentinel and Watcher. Walk into the marked street approach to see attack warnings, break line of sight to observe search, use **Q** or **3** for disabling effects, and use **E** at the armory to refill or reset a defeated unit. The range uses an isolated session and the robot attacks there are harmless.
+
+See the [Phase 3F report](docs/PHASE_3F.md) for the audit, AI architecture, art sources, route and performance.
+
+## Explore the districts
 
 From Relay Exchange, follow the north gate to **Meridian Market** or the west pedestrian passage to **Lantern Court**. Market Walk connects the districts directly. **M** opens the city map, **F6** cycles clear, rain, and fog, and **E** activates checkpoints and mission devices. Android exposes the map in its action row and weather in settings.
 
@@ -43,6 +51,8 @@ project="$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE"
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 3600 --log-file /tmp/echocity-district.log -- --district-smoke
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 3600 --log-file /tmp/echocity-practice.log -- --practice-smoke
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 5300 --log-file /tmp/echocity-city.log -- --city-smoke --threaded-city
+"$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 5300 --log-file /tmp/echocity-trace.log -- --trace-smoke
+"$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 1300 --log-file /tmp/echocity-enemies.log --script res://tools/enemy_regression.gd
 ```
 
-On a fresh checkout, first import the project with Godot 4.7 using `--headless --editor --path "$project" --import`. To export after configuring the SDK and Godot templates, use `--headless --editor --path "$project" --export-debug "Android Evaluation" /tmp/echocity-phase3.apk`. The 0.4.0 debug build uses the evaluation application ID `com.namangoyal.echocity.evaluation`.
+On a fresh checkout, first import the project with Godot 4.7 using `--headless --editor --path "$project" --import`. To export after configuring the SDK and Godot templates, use `--headless --editor --path "$project" --export-debug "Android Evaluation" /tmp/echocity-phase3f.apk`. The 0.4.1 debug build uses the evaluation application ID `com.namangoyal.echocity.evaluation`.

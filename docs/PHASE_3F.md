@@ -1,0 +1,31 @@
+# ECHO CITY · Phase 3F · 0.4.1
+
+## World and route
+
+Relay Exchange has a lit freight and communications alcove beside the existing armory, with a working patch bay, generator, mechanical props, and cyan practical lights. Meridian Market adds Noctiluca, a walk-in communications stall with textured window modules, a secure compartment and a violet-lit repeater near the transit plaza. Lantern Court adds apartment furniture, amber interior lighting, and an accessible service stair and guarded rooftop uplink. These changes are inside the existing district boundaries. Doors, the depot walkway, the underground shelter, previous mission interactions and the original training range still operate.
+
+The three added Mint GLBs are a sci-fi power generator, a sci-fi control panel and a mid-century sofa. Additional Quaternius meshes supply storefront panels, freight details, corner rails and service equipment. Collision is authored independently from render meshes. Godot generates LOD and shadow meshes where applicable, uses existing PBR trim atlases, and imports the new texture maps with a 1024-pixel GPU-compression limit. See [asset notices and commercial-use permissions](../assets/Prototype-LICENSE.txt).
+
+For the new route, equip at the safehouse, read the patch log, enter Noctiluca for the second record, and use cover around the market patrol. The Lantern rooftop approach gives the player a choice between crouched traversal, disruption and combat. The rooftop uplink grants two one-time field cells. Each spent cell restores up to 45 integrity and one pulse charge. The district checkpoints still provide recovery. **J** switches tracking between Signal Trace and the local mission, and **H** spends a cell. No timed human playthrough is available to establish the 10–15 minute target.
+
+## Enemy architecture and audit
+
+The Phase 3 audit reproduced a Watcher starting a charge against a player behind its forward direction, with a negative facing dot product. Losing the player immediately changed its state to patrol. The new robot brain separates sampled vision from remembered contacts. Profile resources configure view range, field of view, hearing, timings and attack spacing. Visibility uses a cone and a solid-world ray, with crouch modifying detection. Footsteps and shots provide proximity-limited noise, and a nearby robot can relay a last-known point as an investigation. Sight loss leads into a bounded search. A projected alert or heard position is never substituted for a successful attack line-of-sight check. Attacks warn, check line of sight again at the end of the windup, and enter cooldown.
+
+Ground robots follow authored navigation regions through NavigationAgent3D. The agent refreshes paths when the destination moves or movement is obstructed. Side probes protect the robot's footprint. Testing caught a corner-cutting stall in the first pass, which was fixed by tightening waypoint tolerance and including clearance in the authored navigation cells. Watcher flies along its own patrol waypoints and tries lateral steering when blocked. Simulation runs on the relevant district and rooftop approach.
+
+Sentinel retains the licensed rig and uses imported idle, walk, run, attack and death clips. Watcher uses its imported idle, attack and defeat clips with added hover, scan and brightness feedback. Both show distinct detection states, hit feedback, Pulse and THUNDER disruption, and reboot recovery. Existing shields, health, projectile damage and saves remain connected. The enemy range switches the two robots with **T**, uses the three existing weapons, and never writes campaign state. Stalker and Hunter remain open pending visual and gameplay review of these two robots.
+
+The HUD distinguishes suspicion, investigation, alert, search and imminent attack, and shows robot integrity after confirmed hits. The objective presents distance and long text leaves room for the minimap. The shoulder camera allows less lateral offset beside a wall. The original quality presets and independent audio buses remain available. New original cues signal drone activity and shared alerts.
+
+## Test coverage and limits
+
+The Phase 3F fixture verifies rear vision, wall occlusion, hearing, obstacle navigation, pursuit, warnings and attack spacing, search memory, Pulse interruption, THUNDER damage and disruption, recovery, defeat and a relayed alert. The Signal Trace test traverses the new roof, visits the three discovery triggers, round-trips the save, and verifies one-time reward collection and consumption. The dedicated range test selects both units and verifies isolated progression. Prior regressions cover both legacy missions, district transitions and unloading, building entry and exit, armory, all weapons, checkpoint recovery and legacy saves.
+
+The graphical Mobile and Compatibility launches aborted before capture in this session. Visual quality, combat animation fit in a rendered frame, GPU timing, actual FPS and a timed playthrough remain open. See the [controls and launch commands](../README.md).
+
+The rooftop round-trip test exposed a raised landing edge that allowed ascent while blocking the descent. The landing and stair collider now meet at the same height. The final route reached the uplink and returned to street level in 584 scripted ticks. The fixture time excludes travel between the starting positions and is not a playthrough duration.
+
+Four alternating 1,800-tick Dead Channel runs on the same arm64 Mac measured Phase 3 and Phase 3F median process CPU time of **1.458 s and 1.555 s**, and median peak resident memory of **330.4 MiB and 353.4 MiB**. The matched workload covers the original route. The threaded city route passed with two new districts resident at peak, one release, and a **6.47 ms** maximum measured construction batch in that run. Background resource wait and render time are separate from the construction batch. These figures describe headless process work, not GPU frame time.
+
+The 0.4.1 Android arm64 debug APK uses the existing evaluation app ID and signing certificate, version code 6, and target SDK 36. Signature verification and 16 KiB ZIP alignment passed. Android inspection still warns about the optional themed icon. No physical Android session was run for this stage.

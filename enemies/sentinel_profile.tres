@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://enemies/robot_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+half_fov = 55.0
+notice_rate = 1.75
+hearing_range = 10.0
+chase_speed = 3.1
+attack_range = 3.35
+windup = 0.95

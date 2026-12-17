@@ -52,3 +52,5 @@ render("duct_room", 4, lambda t,r,d: (.057*tone(t,44)+.028*tone(t,88)+.021*tone(
 render("market_transformer", 6, lambda t,r,d: (.044*tone(t,55)+.020*tone(t,110)*(.7+.3*tone(t,2.5))+.013*r.uniform(-1,1))*min(1,t*6,(d-t)*6))
 render("court_wind", 6, lambda t,r,d: (.032*r.uniform(-1,1)+.037*tone(t,38)*tone(t,1/3))*(.55+.45*tone(t,1/6))*min(1,t*6,(d-t)*6))
 render("metal_walk", .24, lambda t,r,d: (.19*r.uniform(-1,1)*math.exp(-43*t)+.16*tone(t,218)*math.exp(-20*t)+.083*tone(t,629)*math.exp(-39*t))*min(1,t*170))
+render("drone_scan", .44, lambda t,r,d: (.079*tone(t,145+180*t)+.041*tone(t,306)+.026*r.uniform(-1,1))*min(1,t*12,(d-t)*10))
+render("robot_alert", .59, lambda t,r,d: (.21*tone(t,390+185*t)+.075*tone(t,769))*min(1,t*32,(d-t)*10)*(0.4+.6*max(0,tone(t,9))))

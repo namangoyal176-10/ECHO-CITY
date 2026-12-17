@@ -4,6 +4,7 @@ extends Node3D
 var city:Node3D
 var furnishings:Node3D
 var local_guard:Node3D
+var roof_guard:Node3D
 var interior_area:=Rect2()
 var barrier:StaticBody3D
 

@@ -1,5 +1,6 @@
 extends "res://world/district_geometry.gd"
 
+const DRESSING=preload("res://world/showcase_dressing.gd")
 const MAP=preload("res://world/city_layout.gd")
 
 func prepare(owner_city:Node3D) -> void:
@@ -45,6 +46,7 @@ func dress_streets() -> void:
 func build_interiors() -> void:
 	build_apartment()
 	build_shelter()
+	DRESSING.court(self)
 
 func build_apartment() -> void:
 	wall_x(-54.6,19.2,28.6,3.45,"plaster")

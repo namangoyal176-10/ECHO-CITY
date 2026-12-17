@@ -79,3 +79,21 @@ Original source GLBs, with GPU-compressed runtime texture imports limited to
 1024 pixels. Structural architecture reuses Quaternius, Grab3D, Kay Lousberg,
 and Poly Haven assets credited above. Rain, duct room, transformer, wind,
 and metal-footstep WAVs are original synthesis from tools/author_audio.py.
+
+Phase 3F additions
+
+Sci-Fi Power Generator, Sci-Fi Control Panel, and Mid-Century Modern Sofa
+by Mint. The source pages publish the GLBs under CC0 1.0, granting commercial
+use and redistribution. Source geometry is retained. Godot imports use LODs,
+shadow meshes, and GPU-compressed PBR maps limited to 1024 pixels.
+https://mint.gg/free-3d-models/sci-fi-power-generator
+https://mint.gg/free-3d-models/sci-fi-control-panel
+https://mint.gg/free-3d-models/mid-century-modern-sofa
+
+Additional modules from Quaternius's CC0 Modular Sci-Fi MegaKit Standard:
+Column Astra, Flat Window, Broken Astra Wall, Chest, Access Point, Rail 4,
+Round Rail Big, Barrel Large, Clamp, Item Holder, Floor Light and Small Fan.
+They reuse the existing trim atlases.
+https://quaternius.com/packs/modularscifimegakit.html
+
+Robot Alert and Drone Scan are original synthetic sounds from tools/author_audio.py.

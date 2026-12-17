@@ -255,8 +255,14 @@ func _physics_process(dt: float) -> void:
 	pivot.rotation=Vector3(pitch,yaw,0.)
 	var indoor := absf(position.x)<3.7 and position.z< -5.0 and position.z> -15.0
 	boom.spring_length=lerpf(boom.spring_length,2.10 if aiming else 2.72 if indoor else 4.05,1.0-exp(-8.0*dt))
-	var shoulder:=.39*clampf(boom.get_hit_length()/maxf(.01,boom.spring_length),0.,1.)
-	boom.position.x=lerpf(boom.position.x,shoulder if aiming else 0.,1.0-exp(-11.*dt))
+	var shoulder:=0.
+	if aiming:
+		shoulder=.39*clampf(boom.get_hit_length()/maxf(.01,boom.spring_length),0.,1.)
+		var side:=pivot.global_basis.x.normalized()
+		var ray:=PhysicsRayQueryParameters3D.create(pivot.global_position,pivot.global_position+side*(shoulder+.20),1)
+		var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+		if not hit.is_empty(): shoulder=minf(shoulder,maxf(0.,pivot.global_position.distance_to(hit.position)-.20))
+	boom.position.x=lerpf(boom.position.x,shoulder,1.0-exp(-11.*dt))
 	view.fov=lerpf(view.fov,51. if aiming else 66.,1.0-exp(-11.*dt))
 	pickup_pose=maxf(0.,pickup_pose-dt)
 	update_weapon_mount()

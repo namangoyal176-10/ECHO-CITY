@@ -1,7 +1,28 @@
 extends Node3D
 
 const SHELL = preload("res://assets/watcher.glb")
-enum State { PATROL, PURSUE, CHARGE, DISRUPTED }
+const BRAIN=preload("res://enemies/robot_brain.gd")
+const State=BRAIN.State
+const WATCHER_PROFILE=preload("res://enemies/watcher_profile.tres")
+const SENTINEL_PROFILE=preload("res://enemies/sentinel_profile.tres")
+const SENSOR_INTERVAL:=.11
+var brain:=BRAIN.new()
+var state:int:
+	get: return brain.state
+var nav:NavigationAgent3D
+var nav_elapsed:=0.
+var nav_goal:=Vector3.INF
+var sensor_elapsed:=0.
+var have_seen:=false
+var clear_spot:=Vector3.ZERO
+var blocked_time:=0.
+var scan_mesh:MeshInstance3D
+var impact:MeshInstance3D
+var windup_fired:=false
+var noise_time:=0.
+var nav_queries:=0
+var vision_checks:=0
+var attack_count:=0
 var ground:=false
 var route:PackedVector3Array
 var route_step:=0
@@ -13,7 +34,6 @@ var protected_hull:=false
 var hit_flash:=0.
 var hit_volume:Area3D
 var origin:Vector3
-var state := State.PATROL
 var patrol_time := 0.0
 var disrupted := 0.0
 var charge_left := 0.0
@@ -27,15 +47,33 @@ var animator: AnimationPlayer
 signal warning
 signal attack
 signal stunned
+signal alarm(position:Vector3)
+signal motor(position:Vector3)
 
 func _ready() -> void:
 	origin=position
+	brain.profile=SENTINEL_PROFILE if ground else WATCHER_PROFILE
+	brain.memory=global_position
+	if pursuit_limits.size==Vector2.ZERO: pursuit_limits=Rect2(-5.1,-4.76,10.2,8.94)
+	add_to_group(&"city_robot")
+	if ground:
+		nav=NavigationAgent3D.new()
+		nav.path_desired_distance=.085
+		nav.target_desired_distance=.45
+		nav.path_max_distance=1.2
+		add_child(nav)
+	if route.is_empty():
+		route=PackedVector3Array([origin,origin+Vector3(-1.65,.20,.60),origin+Vector3(-1.18,.11,-1.48),origin+Vector3(.75,.28,-1.72)])
+		if ground:
+			for index in route.size(): route[index].y=origin.y
+	clear_spot=global_position
 	var scene:PackedScene=load("res://assets/blackout/sentinel.glb") if ground else SHELL
 	shell=scene.instantiate()
 	shell.scale=Vector3.ONE*(1.55 if ground else 1.38)
 	add_child(shell)
 	animator=shell.find_children("*","AnimationPlayer",true,false).front()
-	animator.get_animation("Idle").loop_mode=Animation.LOOP_LINEAR
+	for clip in ["Idle","Walk","Run"]:
+		if animator.has_animation(clip): animator.get_animation(clip).loop_mode=Animation.LOOP_LINEAR
 	animator.play("Idle")
 	var found:=shell.find_children("*","MeshInstance3D",true,false)
 	for mesh in found:
@@ -65,7 +103,9 @@ func _ready() -> void:
 	optic_finish.emission_energy_multiplier=2.0
 	optic.material_override=optic_finish
 	add_child(optic)
-	update_signal(Color("#eb854a"))
+	update_signal(Color("#83d7de"))
+	if DisplayServer.get_name()!="headless":
+		create_effects()
 	hit_volume=Area3D.new()
 	hit_volume.collision_layer=4
 	hit_volume.collision_mask=0
@@ -80,91 +120,249 @@ func _ready() -> void:
 	hit_volume.add_child(hit_shape)
 	add_child(hit_volume)
 
-func receive_energy(amount:int,disable:float) -> void:
+func create_effects() -> void:
+	var fan:=CylinderMesh.new()
+	fan.top_radius=.04
+	fan.bottom_radius=.54
+	fan.height=2.2
+	fan.radial_segments=16
+	var shade:=StandardMaterial3D.new()
+	shade.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	shade.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	shade.albedo_color=Color(.28,.91,1.,.09)
+	fan.material=shade
+	scan_mesh=MeshInstance3D.new()
+	scan_mesh.mesh=fan
+	scan_mesh.position=Vector3(0,-.38,-1.16)
+	scan_mesh.rotation.x=PI*.40
+	scan_mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(scan_mesh)
+	var spark:=SphereMesh.new()
+	spark.radius=.23
+	spark.height=.46
+	spark.radial_segments=8
+	spark.rings=4
+	var spark_finish:=StandardMaterial3D.new()
+	spark_finish.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_finish.albedo_color=Color("#a1f3ff")
+	spark.material=spark_finish
+	impact=MeshInstance3D.new()
+	impact.mesh=spark
+	impact.position=Vector3(0,.52 if ground else .10,-.27)
+	impact.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(impact)
+	impact.hide()
+
+func receive_energy(amount:int,disable:float, source:=Vector3.INF) -> void:
 	if defeated: return
 	health=maxi(1 if protected_hull else 0,health-amount)
-	hit_flash=.16
+	hit_flash=.17
 	if health==0:
 		defeated=true
+		brain.transition(State.DEFEATED)
 		hit_volume.set_deferred("collision_layer",0)
 		scanner.visible=false
 		optic.visible=false
-		if animator.has_animation("Death"): animator.play("Death",.13)
-		else: shell.rotation.z=.53
+		if scan_mesh!=null: scan_mesh.hide()
+		if impact!=null: impact.hide()
+		play_clip("Death" if animator.has_animation("Death") else "Dead")
 	elif disable>0:
 		apply_pulse(disable)
+	elif source.is_finite():
+		hear(source,1.)
 
-func apply_pulse(duration: float) -> void:
-	disrupted=duration
-	charge_left=0
-	state=State.DISRUPTED
+func apply_pulse(duration:float) -> void:
+	if defeated: return
+	disrupted=maxf(disrupted,duration)
+	charge_left=0.
+	brain.visible=false
+	brain.suspicion=0.
+	brain.transition(State.DISRUPTED)
 	animator.pause()
 	update_signal(Color("#52ecff"))
 	stunned.emit()
 
-func clear_line(from: Vector3, to: Vector3) -> bool:
+func eye() -> Vector3:
+	return global_position+Vector3.UP*(.91 if ground else .02)
+
+func clear_line(from:Vector3, to:Vector3) -> bool:
+	if from.is_equal_approx(to): return true
 	var ray:=PhysicsRayQueryParameters3D.create(from,to,1)
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
-func step(dt: float, target: Vector3) -> void:
+func includes(at:Vector3) -> bool:
+	return pursuit_limits.has_point(Vector2(at.x,at.z)) and absf(at.y-eye().y)<2.85
+
+func hear(at:Vector3,loudness:float) -> void:
+	if patrol_only or defeated or not includes(at): return
+	var range_limit:float=brain.profile.hearing_range*loudness
+	var distance:=eye().distance_to(at)
+	if distance>range_limit: return
+	if not clear_line(eye(),at): range_limit*=.46
+	if distance>range_limit: return
+	brain.listen(at,.34+loudness*.28)
+
+func share_contact(at:Vector3) -> void:
+	if not patrol_only and not defeated and includes(at): brain.receive_alert(at)
+
+func perceive(target:Vector3,stealth:float) -> void:
+	var offset:=target-eye()
+	var distance:=offset.length()
+	var planar:=Vector3(offset.x,0,offset.z).normalized()
+	var forward:=-global_basis.z
+	var center:=Vector3(forward.x,0,forward.z).normalized().dot(planar)
+	var range_limit:float=brain.profile.sight_range*lerpf(1.,.66,stealth)
+	var cone:float=cos(deg_to_rad(brain.profile.half_fov))
+	have_seen=false
+	if not patrol_only and includes(target) and distance<range_limit and center>=cone:
+		vision_checks+=1
+		have_seen=clear_line(eye(),target)
+	var rate:float=lerpf(brain.profile.peripheral_rate,brain.profile.notice_rate,clampf((center-cone)/(1.-cone),0.,1.))
+	brain.observe(SENSOR_INTERVAL,target,have_seen,rate*lerpf(1.55,.72,stealth)*lerpf(1.35,.72,distance/maxf(.01,range_limit)))
+	if brain.alarm:
+		brain.alarm=false
+		alarm.emit(brain.memory)
+
+func step(dt:float,target:Vector3,stealth:=0.) -> void:
 	if defeated: return
 	hit_flash=maxf(0.,hit_flash-dt)
 	patrol_time+=dt
 	cooldown=maxf(0.,cooldown-dt)
-	if disrupted>0:
+	if disrupted>0.:
 		disrupted=maxf(0.,disrupted-dt)
-		if not ground: global_position.y=move_toward(global_position.y,.91,dt*.46)
-		shell.rotation.z=sin(patrol_time*15.)*.11
+		shell.rotation.z=sin(patrol_time*19.)*.13
+		if not ground: shell.position.y=move_toward(shell.position.y,-.38,dt*.66)
+		if disrupted==0.:
+			brain.transition(State.RECOVER)
+			cooldown=maxf(cooldown,.65)
+			play_clip("Idle")
+		if scan_mesh!=null: scan_mesh.hide()
+		if impact!=null: impact.visible=sin(patrol_time*27.)>.35
 		return
-	if not animator.is_playing(): animator.play("Idle")
-	shell.rotation.z=move_toward(shell.rotation.z,0.,dt)
-	var delta:=target-global_position-(Vector3.UP*.80 if ground else Vector3.ZERO)
-	var distance:=delta.length()
-	var alert:=target.z> -4.70 and target.z<4.15 and distance<8.75 and clear_line(global_position+(Vector3.UP*.8 if ground else Vector3.ZERO),target)
-	if not route.is_empty():
-		alert=not patrol_only and pursuit_limits.has_point(Vector2(target.x,target.z)) and absf(delta.y)<2.1 and distance<8.75 and clear_line(global_position+(Vector3.UP*.8 if ground else Vector3.ZERO),target)
-	var next:=origin+Vector3(sin(patrol_time*.68)*1.02,0,-.65+cos(patrol_time*.68)*1.38)
-	if not route.is_empty():
-		if global_position.distance_to(route[route_step])<.28:
-			route_step=(route_step+1)%route.size()
-		next=route[route_step]
-	if alert:
-		rotation.y=lerp_angle(rotation.y,atan2(-delta.x,-delta.z),1.-exp(-10.*dt))
-		state=State.PURSUE
-		update_signal(Color("#ff814f"))
-		next=global_position
-		if distance>2.3:
-			next=Vector3(target.x,origin.y,target.z if not route.is_empty() else clampf(target.z,-4.3,5.9))
-		if charge_left>0:
-			state=State.CHARGE
+	sensor_elapsed-=dt
+	if sensor_elapsed<=0. and state!=State.RECOVER:
+		sensor_elapsed=SENSOR_INTERVAL
+		perceive(target,stealth)
+	brain.tick(dt,horizontal_distance(brain.memory)<.68 if state in [State.INVESTIGATE,State.SEARCH] else horizontal_distance(route[route_step])<.54)
+	var waypoint:=route[route_step]
+	if state==State.PATROL and horizontal_distance(waypoint)<.34:
+		route_step=(route_step+1)%route.size()
+		waypoint=route[route_step]
+	var facing:=waypoint
+	var goal:=global_position
+	var chase:float=brain.profile.chase_speed
+	var speed:float=brain.profile.patrol_speed
+	match state:
+		State.PATROL,State.RETURN: goal=waypoint
+		State.SUSPICIOUS,State.ALERT: facing=brain.memory
+		State.INVESTIGATE,State.SEARCH:
+			facing=brain.memory
+			if horizontal_distance(brain.memory)>.63: goal=brain.memory
+			else: facing=global_position+Vector3(sin(patrol_time*2.3),0,cos(patrol_time*2.3))
+		State.PURSUE:
+			facing=brain.memory
+			speed=chase
+			if horizontal_distance(brain.memory)>2.15: goal=brain.memory
+			if cooldown<=0. and have_seen and eye().distance_to(target)<brain.profile.attack_range:
+				charge_left=brain.profile.windup
+				windup_fired=false
+				brain.transition(State.CHARGE)
+				warning.emit()
+		State.CHARGE:
+			facing=brain.memory
 			charge_left=maxf(0.,charge_left-dt)
-			update_signal(Color("#ffd063"))
-			if charge_left==0.:
-				cooldown=2.0
-				if distance<4.25: attack.emit()
-		elif distance<3.9 and cooldown==0.:
-			charge_left=.75
-			warning.emit()
+			if charge_left==0. and not windup_fired:
+				windup_fired=true
+				cooldown=brain.profile.attack_cooldown
+				if includes(target) and eye().distance_to(target)<brain.profile.attack_range+.30 and clear_line(eye(),target):
+					attack_count+=1
+					attack.emit()
+				brain.transition(State.PURSUE if have_seen else State.SEARCH)
+		State.IDLE: facing=global_position+Vector3(sin(patrol_time),0,cos(patrol_time))
+	if state!=State.RECOVER: turn_toward(facing,dt)
+	var moved:=navigate_to(goal,speed,dt)
+	animate(moved,dt)
+
+func horizontal_distance(at:Vector3) -> float:
+	return Vector2(at.x-global_position.x,at.z-global_position.z).length()
+
+func turn_toward(at:Vector3,dt:float) -> void:
+	var offset:=at-global_position
+	if Vector2(offset.x,offset.z).length_squared()>.015:
+		rotation.y=lerp_angle(rotation.y,atan2(-offset.x,-offset.z),1.-exp(-8.0*dt))
+
+func safe_step(candidate:Vector3)->bool:
+	var offset:=candidate-global_position
+	var side:=Vector3(-offset.z,0,offset.x).normalized()*(.33 if ground else .40)
+	var from:=global_position+Vector3.UP*(.45 if ground else 0.)
+	var to:=from+offset
+	return clear_line(from,to) and clear_line(from+side,to+side) and clear_line(from-side,to-side)
+
+func navigate_to(goal:Vector3,speed:float,dt:float)->bool:
+	if horizontal_distance(goal)<.16: return false
+	var waypoint:=goal
+	if ground:
+		goal.y=origin.y
+		waypoint=goal
+		nav_elapsed-=dt
+		var needs_path:=not nav_goal.is_finite() or goal.distance_to(nav_goal)>.36 or blocked_time>.24
+		if needs_path and nav_elapsed<=0. and NavigationServer3D.map_get_iteration_id(nav.get_navigation_map())>0:
+			nav_elapsed=.32
+			nav_goal=goal
+			nav.target_position=goal
+			nav_queries+=1
+		if nav_queries>0 and not nav.is_navigation_finished():
+			var next:=nav.get_next_path_position()
+			if horizontal_distance(next)>.031: waypoint=next
+		waypoint.y=origin.y
 	else:
-		state=State.PATROL
-		charge_left=0.
-		update_signal(Color("#e88b57"))
-	var prior:=global_position
-	var proposed:=global_position.move_toward(next,dt*(2.1 if alert else 1.30))
-	var lift:=Vector3.UP*.6 if ground else Vector3.ZERO
-	var advance:=clear_line(global_position+lift,proposed+lift)
-	if advance and not route.is_empty():
-		var along:=proposed-global_position
-		var lateral:=Vector3(-along.z,0.,along.x).normalized()*.32
-		advance=clear_line(global_position+lift+lateral,proposed+lift+lateral) and clear_line(global_position+lift-lateral,proposed+lift-lateral)
-		if not advance and not alert: route_step=(route_step+1)%route.size()
-	if advance:
-		global_position=proposed
-	if not ground: global_position.y=move_toward(global_position.y,1.39+sin(patrol_time*3.)*.1,dt*.8)
-	elif animator.has_animation("Walk"):
-		var movement:="Walk" if prior.distance_squared_to(global_position)>.00001 else "Idle"
-		if animator.current_animation!=movement: animator.play(movement,.14)
-	if hit_flash>0.: update_signal(Color("#ffd9b1"))
+		waypoint.y=clampf(waypoint.y,origin.y-.05,origin.y+.90)
+	var candidate:=global_position.move_toward(waypoint,speed*dt)
+	if safe_step(candidate):
+		global_position=candidate
+		blocked_time=0.
+		return true
+	blocked_time+=dt
+	if not ground:
+		var delta:=candidate-global_position
+		for angle in [-.68,.68,-1.35,1.35]:
+			var alternate:=global_position+delta.rotated(Vector3.UP,angle)
+			if safe_step(alternate):
+				global_position=alternate
+				return true
+	if blocked_time>.68:
+		nav_elapsed=0.
+		if state in [State.PATROL,State.RETURN]:
+			route_step=(route_step+1)%route.size()
+		elif state==State.PURSUE and not have_seen:
+			brain.transition(State.SEARCH)
+		blocked_time=0.
+	return false
+
+func play_clip(clip:String) -> void:
+	if not animator.has_animation(clip): clip="Idle"
+	if animator.current_animation!=clip or not animator.is_playing(): animator.play(clip,.12)
+
+func animate(moved:bool,dt:float) -> void:
+	var charging:=state==State.CHARGE
+	var alert:=state in [State.PURSUE,State.ALERT]
+	var searching:=state in [State.SUSPICIOUS,State.INVESTIGATE,State.SEARCH]
+	if charging: play_clip("Attack")
+	elif not ground: play_clip("Idle")
+	else: play_clip(("Run" if alert else "Walk") if moved else "Idle")
+	if not ground: shell.position.y=lerpf(shell.position.y,sin(patrol_time*3.3)*.11,dt*5.)
+	shell.rotation.z=lerpf(shell.rotation.z,.11*sin(patrol_time*7.0) if moved and not ground else -.12 if hit_flash>0. else 0.,dt*9.)
+	if scan_mesh!=null:
+		scan_mesh.visible=not ground and (searching or state==State.PATROL) and not patrol_only
+		scan_mesh.rotation.z=.14*sin(patrol_time*2.)
+	if impact!=null: impact.visible=hit_flash>0.
+	if moved or searching:
+		noise_time-=dt
+		if noise_time<=0.:
+			noise_time=.35 if alert else .83
+			motor.emit(global_position)
+	var status_color:=Color("#ffe193") if charging else Color("#ff7659") if alert else Color("#ffc074") if searching else Color("#6ce7ec")
+	update_signal(Color("#e4ffff") if hit_flash>0. else status_color)
 
 func update_signal(color: Color) -> void:
 	scanner.light_color=color

@@ -13,7 +13,7 @@ func load_progress(config:ConfigFile) -> void:
 	market=clampi(int(config.get_value("City","Market",0)),0,3)
 	home=clampi(int(config.get_value("City","Shelter",0)),0,3)
 	discovered=int(config.get_value("City","Discovered",1)) & 7
-	cleared=int(config.get_value("City","Cleared",0)) & 3
+	cleared=int(config.get_value("City","Cleared",0)) & 7
 	tech=clampi(int(config.get_value("City","Tech",0)),0,2)
 	var stored:=StringName(config.get_value("City","Checkpoint","relay"))
 	checkpoint=stored if CHECKPOINTS.has(stored) else &"relay"

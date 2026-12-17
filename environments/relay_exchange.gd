@@ -1,5 +1,6 @@
 extends Node3D
 
+const DRESSING=preload("res://world/showcase_dressing.gd")
 const ASSETS := "res://assets/"
 var bulkhead: AnimatableBody3D
 var service_door: AnimatableBody3D
@@ -67,6 +68,7 @@ func kit(name: String, at: Vector3, size: Vector3, yaw := 0.0, parent: Node3D = 
 	if not source_parts.has(name):
 		var path:=ASSETS+"kit/"+name+".gltf"
 		if name=="spacetruck": path=ASSETS+"spacetruck.glb"
+		elif ResourceLoader.exists(ASSETS+"showcase/"+name+".glb"): path=ASSETS+"showcase/"+name+".glb"
 		elif ResourceLoader.exists(ASSETS+"districts/"+name+".glb"): path=ASSETS+"districts/"+name+".glb"
 		elif name in ["district_facade","interceptor","basemodule_garage","containers_C","structure_low"]: path=ASSETS+"blackout/"+name+".glb"
 		elif name in ["cargo_A_packed","spacetruck_trailer","windturbine_low"]: path=ASSETS+name+".gltf"
@@ -223,6 +225,7 @@ func build_exchange() -> void:
 
 	build_street_details()
 	build_blackout_details()
+	DRESSING.relay(self)
 
 	# One aligned opening, with the animated body and collision sharing the same transform.
 	block(Vector3(0,-.13,-10),Vector3(7.8,.3,10.0),"pave",true)

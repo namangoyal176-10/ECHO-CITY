@@ -27,8 +27,8 @@ jobs:
           godot="$RUNNER_TEMP/Godot_v4.7-stable_linux.x86_64"
           "$godot" --headless --editor --path "$PWD" --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -qE 'SCRIPT ERROR|Failed to load' "$RUNNER_TEMP/import.log"; then exit 1; fi
-          modes=(smoke combat-smoke district-smoke practice-smoke city-smoke)
-          assertions=(PHASE1_SMOKE PHASE2_SMOKE PHASE2B_DISTRICT PHASE2B_PRACTICE PHASE3_CITY)
+          modes=(smoke combat-smoke district-smoke practice-smoke city-smoke trace-smoke enemy-practice-smoke)
+          assertions=(PHASE1_SMOKE PHASE2_SMOKE PHASE2B_DISTRICT PHASE2B_PRACTICE PHASE3_CITY PHASE3F_TRACE PHASE3F_RANGE)
           for index in "${!modes[@]}"; do
             mode="${modes[$index]}"
             args=("--$mode")
@@ -37,3 +37,6 @@ jobs:
             if grep -q 'ERROR:' "$RUNNER_TEMP/$mode.log"; then exit 1; fi
             grep -q "${assertions[$index]} completed=true" "$RUNNER_TEMP/$mode.log"
           done
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 1300 --script res://tools/enemy_regression.gd 2>&1 | tee "$RUNNER_TEMP/enemy-ai.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/enemy-ai.log"; then exit 1; fi
+          grep -q 'PHASE3F_AI completed=true' "$RUNNER_TEMP/enemy-ai.log"
