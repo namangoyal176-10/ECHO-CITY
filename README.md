@@ -1,6 +1,6 @@
-# ECHO CITY — Relay Exchange, Phase 1
+# ECHO CITY — Relay Exchange
 
-**Dead Channel** is the first mission in the separate Godot 4.7 project. Scout the Exchange, recover its hidden relay cell, use a pulse to interrupt the Watcher, and restore the uplink to increase pulse capacity.
+**Dead Channel** and **Operation Blackout** are the connected missions in this Godot 4.7 vertical slice. Restore the Exchange uplink, find the armory, disrupt the Sentinel with Raven's suit pulse, retrieve the NEXUS module, and return through the rear extraction route.
 
 ## Launch on macOS
 
@@ -9,15 +9,25 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 "$godot_bin" --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE"
 ```
 
-If using another Godot 4.7 installation, substitute its executable. Open `project.godot` in the editor and press **F5** to launch the same gameplay scene. **WASD** moves, **Option** walks, **Shift** sprints, **Space** jumps, **C** crouches, **E** interacts, **Q** pulses, and **F2** opens settings.
+You can also open `project.godot` with Godot 4.7 and press **F5**.
 
-The [Phase 1 report](docs/PHASE_1.md) describes architecture, art and licensing, testing, controls and remaining work. The original evaluation is preserved in the local Git branch `prototype-baseline`. Commercial candidate development is on `codex/godot-phase-1`.
+| Action | Control |
+| --- | --- |
+| Move, walk, sprint | WASD, Option, Shift |
+| Jump, crouch, dodge | Space, C, V |
+| Interact, suit pulse | E, Q |
+| Aim, fire | Right mouse, left mouse |
+| Equip, reload | 1–3, R |
+| Settings and pause, fullscreen | F2, F11 |
+
+See the [Phase 2 report](docs/PHASE_2.md) for verification, limitations, and art and performance notes. The [Phase 1 report](docs/PHASE_1.md) describes the original slice. [Asset notices](assets/Prototype-LICENSE.txt) cover commercial-use permissions. Godot development is on `codex/godot-phase-1`.
 
 ## Headless verification
 
 ```sh
-"$godot_bin" --headless --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE" \
-  --fixed-fps 60 --log-file /tmp/echocity-phase1-smoke.log -- --smoke
+project="$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE"
+"$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 3600 --log-file /tmp/echocity-smoke.log -- --smoke
+"$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 3600 --log-file /tmp/echocity-combat.log -- --combat-smoke
 ```
 
-The Android Evaluation export retains its separate evaluation app ID. Export through the Godot editor or pass `--headless --export-debug "Android Evaluation" /tmp/echocity-phase1.apk` after importing the assets and setting up the Android SDK and Godot 4.7 export template.
+On a fresh checkout, first import the project with Godot 4.7 using `--headless --editor --path "$project" --import`. To export after configuring the SDK and Godot templates, use `--headless --editor --path "$project" --export-debug "Android Evaluation" /tmp/echocity-phase2.apk`. The debug build uses the evaluation application ID `com.namangoyal.echocity.evaluation`.

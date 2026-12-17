@@ -1,6 +1,8 @@
 extends Node
 
 const CLIPS := {
+	&"tension":"blackout_rhythm", &"shot_echo":"echo_x1", &"shot_plasma":"inferno",
+	&"shot_thunder":"thunder", &"reload":"reload", &"servo":"servo",
 	&"music": "night_signal", &"ambience": "air_exchange", &"footstep": "boot",
 	&"door": "shutter", &"warning": "watcher", &"pulse": "pulse", &"reward": "restored",
 }
@@ -9,6 +11,8 @@ var voices: Array[AudioStreamPlayer3D] = []
 var next_voice := 0
 var events_sent := 0
 var can_play := false
+var score: Dictionary={}
+var intensity:=0.
 
 func _ready() -> void:
 	can_play=DisplayServer.get_name()!="headless"
@@ -18,13 +22,15 @@ func _ready() -> void:
 			AudioServer.set_bus_name(AudioServer.bus_count-1,bus)
 	for cue in CLIPS:
 		streams[cue]=load("res://assets/audio/"+CLIPS[cue]+".wav")
-		if can_play and cue in [&"music",&"ambience"]:
+		if can_play and cue in [&"music",&"ambience",&"tension"]:
 			var wav: AudioStreamWAV=streams[cue].duplicate()
 			wav.loop_mode=AudioStreamWAV.LOOP_FORWARD
 			wav.loop_end=int(wav.get_length()*wav.mix_rate)
 			var player:=AudioStreamPlayer.new()
 			player.stream=wav
-			player.bus=&"Music" if cue==&"music" else &"Ambience"
+			player.bus=&"Ambience" if cue==&"ambience" else &"Music"
+			if cue!=&"ambience": score[cue]=player
+			if cue==&"tension": player.volume_db=-70.
 			add_child(player)
 			player.play()
 	for index in range(8 if can_play else 0):
@@ -51,3 +57,10 @@ func play_at(cue: StringName, at: Vector3) -> void:
 	voice.stream=streams[cue]
 	voice.global_position=at
 	voice.play()
+
+
+func set_combat(active:bool,dt:float) -> void:
+	intensity=move_toward(intensity,1. if active else 0.,dt*.64)
+	if score.has(&"music"):
+		score[&"music"].volume_db=linear_to_db(maxf(.0004,1.-intensity))
+		score[&"tension"].volume_db=linear_to_db(maxf(.0004,intensity))

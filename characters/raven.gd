@@ -9,6 +9,17 @@ var yaw := 0.0
 var pitch := -0.12
 var sprint := false
 var walk_only := false
+var aiming:=false
+var armed:=false
+var dodge_left:=0.
+var dodge_recovery:=0.
+var landing_pose:=0.
+var reaction:=0.
+var weapon_pose:=0.
+var reloading:=false
+var last_yaw:=0.
+var dodge_heading:=Vector3.ZERO
+var weapon_socket:Node3D
 var finish_ready := false
 var jump_pending := false
 var touch_crouch := false
@@ -49,6 +60,14 @@ func _ready() -> void:
 		animator.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	apply_finish()
 	POSES.install(animator)
+	var skeleton:Skeleton3D=suit.find_children("*","Skeleton3D",true,false).front()
+	var hand:=BoneAttachment3D.new()
+	hand.bone_name="RightHand"
+	skeleton.add_child(hand)
+	weapon_socket=Node3D.new()
+	hand.add_child(weapon_socket)
+	var bone_scale:=skeleton.global_basis.get_scale().abs()
+	weapon_socket.scale=Vector3.ONE/bone_scale.max(Vector3.ONE*.001)
 	animator.play("stance/idle")
 	pivot = Node3D.new()
 	pivot.position.y = 1.52
@@ -145,24 +164,45 @@ func _physics_process(dt: float) -> void:
 	var direction := Vector3(command.x, 0.0, command.y).rotated(Vector3.UP, yaw)
 	var fast:=sprint and not crouching and not walk_only and command.length()>.80
 	var speed := 1.65 if crouching else 6.65 if fast else 4.05 if command.length()>.66 and not walk_only else 2.35
+	if aiming: speed=minf(speed,2.65)
+	dodge_recovery=maxf(0.,dodge_recovery-dt)
+	if not automated and Input.is_action_just_pressed("dodge") and is_on_floor() and dodge_recovery==0.:
+		dodge_heading=direction.normalized() if direction.length_squared()>.05 else Vector3.FORWARD.rotated(Vector3.UP,yaw)
+		dodge_left=.22
+		dodge_recovery=.75
+	if dodge_left>0:
+		dodge_left=maxf(0.,dodge_left-dt)
+		direction=dodge_heading
+		speed=8.4
 	var rate := (25.0 if direction.length_squared() > 0.01 else 32.0) * dt
 	velocity.x = move_toward(velocity.x, direction.x * speed, rate)
 	velocity.z = move_toward(velocity.z, direction.z * speed, rate)
 	velocity.y -= 19.0 * dt
 	move_and_slide()
-	if not was_on_floor and is_on_floor(): landed.emit()
+	landing_pose=maxf(0.,landing_pose-dt)
+	reaction=maxf(0.,reaction-dt)
+	if not was_on_floor and is_on_floor():
+		landed.emit()
+		landing_pose=.19
 	var horizontal := Vector2(velocity.x, velocity.z).length()
 	if direction.length_squared()>.01 and horizontal>.10:
 		var heading := atan2(direction.x,direction.z)
-		suit.rotation.y=lerp_angle(suit.rotation.y,heading,1.0-exp(-14.0*dt))
+		suit.rotation.y=lerp_angle(suit.rotation.y,yaw+PI if aiming else heading,1.0-exp(-14.0*dt))
 	suit.scale.y=lerpf(suit.scale.y,.70 if crouching else 1.0,1.0-exp(-13.0*dt))
 	var clip := "stance/idle"
 	if not is_on_floor(): clip="stance/airborne"
 	elif crouching: clip="stance/crouch" if horizontal<.16 else "walk"
-	elif horizontal>.16: clip="run" if horizontal>3.5 else "walk"
+	elif horizontal>.16: clip="stance/sprint" if fast and horizontal>4.9 else "run" if horizontal>3.5 else "walk"
+	elif absf(angle_difference(last_yaw,yaw))>.022: clip="stance/turn"
+	last_yaw=yaw
+	if dodge_left>0: clip="stance/dodge"
+	elif reaction>0: clip="stance/hit"
+	elif landing_pose>0 and is_on_floor(): clip="stance/land"
+	elif armed and horizontal<.26 and is_on_floor():
+		clip="stance/reload" if reloading else "stance/fire" if weapon_pose>.32 else "stance/aim" if aiming else "stance/hold"
 	if animator.current_animation!=clip:
 		animator.play(clip,.16)
-	animator.speed_scale=clampf(horizontal/(4.7 if clip=="run" else 2.6),.46,1.42) if not clip.begins_with("stance") else 1.0
+	animator.speed_scale=clampf(horizontal/(4.7 if clip=="run" else 2.6),.46,1.42) if not clip.begins_with("stance") else 1.14 if clip=="stance/sprint" else 1.0
 	if is_on_floor() and horizontal>.25:
 		footstep_timer-=dt
 		if footstep_timer<=0.0:
@@ -173,4 +213,10 @@ func _physics_process(dt: float) -> void:
 	pivot.position.y=lerpf(pivot.position.y,1.04 if crouching else 1.52,1.0-exp(-10.0*dt))
 	pivot.rotation=Vector3(pitch,yaw,0.)
 	var indoor := absf(position.x)<3.7 and position.z< -5.0 and position.z> -15.0
-	boom.spring_length=lerpf(boom.spring_length,2.72 if indoor else 4.05,1.0-exp(-8.0*dt))
+	boom.spring_length=lerpf(boom.spring_length,2.10 if aiming else 2.72 if indoor else 4.05,1.0-exp(-8.0*dt))
+	var shoulder:=.39*clampf(boom.get_hit_length()/maxf(.01,boom.spring_length),0.,1.)
+	boom.position.x=lerpf(boom.position.x,shoulder if aiming else 0.,1.0-exp(-11.*dt))
+	view.fov=lerpf(view.fov,51. if aiming else 66.,1.0-exp(-11.*dt))
+	weapon_socket.rotation.x=-weapon_pose*.24
+	weapon_socket.rotation.z=weapon_pose*.18
+	suit.rotation.z=lerpf(suit.rotation.z,-.16 if dodge_left>0 else 0.,1.-exp(-14.*dt))

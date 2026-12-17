@@ -2,6 +2,7 @@ config_version=5
 
 [application]
 config/name="ECHO CITY | Relay Exchange"
+config/icon="res://assets/exchange_icon.svg"
 run/main_scene="res://exchange.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 

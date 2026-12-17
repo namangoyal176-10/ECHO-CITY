@@ -62,6 +62,7 @@ func kit(name: String, at: Vector3, size: Vector3, yaw := 0.0, parent: Node3D = 
 	if not source_parts.has(name):
 		var path:=ASSETS+"kit/"+name+".gltf"
 		if name=="spacetruck": path=ASSETS+"spacetruck.glb"
+		elif name in ["district_facade","interceptor","basemodule_garage","containers_C","structure_low"]: path=ASSETS+"blackout/"+name+".glb"
 		elif name in ["cargo_A_packed","spacetruck_trailer","windturbine_low"]: path=ASSETS+name+".gltf"
 		source_parts[name]=load(path)
 	var part: Node3D = source_parts[name].instantiate()
@@ -117,8 +118,8 @@ func build_exchange() -> void:
 	environment = Environment.new()
 	var sky := Sky.new()
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#182940")
-	sky_material.sky_horizon_color = Color("#687b8d")
+	sky_material.sky_top_color = Color("#111e34")
+	sky_material.sky_horizon_color = Color("#506078")
 	sky_material.ground_horizon_color = Color("#546579")
 	sky_material.ground_bottom_color = Color("#222932")
 	sky.sky_material = sky_material
@@ -141,14 +142,14 @@ func build_exchange() -> void:
 	add_child(world)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-34, -35, 0)
-	sun.light_color = Color("#ffcd9c")
-	sun.light_energy = 1.34
+	sun.light_color = Color("#e7c6b8")
+	sun.light_energy = 1.08
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 44
 	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	add_child(sun)
 
-	finish("road", Color("#9daac1"), 0.48, 0.03, "asphalt_floor", Vector2(5, 14))
+	finish("road", Color("#8798ad"), 0.38, 0.03, "asphalt_floor", Vector2(5, 14))
 	finish("pave", Color("#acb0b4"), 0.80, 0.0, "worn_concrete_floor", Vector2(2, 5))
 	finish("plaster", Color("#657885"), 0.83, 0.0, "plastered_wall", Vector2(3, 3))
 	finish("steel", Color("#75889d"), 0.47, 0.64, "metal_plate", Vector2(2, 2))
@@ -197,7 +198,7 @@ func build_exchange() -> void:
 	for x in [-1.65,-1.10,-.55,0.,.55,1.10,1.65]:
 		block(Vector3(x,.006,-3.7),Vector3(.24,.013,1.12),"paint")
 	kit("WallBand_Straight_Broken",Vector3(-5.5,.46,7.8),Vector3(1.02,.92,1.88),PI*.16)
-	kit("spacetruck",Vector3(-3.45,.85,2.15),Vector3(1.95,1.68,3.75),-.18)
+	kit("interceptor",Vector3(-3.45,.69,2.15),Vector3(2.04,1.58,4.02),-.18)
 	var parking := StaticBody3D.new()
 	parking.position = Vector3(-3.45,.83,2.15)
 	add_child(parking)
@@ -214,6 +215,7 @@ func build_exchange() -> void:
 		block(Vector3(x,1.56,-2.25),Vector3(.12,3.12,.18),"conduit",true)
 
 	build_street_details()
+	build_blackout_details()
 
 	# One aligned opening, with the animated body and collision sharing the same transform.
 	block(Vector3(0,-.13,-10),Vector3(7.8,.3,10.0),"pave",true)
@@ -300,3 +302,18 @@ func apply_quality(level: int) -> void:
 	probe.visible=level==2 and not compatible
 	var viewport:=get_viewport()
 	viewport.msaa_3d=Viewport.MSAA_DISABLED if level==0 else Viewport.MSAA_2X
+
+
+func build_blackout_details() -> void:
+	# Keep structural collision from the known route. These meshes give the block a new skyline and service frontage.
+	kit("district_facade",Vector3(-10.40,4.73,9.10),Vector3(5.70,9.46,5.3),PI*.5)
+	kit("district_facade",Vector3(12.48,5.28,-10.98),Vector3(7.15,10.56,5.95),-PI*.5)
+	kit("basemodule_garage",Vector3(8.92,1.73,-2.65),Vector3(2.50,3.46,3.40),PI*.5)
+	kit("containers_C",Vector3(13.28,.82,-3.25),Vector3(2.48,1.66,1.02),PI*.15)
+	kit("structure_low",Vector3(-5.81,1.15,-4.28),Vector3(2.05,2.3,1.85),-.17)
+	marker("AFTERLIGHT  /  REPAIRS",Vector3(-7.04,2.93,3.13),Color("#f3ba7c"),21,PI*.5)
+	marker("NEXUS EQUIPMENT",Vector3(1.95,2.16,-8.4),Color("#e7c07b"),17,-.20)
+	marker("EXTRACTION  /  E",Vector3(0.,1.45,-17.53),Color("#7cfaf1"),19,PI)
+	lamp(Vector3(-4.8,4.36,6.2),Vector3(-.69,.12,4.07),Color("#ffc287"),4.20,false)
+	lamp(Vector3(6.2,5.31,-.65),Vector3(2.0,.06,-1.53),Color("#7ddafa"),3.15,false)
+	lamp(Vector3(1.65,2.98,-12.68),Vector3(2.75,.70,-12.67),Color("#7372ff"),2.5,false)

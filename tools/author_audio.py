@@ -38,3 +38,10 @@ render("shutter", .77, lambda t,r,d: (.10*r.uniform(-1,1)+.18*tone(t,54+52*t)+.0
 render("watcher", .70, lambda t,r,d: .24*tone(t,318+180*t)*(.35+.65*max(0,tone(t,12)))*min(1,t*30,(d-t)*14))
 render("pulse", .33, lambda t,r,d: (.24*tone(t,662-1400*t)+.11*r.uniform(-1,1))*math.exp(-10*t)*min(1,t*80))
 render("restored", 1.2, lambda t,r,d: sum(.16*tone(t,n)*max(0,min(1,(t-k)*42))*math.exp(-3.8*max(0,t-k)) for n,k in [(293.66,0),(392,.15),(587.33,.34)]))
+
+render("blackout_rhythm", 8, lambda t,r,d: min(1,t*3,(d-t)*3)*(.093*tone(t,62)+.20*tone(t,82)*math.exp(-19*(t%.5))+.051*tone(t,370)*math.exp(-32*(t%.25))))
+render("echo_x1", .28, lambda t,r,d: (.29*tone(t,570-720*t)+.11*tone(t,103)+.08*r.uniform(-1,1))*math.exp(-12*t)*min(1,t*140))
+render("inferno", .40, lambda t,r,d: (.32*tone(t,152-120*t)+.19*r.uniform(-1,1))*math.exp(-8*t)*min(1,t*130))
+render("thunder", .35, lambda t,r,d: (.27*tone(t,292+210*t)*tone(t,46)+.14*r.uniform(-1,1))*math.exp(-9*t)*min(1,t*75))
+render("reload", .36, lambda t,r,d: (.21*tone(t,210)+.15*r.uniform(-1,1))*sum(math.exp(-110*(t-k)) if t>=k else 0 for k in (.015,.13,.25)))
+render("servo", .24, lambda t,r,d: (.15*tone(t,132+106*t)+.09*tone(t,368))*math.exp(-17*t)*min(1,t*80))

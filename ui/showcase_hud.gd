@@ -3,6 +3,10 @@ extends CanvasLayer
 signal action_requested(action: StringName)
 signal option_changed(option: StringName,value: float)
 var objective: Label
+var health:ProgressBar
+var energy:ProgressBar
+var weapon:Label
+var crosshair:Label
 var status: Label
 var prompt: Label
 var toast: Label
@@ -37,6 +41,18 @@ func _ready() -> void:
 	rows.add_child(objective)
 	status=frame_label("",16,Color("#a9b8c9"))
 	rows.add_child(status)
+	var meters:=HBoxContainer.new()
+	rows.add_child(meters)
+	health=add_meter(meters,"INTEGRITY",100.,Color("#ff9870"))
+	energy=add_meter(meters,"SUIT CELLS",4.,Color("#68ebea"))
+	weapon=frame_label("",18,Color("#d9f7fa"))
+	rows.add_child(weapon)
+	crosshair=frame_label("+",27,Color("#dafcfc"))
+	crosshair.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	crosshair.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(crosshair)
+	crosshair.visible=false
 	toast=frame_label("",18,Color("#ffce88"))
 	rows.add_child(toast)
 	var gap:=Control.new()
@@ -51,10 +67,10 @@ func _ready() -> void:
 		touch_row.alignment=BoxContainer.ALIGNMENT_END
 		touch_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		rows.add_child(touch_row)
-		for item in [[&"settings","SET"],[&"crouch","CROUCH"],[&"jump","JUMP"],[&"interact","USE"],[&"pulse","PULSE"]]:
+		for item in [[&"settings","SET"],[&"jump","JUMP"],[&"crouch","CROUCH"],[&"interact","USE"],[&"pulse","PULSE"],[&"aim","AIM"],[&"shoot","FIRE"],[&"reload","LOAD"],[&"swap","SWAP"]]:
 			add_touch_action(item[0],item[1])
 	else:
-		rows.add_child(frame_label("WASD  RUN     OPTION  WALK     SHIFT  SPRINT     SPACE  JUMP     C  CROUCH     Q  PULSE     E  USE     F2  SETTINGS",13,Color("#cad7e2")))
+		rows.add_child(frame_label("WASD MOVE  ·  SHIFT SPRINT  ·  SPACE JUMP  ·  C CROUCH  ·  V DODGE  ·  E USE  ·  Q PULSE  ·  F2 PAUSE",13,Color("#cad7e2")))
 	panel=PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	panel.offset_left=-188
@@ -64,9 +80,25 @@ func _ready() -> void:
 	panel.visible=false
 	add_child(panel)
 
+func add_meter(parent:Container,title:String,maximum:float,tint:Color) -> ProgressBar:
+	var item:=VBoxContainer.new()
+	parent.add_child(item)
+	item.add_child(frame_label(title,11,Color("#ddedf0")))
+	var meter:=ProgressBar.new()
+	meter.custom_minimum_size=Vector2(140,9)
+	meter.max_value=maximum
+	meter.value=maximum
+	meter.show_percentage=false
+	var fill:=StyleBoxFlat.new()
+	fill.bg_color=tint
+	fill.set_corner_radius_all(2)
+	meter.add_theme_stylebox_override("fill",fill)
+	item.add_child(meter)
+	return meter
+
 func add_touch_action(action: StringName, caption: String) -> void:
 	var cell:=PanelContainer.new()
-	cell.custom_minimum_size=Vector2(92,48)
+	cell.custom_minimum_size=Vector2(74,48)
 	cell.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var style:=StyleBoxFlat.new()
 	style.bg_color=Color("#20384be6")
@@ -121,6 +153,11 @@ func settings(values: Dictionary) -> void:
 	resume.text="Resume"
 	resume.pressed.connect(func(): action_requested.emit(&"settings"))
 	rows.add_child(resume)
+	if not OS.has_feature("mobile"):
+		var full:=Button.new()
+		full.text="Toggle fullscreen (F11)"
+		full.pressed.connect(func(): action_requested.emit(&"fullscreen"))
+		rows.add_child(full)
 
 func flash(message: String) -> void:
 	toast.text=message

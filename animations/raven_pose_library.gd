@@ -4,7 +4,7 @@ extends RefCounted
 static func install(player: AnimationPlayer) -> void:
 	var clips := AnimationLibrary.new()
 	var walk := player.get_animation("walk")
-	for name in ["idle","crouch","airborne"]:
+	for name in ["idle","crouch","airborne","land","dodge","hit","aim","hold","fire","reload","turn"]:
 		var pose := Animation.new()
 		pose.length=2.5 if name=="idle" else 1.0
 		pose.loop_mode=Animation.LOOP_LINEAR
@@ -13,10 +13,25 @@ static func install(player: AnimationPlayer) -> void:
 			if type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_POSITION_3D: continue
 			var dst := pose.add_track(type)
 			pose.track_set_path(dst,walk.track_get_path(source))
-			var time := .14 if name=="idle" else .34 if name=="airborne" else .08
+			var samples:Dictionary={"idle":.14,"crouch":.08,"airborne":.34,"land":.29,"dodge":.41,"hit":.20,"aim":.14,"hold":.14,"fire":.14,"reload":.14,"turn":.05}
+			var time:float=samples[name]
 			if type == Animation.TYPE_ROTATION_3D:
 				var rotation := walk.rotation_track_interpolate(source,time)
+				var bone:=String(walk.track_get_path(source)).get_slice(":",1)
+				if name in ["aim","hold","fire","reload"] and bone=="RightArm":
+					rotation*=Quaternion(Vector3.FORWARD,-.37 if name=="hold" else -.48)
+				if name in ["aim","hold","fire","reload"] and bone=="RightForeArm":
+					rotation*=Quaternion(Vector3.UP,-.48)
 				pose.rotation_track_insert_key(dst,0.,rotation)
+				if bone=="RightForeArm" and name in ["fire","reload"]:
+					pose.rotation_track_insert_key(dst,.12,rotation*Quaternion(Vector3.RIGHT,.30 if name=="reload" else -.12))
+					pose.rotation_track_insert_key(dst,.31,rotation)
+				if bone.contains("Spine") and name=="turn":
+					pose.rotation_track_insert_key(dst,.22,rotation*Quaternion(Vector3.UP,.14))
+				if bone.contains("Spine") and name in ["land","dodge","hit"]:
+					var lean:float={"land":.22,"dodge":.28,"hit":-.20}[name]
+					pose.rotation_track_insert_key(dst,.14,rotation*Quaternion(Vector3.RIGHT,lean))
+					pose.rotation_track_insert_key(dst,.33,rotation)
 				if name=="idle" and String(walk.track_get_path(source)).get_slice(":",1).contains("Spine"):
 					pose.rotation_track_insert_key(dst,1.25,rotation*Quaternion(Vector3.RIGHT,.018))
 				pose.rotation_track_insert_key(dst,pose.length,rotation)
@@ -25,4 +40,6 @@ static func install(player: AnimationPlayer) -> void:
 				pose.position_track_insert_key(dst,0.,offset)
 				pose.position_track_insert_key(dst,pose.length,offset)
 		clips.add_animation(name,pose)
+	var sprint:Animation=player.get_animation("run").duplicate()
+	clips.add_animation("sprint",sprint)
 	player.add_animation_library("stance",clips)
