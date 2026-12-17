@@ -10,6 +10,7 @@ var local_lamps: Array[SpotLight3D] = []
 var materials := {}
 var source_parts := {}
 var source_bounds := {}
+var block_meshes:Dictionary={}
 var environment: Environment
 var sun: DirectionalLight3D
 
@@ -36,12 +37,16 @@ func finish(key: String, tint: Color, roughness: float, metal := 0.0, maps := ""
 	materials[key] = material
 
 func block(at: Vector3, dimensions: Vector3, surface: String, solid := false, parent: Node3D = self) -> MeshInstance3D:
-	var geometry := BoxMesh.new()
-	geometry.size = dimensions
+	if not block_meshes.has(dimensions):
+		var cached:=BoxMesh.new()
+		cached.size=dimensions
+		block_meshes[dimensions]=cached
+	var geometry:BoxMesh=block_meshes[dimensions]
 	var mesh := MeshInstance3D.new()
 	mesh.mesh = geometry
 	mesh.material_override = materials[surface]
 	mesh.position = at
+	if dimensions.y<.07: mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mesh)
 	if solid:
 		var body := StaticBody3D.new()
@@ -62,6 +67,7 @@ func kit(name: String, at: Vector3, size: Vector3, yaw := 0.0, parent: Node3D = 
 	if not source_parts.has(name):
 		var path:=ASSETS+"kit/"+name+".gltf"
 		if name=="spacetruck": path=ASSETS+"spacetruck.glb"
+		elif ResourceLoader.exists(ASSETS+"districts/"+name+".glb"): path=ASSETS+"districts/"+name+".glb"
 		elif name in ["district_facade","interceptor","basemodule_garage","containers_C","structure_low"]: path=ASSETS+"blackout/"+name+".glb"
 		elif name in ["cargo_A_packed","spacetruck_trailer","windturbine_low"]: path=ASSETS+name+".gltf"
 		source_parts[name]=load(path)
@@ -90,7 +96,7 @@ func kit(name: String, at: Vector3, size: Vector3, yaw := 0.0, parent: Node3D = 
 	part.position = -bounds.get_center()
 	return pivot
 
-func marker(caption: String, at: Vector3, tint: Color, size: int, yaw := 0.0) -> void:
+func marker(caption: String, at: Vector3, tint: Color, size: int, yaw := 0.0, parent: Node3D = self) -> void:
 	var label := Label3D.new()
 	label.text = caption
 	label.font_size = size
@@ -99,7 +105,7 @@ func marker(caption: String, at: Vector3, tint: Color, size: int, yaw := 0.0) ->
 	label.pixel_size = 0.009
 	label.position = at
 	label.rotation.y = yaw
-	add_child(label)
+	parent.add_child(label)
 
 func lamp(at: Vector3, target: Vector3, color: Color, power: float, shadows: bool) -> void:
 	var light := SpotLight3D.new()
@@ -174,7 +180,8 @@ func build_exchange() -> void:
 		block(Vector3(side*7.35,-0.11,1),Vector3(2.7,0.24,39),"pave",true)
 		for index in range(6):
 			var z := -14.0 + index * 5.75
-			if side>0 and index==2: continue
+			if side>0 and index==2 or side<0 and index==3: continue
+			if side<0 and index==4: z+=2.0
 			var ht := 5.8 + float((index*7 + (2 if side>0 else 0))%5)*1.35
 			block(Vector3(side*11.3,ht*0.5,z),Vector3(6.6,ht,5.25),"plaster",true)
 			block(Vector3(side*10.8,ht+0.55,z+0.3),Vector3(4.1,1.1,4.25),"conduit")
@@ -283,8 +290,8 @@ func build_street_details() -> void:
 	block(Vector3(11.54,.43,-.37),Vector3(1.1,.85,.76),"steel",true)
 	kit("windturbine_low",Vector3(11.42,9.88,-10.91),Vector3(2.25,3.84,2.2),.45)
 	marker("SERVICE ALLEY",Vector3(8.31,3.0,-.82),Color("#6ef0db"),25,PI*.5)
-	kit("spacetruck_trailer",Vector3(3.72,.85,12.4),Vector3(2.40,1.82,4.85),.13)
-	block(Vector3(3.72,.72,12.4),Vector3(2.20,1.44,4.88),"conduit",true)
+	kit("electric-delivery-van",Vector3(3.72,1.13,12.4),Vector3(2.20,2.26,4.55),.13)
+	block(Vector3(3.72,.89,12.4),Vector3(2.10,1.78,4.40),"conduit",true)
 	kit("Column_Pipes",Vector3(-6.99,1.58,-6.0),Vector3(.51,3.12,.89),PI*.5)
 	for offset in range(3):
 		kit("WallBand_Straight_Broken",Vector3(-5.6+float(offset)*.32,.14,-5.3-float(offset)*.37),Vector3(.48,.26,.65),float(offset)*1.91)

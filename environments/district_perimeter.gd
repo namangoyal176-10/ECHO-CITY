@@ -6,8 +6,8 @@ const SUPPLY_GATE := Vector3(12.55, .65, -3.1)
 const SUPPLY_CACHE := Vector3(14.14, .70, -3.17)
 const MAP_AREA := Rect2(-8.95,-19.02,25.14,39.04)
 const PORTALS := {
-	"COMMERCIAL / NIGHT MARKET": Vector3(0,0,18.75),
-	"RESIDENTIAL / HOSPITAL": Vector3(-8.45,0,10.6),
+	"MERIDIAN TRANSIT BOOTH": Vector3(0,0,18.75),
+	"HOSPITAL SERVICE ACCESS": Vector3(-8.45,0,10.6),
 	"INDUSTRIAL / RESEARCH": Vector3(15.64,0,-2.5),
 	"NEXUS HQ / METRO": Vector3(0,0,-18.52),
 }
@@ -17,7 +17,10 @@ static func outside(at: Vector3) -> bool:
 
 static func build(city) -> AnimatableBody3D:
 	# Continuous visible façade backs close the gaps behind the modular street buildings.
-	city.block(Vector3(-8.48,2.0,.1),Vector3(.38,4.,37.9),"plaster",true)
+	city.block(Vector3(-8.48,2.0,-7.38),Vector3(.38,4.,22.78),"plaster",true)
+	city.block(Vector3(-8.48,2.0,13.44),Vector3(.38,4.,10.70),"plaster",true)
+	city.marker("LANTERN COURT",Vector3(-8.20,2.90,6.12),Color("#f5b180"),25,PI*.5)
+	city.marker("MERIDIAN MARKET",Vector3(3.25,3.22,18.63),Color("#7ff8e8"),26,PI)
 	city.block(Vector3(8.52,2.0,9.66),Vector3(.38,4.,18.55),"plaster",true)
 	city.block(Vector3(8.52,2.0,-11.96),Vector3(.38,4.,13.18),"plaster",true)
 	for z in [-5.55,.42]:
@@ -27,17 +30,21 @@ static func build(city) -> AnimatableBody3D:
 		var at:Vector3=PORTALS[title]
 		var end_gate:=is_zero_approx(at.x)
 		if end_gate:
-			city.block(at+Vector3.UP*1.85,Vector3(17.5,3.7,.48),"plaster",true)
-			for x in [-5.8,5.8]:
+			if at.z>0.:
+				city.block(Vector3(-3.75,1.85,at.z),Vector3(10.,3.7,.48),"plaster",true)
+				city.block(Vector3(6.96,1.85,at.z),Vector3(3.59,3.7,.48),"plaster",true)
+			else: city.block(at+Vector3.UP*1.85,Vector3(17.5,3.7,.48),"plaster",true)
+			for x in ([-5.8] if at.z>0. else [-5.8,5.8]):
 				city.kit("WallBand_Straight_Broken",at+Vector3(x,.60,signf(-at.z)*.80),Vector3(4.1,1.2,1.20))
 		var yaw:=0.0 if at.z<0. and end_gate else PI if end_gate else PI*.5 if at.x<0 else -PI*.5
 		var facing:=Vector3(sin(yaw),0,cos(yaw))
 		var face:=at+facing*.30
+		if end_gate and at.z>0.: face.x=-1.8
 		city.kit("Door_Frame_A",face+Vector3.UP*1.41,Vector3(4.65,2.82,.24),yaw)
 		city.kit("Door_DarkMetal",face+Vector3.UP*1.34,Vector3(4.25,2.69,.18),yaw)
 		city.marker(title+"  /  SEALED",face+facing*.15+Vector3.UP*3.,Color("#f6ac72"),26,yaw)
 	# Distant silhouettes use the existing façade and simple shared city finishes beyond the gates.
-	for side in [-1,1]:
+	for side in [-1]:
 		for index in range(3):
 			var at:=Vector3((index-1)*8.+side*2.0,0.,side*(24.+index*3.0))
 			var height:=8.+float((index*5+2*side+6)%7)

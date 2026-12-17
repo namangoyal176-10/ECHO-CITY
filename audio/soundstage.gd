@@ -4,7 +4,7 @@ const CLIPS := {
 	&"tension":"blackout_rhythm", &"shot_echo":"echo_x1", &"shot_plasma":"inferno",
 	&"shot_thunder":"thunder", &"reload":"reload", &"servo":"servo",
 	&"music": "night_signal", &"ambience": "air_exchange", &"footstep": "boot",
-	&"door": "shutter", &"warning": "watcher", &"pulse": "pulse", &"reward": "restored",
+	&"metal_step":"metal_walk", &"door": "shutter", &"warning": "watcher", &"pulse": "pulse", &"reward": "restored",
 }
 var streams := {}
 var voices: Array[AudioStreamPlayer3D] = []
@@ -13,6 +13,11 @@ var events_sent := 0
 var can_play := false
 var score: Dictionary={}
 var intensity:=0.
+var world_mix:Dictionary={}
+const WORLD_CLIPS:={
+	&"rain":"meridian_rain", &"interior":"duct_room",
+	&"market":"market_transformer", &"residential":"court_wind",
+}
 
 func _ready() -> void:
 	can_play=DisplayServer.get_name()!="headless"
@@ -33,6 +38,19 @@ func _ready() -> void:
 			if cue==&"tension": player.volume_db=-70.
 			add_child(player)
 			player.play()
+	if can_play:
+		for cue in WORLD_CLIPS:
+			var bed:=AudioStreamPlayer.new()
+			var loop:AudioStreamWAV=load("res://assets/audio/"+WORLD_CLIPS[cue]+".wav")
+			loop=loop.duplicate()
+			loop.loop_mode=AudioStreamWAV.LOOP_FORWARD
+			loop.loop_end=int(loop.get_length()*loop.mix_rate)
+			bed.stream=loop
+			bed.bus=&"Ambience"
+			bed.volume_linear=.0001
+			add_child(bed)
+			bed.play()
+			world_mix[cue]=bed
 	for index in range(8 if can_play else 0):
 		var voice:=AudioStreamPlayer3D.new()
 		voice.bus=&"Effects"
@@ -64,3 +82,14 @@ func set_combat(active:bool,dt:float) -> void:
 	if score.has(&"music"):
 		score[&"music"].volume_db=linear_to_db(maxf(.0004,1.-intensity))
 		score[&"tension"].volume_db=linear_to_db(maxf(.0004,intensity))
+
+
+func set_world(zone:StringName, weather:int, indoors:bool, dt:float) -> void:
+	for cue in world_mix:
+		var bed:AudioStreamPlayer=world_mix[cue]
+		var gain:=0.
+		match cue:
+			&"rain": gain=.65 if weather==1 and not indoors else 0.
+			&"interior": gain=.43 if indoors else 0.
+			_: gain=.51 if zone==cue and not indoors else 0.
+		bed.volume_linear=move_toward(bed.volume_linear,gain,dt*.42)

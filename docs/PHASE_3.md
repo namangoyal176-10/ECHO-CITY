@@ -1,0 +1,32 @@
+# ECHO CITY · Phase 3 · 0.4.0
+
+## Districts and exploration
+
+**Relay Exchange** remains the starting district and safehouse. Both existing missions, the roof dispatch and supply room, the armory, and the isolated practice mode still work. The new north road leads to **Meridian Market**, a logistics and shopping block with a plaza, two crossings, a depot with two ground-level exits, a service stair and an upper archive. The new west passage leads to **Lantern Court**, a residential block with apartment balconies, a dual-entry apartment, a courtyard and a below-grade community shelter. Market Walk joins the two new districts, so the player can return by a different route.
+
+The city measures roughly **84 × 92 game-world meters** across its outer bounds. Streets, building furniture and traversable spaces occupy parts of that footprint. The proposed 400 × 400 scale remains open. Six planned areas appear as sealed connections: Industrial, Research, Hospital, Metro, NEXUS HQ and Dead Zone. Metro has a signposted entrance and the residential mission has a separate accessible underground shelter. Elevators and vehicle driving remain future work.
+
+**Last Dispatch** leads from the backup fuse to the power panel and the upper NEXUS archive. **Shelter Signal** leads from the resident access key to the locked shelter and its supplies. Completion records a one-time upgrade part and refills actual health and ammunition. Parts are persistent inventory resources for a future upgrade system. Discovered districts, defeat flags and activated checkpoints are also saved in the existing Godot save namespace.
+
+## Audit and architecture
+
+A Phase 2B fixture placed Raven on the Exchange roof while the front shutter activated. The rising physics panel occupied elevations 2.96 to 5.72 m above the street and intersected the walkable roof at 3.60 m. Phase 3 restricts activation to ground-floor height and retracts both panels below the floor. The same fixture reported no roof activation or collision after the fix. Traversal tests also exposed a fuse crate in the Depot exit lane and tight stair approaches. The crate moved out of the travel lane and the scripted route now traverses both entrances and the upper walkway. Inspection also found that a stored Relay checkpoint was ignored during startup. Spawn now resolves the saved checkpoint and ensures its district is present before placing Raven.
+
+Relay stays resident. The two expansion districts are separate Godot scenes with a shared layout registry. The controller requests nearby scene resources in the background, assembles their geometry over three physics frames, and opens connector gates once the required sections exist. Separate load/release radii reduce churn. When a district is released, its actors and collision leave the scene tree. Cached meshes and imported source resources can stay available for reuse. Nearby interiors retain their collision and toggle distance-based visibility for furnishing meshes. Robots use authored clear-space waypoints, line-of-sight checks, lateral collision probes and local pursuit bounds. General-purpose navmesh pathfinding is future work.
+
+The HUD shows a minimap and a larger map with the objective, known districts, checkpoints and planned routes. The district landmarks and timeline cues use the existing textured Quaternius, Grab3D, KayKit and Poly Haven assets. Three new CC0 Mint GLBs supply an electric delivery van, a cyberpunk motorcycle and an ambulance. The assets use source PBR maps, automatic scene LOD generation and GPU-compressed texture imports capped at 1024 px. The vehicle proxies provide collision but do not simulate driving. See [asset sources and redistribution terms](../assets/Prototype-LICENSE.txt).
+
+For additional assets, import a licensed GLB into Blender, check meter scale and origins, export GLB with named meshes and material maps, and place it in `assets/districts`. Reimport the scene with LOD and shadow mesh generation and set texture compression and size limits on the extracted maps. Keep walkable collision independent of visual meshes. No Blender retopology or custom vehicle authoring was performed in this phase.
+
+**F6** cycles clear, rain and fog. Balanced and High enable the outdoor rain effect, while High can show distant flashes. Rain also changes asphalt roughness. A rain bed, transformer hum, residential wind and interior ventilation crossfade over the existing ambience mix, and sheltered surfaces use a separate metallic footstep. Mobile retains the manual quality presets and the Compatibility fallback avoids renderer-specific glow. The graphical and audio presentation has not been visually reviewed in this session.
+
+## Verification and measurements
+
+- The original Dead Channel, Operation Blackout, Phase 2B district, and practice regressions passed. These include both original shutters, all weapons, aim and projectile collisions, reload, and save round trips.
+- The Phase 3 route crossed all three districts and completed both missions. It traversed the depot front and rear, upper walkway, apartment entrances, and below-grade shelter. It checked patrol movement and a confirmed projectile hit, checkpoint recovery, fog configuration, save restoration and district release. Two expansion districts were loaded at peak. The synchronous and threaded modes passed.
+- Four alternating 1,800-tick Dead Channel runs on this arm64 Mac measured median CPU time of **1.294 s → 1.370 s** and median peak RSS of **335.8 MiB → 342.1 MiB** from Phase 2B to Phase 3. This compares the shared route, not the entire city. The expanded route measured about **0.7 ms** for the slowest staged geometry batch in the threaded test. Headless synchronous resource loading showed a separate **36.2 ms** peak. These measurements are not GPU frame time or playable FPS.
+- The graphical Mobile and Compatibility launches exited before capture in the automation session. Draw calls, GPU timing, visual polish, actual player frame rate, and physical Android gameplay remain unverified.
+
+[Mac launch, controls and smoke commands](../README.md)
+
+The Android arm64 evaluation APK is 0.4.0, version code 5, target SDK 36, and retains `com.namangoyal.echocity.evaluation`. Low disk space interrupted the exporter's automatic signing after the aligned APK was written. The complete APK was signed separately with the existing evaluation keystore. Signature verification and 16 KiB ZIP alignment passed. Android's inspection tool still warns about the optional themed icon resource.

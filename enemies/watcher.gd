@@ -3,6 +3,10 @@ extends Node3D
 const SHELL = preload("res://assets/watcher.glb")
 enum State { PATROL, PURSUE, CHARGE, DISRUPTED }
 var ground:=false
+var route:PackedVector3Array
+var route_step:=0
+var patrol_only:=false
+var pursuit_limits:=Rect2()
 var health:=100
 var defeated:=false
 var protected_hull:=false
@@ -117,14 +121,20 @@ func step(dt: float, target: Vector3) -> void:
 	var delta:=target-global_position-(Vector3.UP*.80 if ground else Vector3.ZERO)
 	var distance:=delta.length()
 	var alert:=target.z> -4.70 and target.z<4.15 and distance<8.75 and clear_line(global_position+(Vector3.UP*.8 if ground else Vector3.ZERO),target)
+	if not route.is_empty():
+		alert=not patrol_only and pursuit_limits.has_point(Vector2(target.x,target.z)) and absf(delta.y)<2.1 and distance<8.75 and clear_line(global_position+(Vector3.UP*.8 if ground else Vector3.ZERO),target)
 	var next:=origin+Vector3(sin(patrol_time*.68)*1.02,0,-.65+cos(patrol_time*.68)*1.38)
+	if not route.is_empty():
+		if global_position.distance_to(route[route_step])<.28:
+			route_step=(route_step+1)%route.size()
+		next=route[route_step]
 	if alert:
 		rotation.y=lerp_angle(rotation.y,atan2(-delta.x,-delta.z),1.-exp(-10.*dt))
 		state=State.PURSUE
 		update_signal(Color("#ff814f"))
 		next=global_position
 		if distance>2.3:
-			next=Vector3(target.x,origin.y,clampf(target.z,-4.3,5.9))
+			next=Vector3(target.x,origin.y,target.z if not route.is_empty() else clampf(target.z,-4.3,5.9))
 		if charge_left>0:
 			state=State.CHARGE
 			charge_left=maxf(0.,charge_left-dt)
@@ -142,7 +152,13 @@ func step(dt: float, target: Vector3) -> void:
 	var prior:=global_position
 	var proposed:=global_position.move_toward(next,dt*(2.1 if alert else 1.30))
 	var lift:=Vector3.UP*.6 if ground else Vector3.ZERO
-	if clear_line(global_position+lift,proposed+lift):
+	var advance:=clear_line(global_position+lift,proposed+lift)
+	if advance and not route.is_empty():
+		var along:=proposed-global_position
+		var lateral:=Vector3(-along.z,0.,along.x).normalized()*.32
+		advance=clear_line(global_position+lift+lateral,proposed+lift+lateral) and clear_line(global_position+lift-lateral,proposed+lift-lateral)
+		if not advance and not alert: route_step=(route_step+1)%route.size()
+	if advance:
 		global_position=proposed
 	if not ground: global_position.y=move_toward(global_position.y,1.39+sin(patrol_time*3.)*.1,dt*.8)
 	elif animator.has_animation("Walk"):

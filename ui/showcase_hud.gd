@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+const CITY_MAP=preload("res://ui/city_map.gd")
+var city_map:Control
+
 signal action_requested(action: StringName)
 signal option_changed(option: StringName,value: float)
 var objective: Label
@@ -72,10 +75,10 @@ func _ready() -> void:
 		touch_row.alignment=BoxContainer.ALIGNMENT_END
 		touch_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		rows.add_child(touch_row)
-		for item in [[&"settings","SET"],[&"jump","JUMP"],[&"crouch","CROUCH"],[&"interact","USE"],[&"pulse","PULSE"],[&"aim","AIM"],[&"shoot","FIRE"],[&"reload","LOAD"],[&"swap","SWAP"]]:
+		for item in [[&"settings","SET"],[&"map","MAP"],[&"jump","JUMP"],[&"crouch","CROUCH"],[&"interact","USE"],[&"pulse","PULSE"],[&"aim","AIM"],[&"shoot","FIRE"],[&"reload","LOAD"],[&"swap","SWAP"]]:
 			add_touch_action(item[0],item[1])
 	else:
-		rows.add_child(frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  F2 SETTINGS",13,Color("#cad7e2")))
+		rows.add_child(frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  M MAP  ·  F6 WEATHER  ·  F2 SETTINGS",13,Color("#cad7e2")))
 	panel=PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	panel.offset_left=-188
@@ -84,6 +87,8 @@ func _ready() -> void:
 	panel.z_index=2
 	panel.visible=false
 	add_child(panel)
+	city_map=CITY_MAP.new()
+	add_child(city_map)
 
 func add_meter(parent:Container,title:String,maximum:float,tint:Color) -> ProgressBar:
 	var item:=VBoxContainer.new()
@@ -158,6 +163,10 @@ func settings(values: Dictionary) -> void:
 	resume.text="Resume"
 	resume.pressed.connect(func(): action_requested.emit(&"settings"))
 	rows.add_child(resume)
+	var weather:=Button.new()
+	weather.text="Cycle weather"
+	weather.pressed.connect(func(): action_requested.emit(&"weather"))
+	rows.add_child(weather)
 	if not OS.has_feature("mobile"):
 		var full:=Button.new()
 		full.text="Toggle fullscreen (F11)"

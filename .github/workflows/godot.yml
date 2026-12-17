@@ -27,11 +27,13 @@ jobs:
           godot="$RUNNER_TEMP/Godot_v4.7-stable_linux.x86_64"
           "$godot" --headless --editor --path "$PWD" --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -qE 'SCRIPT ERROR|Failed to load' "$RUNNER_TEMP/import.log"; then exit 1; fi
-          modes=(smoke combat-smoke district-smoke practice-smoke)
-          assertions=(PHASE1_SMOKE PHASE2_SMOKE PHASE2B_DISTRICT PHASE2B_PRACTICE)
+          modes=(smoke combat-smoke district-smoke practice-smoke city-smoke)
+          assertions=(PHASE1_SMOKE PHASE2_SMOKE PHASE2B_DISTRICT PHASE2B_PRACTICE PHASE3_CITY)
           for index in "${!modes[@]}"; do
             mode="${modes[$index]}"
-            "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 3600 -- "--$mode" 2>&1 | tee "$RUNNER_TEMP/$mode.log"
+            args=("--$mode")
+            if [[ "$mode" == city-smoke ]]; then args+=(--threaded-city); fi
+            "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 5300 -- "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/$mode.log"
             if grep -q 'ERROR:' "$RUNNER_TEMP/$mode.log"; then exit 1; fi
             grep -q "${assertions[$index]} completed=true" "$RUNNER_TEMP/$mode.log"
           done

@@ -67,3 +67,15 @@ Phase 2B additions
 The ECHO-X1 rifle mesh and material design were authored for this project in
 weapons/weapon_models.gd under the project terms. Perimeter, safehouse and
 roof details reuse the Quaternius and Kay Lousberg assets listed above.
+
+Phase 3 additions
+
+Electric Delivery Van, Cyberpunk Motorcycle and White Ambulance by Mint.
+Each source is CC0 1.0 and permits commercial use and redistribution.
+https://mint.gg/free-3d-models/electric-delivery-van
+https://mint.gg/free-3d-models/cyberpunk-motorcycle
+https://mint.gg/free-3d-models/white-ambulance
+Original source GLBs, with GPU-compressed runtime texture imports limited to
+1024 pixels. Structural architecture reuses Quaternius, Grab3D, Kay Lousberg,
+and Poly Haven assets credited above. Rain, duct room, transformer, wind,
+and metal-footstep WAVs are original synthesis from tools/author_audio.py.

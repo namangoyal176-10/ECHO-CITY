@@ -11,6 +11,7 @@ var pitch := -0.12
 var sprint := false
 var walk_only := false
 var aiming:=false
+var camera_indoor:=false
 var armed:=false
 var dodge_left:=0.
 var dodge_recovery:=0.

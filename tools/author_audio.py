@@ -45,3 +45,10 @@ render("inferno", .40, lambda t,r,d: (.32*tone(t,152-120*t)+.19*r.uniform(-1,1))
 render("thunder", .35, lambda t,r,d: (.27*tone(t,292+210*t)*tone(t,46)+.14*r.uniform(-1,1))*math.exp(-9*t)*min(1,t*75))
 render("reload", .36, lambda t,r,d: (.21*tone(t,210)+.15*r.uniform(-1,1))*sum(math.exp(-110*(t-k)) if t>=k else 0 for k in (.015,.13,.25)))
 render("servo", .24, lambda t,r,d: (.15*tone(t,132+106*t)+.09*tone(t,368))*math.exp(-17*t)*min(1,t*80))
+
+# Phase 3 environmental layers. Faded edges keep the loops click-free.
+render("meridian_rain", 4, lambda t,r,d: (.13*r.uniform(-1,1)+.012*tone(t,81))*(.74+.22*tone(t,.25))*min(1,t*6,(d-t)*6))
+render("duct_room", 4, lambda t,r,d: (.057*tone(t,44)+.028*tone(t,88)+.021*tone(t,141)+.011*r.uniform(-1,1))*min(1,t*6,(d-t)*6))
+render("market_transformer", 6, lambda t,r,d: (.044*tone(t,55)+.020*tone(t,110)*(.7+.3*tone(t,2.5))+.013*r.uniform(-1,1))*min(1,t*6,(d-t)*6))
+render("court_wind", 6, lambda t,r,d: (.032*r.uniform(-1,1)+.037*tone(t,38)*tone(t,1/3))*(.55+.45*tone(t,1/6))*min(1,t*6,(d-t)*6))
+render("metal_walk", .24, lambda t,r,d: (.19*r.uniform(-1,1)*math.exp(-43*t)+.16*tone(t,218)*math.exp(-20*t)+.083*tone(t,629)*math.exp(-39*t))*min(1,t*170))
