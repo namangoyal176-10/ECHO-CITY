@@ -1,0 +1,15 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://world/expanse_palette.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/blackout/district_facade.glb" id="2"]
+[ext_resource type="PackedScene" path="res://assets/blackout/basemodule_garage.glb" id="3"]
+[ext_resource type="PackedScene" path="res://assets/blackout/containers_C.glb" id="4"]
+[ext_resource type="PackedScene" path="res://assets/showcase/safehouse_relay.glb" id="5"]
+[ext_resource type="PackedScene" path="res://assets/kit/WallAstra_Straight_Flat_Window.gltf" id="6"]
+[ext_resource type="PackedScene" path="res://assets/kit/WallAstra_Straight_Broken.gltf" id="7"]
+
+[ext_resource type="PackedScene" path="res://assets/expanse/pine.glb" id="8"]
+
+[node name="ExpansePalette" type="Node3D"]
+script = ExtResource("1")
+assets = Array[PackedScene]([ExtResource("2"), ExtResource("3"), ExtResource("4"), ExtResource("5"), ExtResource("6"), ExtResource("7"), ExtResource("8")])

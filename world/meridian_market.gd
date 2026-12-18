@@ -17,7 +17,8 @@ func prepare(owner_city:Node3D) -> void:
 		stripe(Rect2(.15+stripe_number*.94,48.00,.38,1.16))
 	wall_z(19,-16,1.23)
 	wall_z(19,5.27,24)
-	wall_z(72.8,-16,24)
+	wall_z(72.8,-16,-2.31)
+	wall_z(72.8,8.81,24)
 	wall_x(23.8,19,73)
 	wall_x(-15.85,19,29.62)
 	wall_x(-15.85,34.38,73)
@@ -25,7 +26,7 @@ func prepare(owner_city:Node3D) -> void:
 	portal_frame(Vector3(-15.58,0,32),PI*.5,4.75)
 	sign_at("LANTERN COURT / WEST",Vector3(-15.49,3.1,32),PI*.5)
 	sign_at("MERIDIAN MARKET",Vector3(3.28,3.23,19.39))
-	sign_at("RESEARCH CORDON / CLOSED",Vector3(3.2,3.55,72.49),PI,Color("#ffaa74"))
+	sign_at("SOUTH GRID / BASTION FREIGHTWORKS",Vector3(3.2,3.55,72.49),PI,Color("#a7f3e9"))
 	sign_at("INDUSTRIAL ACCESS / LOCKED",Vector3(23.52,3.1,52.9),-PI*.5,Color("#ffb081"))
 
 func dress_streets() -> void:
@@ -49,7 +50,6 @@ func dress_streets() -> void:
 	prop("Prop_Computer",MAP.MARKET_CHECKPOINT+Vector3(-1.12,.50,0),Vector3(.62,1.19,.54))
 	sign_at("MARKET STATION / CHECKPOINT",Vector3(2.95,2.35,37.53),PI)
 	prop("Prop_PipeHolder",Vector3(-4.17,1.32,55.3),Vector3(.95,2.64,.74))
-	place_rooftop_skyline(Vector3(.50,0,81),"cyan")
 
 func build_interiors() -> void:
 	build_depot()

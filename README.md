@@ -20,6 +20,12 @@ You can also open `project.godot` with Godot 4.7 and press **F5**.
 | Equip, reload | 1–3, R |
 | Settings and pause, fullscreen | F2, F11 |
 
+## Phase 3G
+
+The open city continues beyond Meridian Market's north gate and across Lantern Court's north pedestrian route. Visit **Bastion Freightworks**, **Floodline Pump Station**, and **Glassline Research Annex** for dispatch logs, locked reserve rooms and recovery stations. Two bridges connect the riverbanks. The signed Floodline culvert is a separate walk-through link under the service promenade. Follow the transit spine north to Ashwood.
+
+**M** opens the city map. Drag to pan, scroll or use **+ / −** to zoom, click or tap land to pin a location, and right-click to clear it on desktop. Discovered cells and the pin are saved. The map and travel footprint are described in the [Phase 3G report](docs/PHASE_3G.md).
+
 ## Phase 3F
 
 Follow **Signal Trace** from the Relay safehouse patch bay to Meridian's Noctiluca repeater and Lantern Court's roof. Press **J** to toggle mission tracking and **H** to spend an emergency field cell after earning the reward. **M** opens the city map, and tracked objectives include distance. Windowed and fullscreen controls remain available.
@@ -53,6 +59,8 @@ project="$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE"
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 5300 --log-file /tmp/echocity-city.log -- --city-smoke --threaded-city
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 5300 --log-file /tmp/echocity-trace.log -- --trace-smoke
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 1300 --log-file /tmp/echocity-enemies.log --script res://tools/enemy_regression.gd
+"$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 12000 --log-file /tmp/echocity-expanse.log -- --wide-smoke --threaded-city
+"$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 34000 --log-file /tmp/echocity-expanse-stress.log -- --wide-smoke --wide-profile --threaded-city
 ```
 
-On a fresh checkout, first import the project with Godot 4.7 using `--headless --editor --path "$project" --import`. To export after configuring the SDK and Godot templates, use `--headless --editor --path "$project" --export-debug "Android Evaluation" /tmp/echocity-phase3f.apk`. The 0.4.1 debug build uses the evaluation application ID `com.namangoyal.echocity.evaluation`.
+On a fresh checkout, first import the project with Godot 4.7 using `--headless --editor --path "$project" --import`. To export after configuring the SDK and Godot templates, use `--headless --editor --path "$project" --export-debug "Android Evaluation" /tmp/echocity-phase3g.apk`. The 0.5.0 debug build uses the evaluation application ID `com.namangoyal.echocity.evaluation`.

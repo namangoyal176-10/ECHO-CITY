@@ -1,0 +1,113 @@
+extends RefCounted
+
+const MAP=preload("res://world/expanse_layout.gd")
+
+static func slab(city,parent:Node3D,rectangle:Rect2,level:float,finish:String,solid:=true)->void:
+	var center:=rectangle.get_center()
+	city.block(Vector3(center.x,level-.23,center.y),Vector3(rectangle.size.x,.46,rectangle.size.y),finish,solid,parent)
+
+static func build(city,parent:Node3D)->void:
+	var bounds:Rect2=MAP.BOUNDS
+	var south:=MAP.RIVER_SOUTH
+	var north:=MAP.RIVER_NORTH
+	city.finish("basin_south",Color("#606571"),.88,.03,"worn_concrete_floor",Vector2.ONE*70.)
+	city.finish("basin_north",Color("#556358"),.92,.01,"worn_concrete_floor",Vector2.ONE*76.)
+	city.finish("arterial",Color("#8996a6"),.52,.01,"asphalt_floor",Vector2(4,90))
+	city.finish("canal",Color("#203e56"),.28,.26)
+	var cut:Rect2=MAP.UNDERPASS
+	for patch in [
+		Rect2(bounds.position.x,bounds.position.y,cut.position.x-bounds.position.x,south-bounds.position.y),
+		Rect2(cut.end.x,bounds.position.y,bounds.end.x-cut.end.x,south-bounds.position.y),
+		Rect2(cut.position.x,bounds.position.y,cut.size.x,cut.position.y-bounds.position.y),
+		Rect2(cut.position.x,cut.end.y,cut.size.x,south-cut.end.y),
+	]:
+		slab(city,parent,patch,0.,"basin_south")
+	build_underpass(city,parent)
+	slab(city,parent,Rect2(bounds.position.x,north,bounds.size.x,bounds.end.y-north),0.,"basin_north")
+	slab(city,parent,Rect2(bounds.position.x,south,bounds.size.x,north-south),-2.4,"canal",false)
+	slab(city,parent,MAP.WALK,.01,"pave")
+	slab(city,parent,Rect2(-2.31,72.42,11.12,1.4),.011,"arterial")
+	for x:float in MAP.BRIDGES:
+		for ends in [Vector2(bounds.position.y,south),Vector2(north,bounds.end.y)]:
+			slab(city,parent,Rect2(x-5.,ends.x,10.,ends.y-ends.x),.021,"arterial",false)
+		slab(city,parent,Rect2(x-5.65,south-.4,11.3,north-south+.8),.013,"steel")
+		for side in [-1,1]:
+			var at:=Vector3(x+side*5.54,.78,(south+north)*.5)
+			city.block(at,Vector3(.21,1.56,north-south+.50),"conduit",true,parent)
+			city.block(at+Vector3.UP*.81,Vector3(.22,.065,north-south),"cyan",false,parent)
+		for z in [south-2.,north+2.]:
+			city.marker("FLOODLINE SPAN",Vector3(x,2.9,z),Color("#99f7ee"),24,PI if z<south else 0.,parent)
+	for z:float in [137.,329.,521.]:
+		slab(city,parent,Rect2(bounds.position.x,z-3.5,bounds.size.x,7.),.022,"arterial",false)
+	for x in [bounds.position.x+.20,bounds.end.x-.20]:
+		for limits in [Vector2(bounds.position.y,south),Vector2(north,bounds.end.y)]:
+			city.block(Vector3(x,1.7,(limits.x+limits.y)*.5),Vector3(.4,3.4,limits.y-limits.x),"plaster",true,parent)
+	for z in [bounds.position.y+.13,bounds.end.y-.14]:
+		for span in (split_at([MAP.ENTRY.x,-34.0],[11.,16.]) if z<90. else [Vector2(bounds.position.x,bounds.end.x)]):
+			city.block(Vector3((span.x+span.y)*.5,1.72,z),Vector3(span.y-span.x,3.44,.34),"plaster",true,parent)
+	for z:float in [south-.17,north+.17]:
+		for span:Vector2 in split_at(MAP.BRIDGES,[11.5,11.5]):
+			city.block(Vector3((span.x+span.y)*.5,1.28,z),Vector3(span.y-span.x,2.56,.34),"steel",true,parent)
+	for x in [MAP.WALK.position.x+.17,MAP.WALK.end.x-.17]:
+		city.block(Vector3(x,1.2,56.36),Vector3(.33,2.4,33.55),"conduit",true,parent)
+	for z in [132.,325.,517.,776.,1014.]:
+		city.marker("ASHWOOD  NORTH  /  TRANSIT SPINE",Vector3(3.25,3.95,z),Color("#bdeedd"),24,PI,parent)
+	city.marker("LANTERN PEDESTRIAN LINK",Vector3(-33.9,2.95,75.1),Color("#fac991"),23,0.,parent)
+	build_skyline(city,parent)
+
+static func build_underpass(city,parent:Node3D)->void:
+	var corridor:=preload("res://world/district_geometry.gd").new()
+	parent.add_child(corridor)
+	corridor.city=city
+	corridor.slope(Vector3(-40.,.014,346.11),Vector3(-40.,-2.57,355.3),9.8,false)
+	corridor.slope(Vector3(-40.,-2.57,372.5),Vector3(-40.,.014,381.89),9.8,false)
+	slab(city,parent,Rect2(-45.0,355.18,10.,17.52),-2.565,"steel")
+	for x in [-44.88,-35.12]:
+		city.block(Vector3(x,-.83,364.),Vector3(.24,3.65,35.8),"plaster",true,parent)
+	slab(city,parent,Rect2(-44.88,358.0,9.76,12.35),.055,"conduit")
+	for z in [358.1,362.2,366.4,370.2]:
+		city.block(Vector3(-40.,-.41,z),Vector3(8.6,.095,.14),"cyan",false,parent)
+	for z in [344.9,382.9]:
+		city.marker("FLOODLINE SERVICE CULVERT",Vector3(-40.,2.9,z),Color("#a8eeea"),22,PI if z<350. else 0.,parent)
+
+static func split_at(openings:Array,widths:Array)->Array[Vector2]:
+	var spans:Array[Vector2]=[]
+	var slots:Array[Vector2]=[]
+	for i in range(openings.size()):
+		slots.append(Vector2(openings[i]-widths[i]*.5,openings[i]+widths[i]*.5))
+	slots.sort_custom(func(a:Vector2,b:Vector2): return a.x<b.x)
+	var start:float=MAP.BOUNDS.position.x
+	for slot in slots:
+		spans.append(Vector2(start,slot.x))
+		start=slot.y
+	spans.append(Vector2(start,MAP.BOUNDS.end.x))
+	return spans
+
+static func build_skyline(city,parent:Node3D)->void:
+	var boxes:Array[Transform3D]=[]
+	var random:=RandomNumberGenerator.new()
+	random.seed=MAP.SEED
+	for index in range(58):
+		var along:=MAP.BOUNDS.position+Vector2(index*17.1,1054.-MAP.BOUNDS.position.y)
+		var at:=Vector2(along.x,along.y+random.randf_range(0.,36.))
+		if index%2==0: at=Vector2(MAP.BOUNDS.position.x-33.-random.randf_range(0.,26.),100.+index*16.4)
+		else:
+			if index%3==0: at=Vector2(MAP.BOUNDS.end.x+30.,100.+index*16.4)
+		var height:=random.randf_range(11.,33.)
+		boxes.append(Transform3D(Basis.IDENTITY.scaled(Vector3(random.randf_range(8.,15.),height,random.randf_range(8.,14.))),Vector3(at.x,height*.5,at.y)))
+	var unit:=BoxMesh.new()
+	unit.size=Vector3.ONE
+	unit.material=city.materials.conduit
+	batch(parent,unit,boxes,false)
+
+static func batch(parent:Node3D,mesh:Mesh,transforms:Array[Transform3D],shadows:=false)->MultiMeshInstance3D:
+	var data:=MultiMesh.new()
+	data.transform_format=MultiMesh.TRANSFORM_3D
+	data.mesh=mesh
+	data.instance_count=transforms.size()
+	for i in range(transforms.size()): data.set_instance_transform(i,transforms[i])
+	var instance:=MultiMeshInstance3D.new()
+	instance.multimesh=data
+	if not shadows: instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(instance)
+	return instance

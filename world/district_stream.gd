@@ -1,14 +1,13 @@
 extends Node3D
 
 const LAYOUT=preload("res://world/city_layout.gd")
-const LOAD_RADIUS:=12.
-const RELEASE_RADIUS:=23.
+const LOAD_RADIUS:=20.
+const RELEASE_RADIUS:=29.
 
 var city:Node3D
 var active: Dictionary={}
 var pending: Dictionary={}
 var assembling:Dictionary={}
-var blockers: Dictionary={}
 var loads:=0
 var releases:=0
 var load_peak_ms:=0.
@@ -23,22 +22,6 @@ func install(world: Node3D) -> void:
 	city.block(Vector3(-12.0,-.13,6.11),Vector3(8.4,.26,4.05),"pave",true,self)
 	for z in [4.1,8.1]:
 		city.block(Vector3(-12.,1.55,z),Vector3(8.25,3.1,.19),"plaster",true,self)
-	create_blocker(&"market",LAYOUT.MARKET_ENTRY,Vector3(4.06,3.05,.22),0.)
-	create_blocker(&"residential",LAYOUT.RESIDENTIAL_ENTRY,Vector3(.22,3.05,4.1),PI*.5)
-	create_blocker(&"shared",LAYOUT.SHARED_ENTRY,Vector3(.26,3.05,4.8),PI*.5)
-
-func create_blocker(key: StringName, at: Vector3, dimensions: Vector3, yaw: float) -> void:
-	var shutter:=StaticBody3D.new()
-	shutter.position=at
-	add_child(shutter)
-	city.collider(shutter,dimensions,Vector3.UP*1.56)
-	city.kit("Door_DarkMetal",Vector3.UP*1.56,Vector3(maxf(dimensions.x,dimensions.z),3.05,.20),yaw,shutter)
-	blockers[key]=shutter
-
-func toggle_blocker(key: StringName, open: bool) -> void:
-	var gate: StaticBody3D=blockers[key]
-	gate.visible=not open
-	gate.collision_layer=0 if open else 1
 
 func ready_at(id: StringName, position_on_ground: Vector3) -> void:
 	if not LAYOUT.SCENES.has(id) or active.has(id): return
@@ -110,6 +93,8 @@ func update(player: Vector3, dt: float) -> void:
 			if use_threads and ResourceLoader.load_threaded_request(resource_path,"PackedScene")==OK:
 				pending[id]=true
 			else: begin_build(id,request_sync(resource_path))
-	toggle_blocker(&"market",active.has(&"market"))
-	toggle_blocker(&"residential",active.has(&"residential"))
-	toggle_blocker(&"shared",active.has(&"market") and active.has(&"residential"))
+	# Commit a near seam before Raven can leave its permanent approach deck.
+	# This is a startup/recovery fallback for unusually slow resource reads.
+	for id in LAYOUT.SCENES:
+		if not active.has(id) and LAYOUT.separation(point,LAYOUT.AREAS[id])<3.1:
+			ready_at(id,player)

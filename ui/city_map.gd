@@ -1,25 +1,55 @@
 extends Control
 
 const MAP=preload("res://world/city_layout.gd")
+const WIDE=preload("res://world/expanse_layout.gd")
+signal waypoint_changed(point:Vector2)
+
 var player:=Vector3.ZERO
 var goal:=Vector3.ZERO
+var waypoint:=Vector2.INF
+var visits:Dictionary={}
+var chunk_side:=64.
 var heading:=0.
 var discovered:=1
 var large:=false
 var zone:=&"relay"
+var center:=Vector2(36,510)
+var zoom:=1.
+var dragging:=false
+var travel:=0.
+var zoom_in:Button
+var zoom_out:Button
 
-func _ready() -> void:
-	mouse_filter=Control.MOUSE_FILTER_IGNORE
+func _ready()->void:
+	clip_contents=true
+	zoom_in=make_zoom_button("+",1.28,-49.)
+	zoom_out=make_zoom_button("−",1./1.28,-87.)
 	set_mode(false)
 
-func set_mode(expanded:bool) -> void:
+func make_zoom_button(caption:String,factor:float,x:float)->Button:
+	var button:=Button.new()
+	button.text=caption
+	button.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	button.offset_left=x
+	button.offset_right=x+32.
+	button.offset_top=5.
+	button.offset_bottom=31.
+	button.anchor_bottom=0.
+	button.focus_mode=Control.FOCUS_NONE
+	button.pressed.connect(func(): magnify(factor,size*.5))
+	add_child(button)
+	return button
+
+func set_mode(expanded:bool)->void:
 	large=expanded
+	dragging=false
+	mouse_filter=Control.MOUSE_FILTER_STOP if large else Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER if large else Control.PRESET_TOP_RIGHT)
 	if large:
-		offset_left=-285
-		offset_right=285
-		offset_top=-270
-		offset_bottom=270
+		offset_left=-350
+		offset_right=350
+		offset_top=-291
+		offset_bottom=291
 		z_index=3
 	else:
 		offset_left=-228
@@ -27,47 +57,146 @@ func set_mode(expanded:bool) -> void:
 		offset_top=24
 		offset_bottom=219
 		z_index=1
+	if zoom_in!=null:
+		zoom_in.visible=large
+		zoom_out.visible=large
 	queue_redraw()
 
-func project_point(point: Vector2) -> Vector2:
-	return Vector2(15.,size.y-25.)+Vector2((point.x+65.)*(size.x-30.)/94.,-(point.y+23.)*(size.y-49.)/102.)
+func viewport_region()->Rect2:
+	return Rect2(Vector2(6,34),size-Vector2(12,60))
 
-func region_box(region:Rect2) -> Rect2:
+func units()->float:
+	return minf(viewport_region().size.x/1065.,viewport_region().size.y/1100.)*zoom if large else 1.34
+
+func view_center()->Vector2:
+	return center if large else Vector2(player.x,player.z)
+
+func project_point(point:Vector2)->Vector2:
+	var offset:=point-view_center()
+	return viewport_region().get_center()+Vector2(offset.x,-offset.y)*units()
+
+func unproject(screen:Vector2)->Vector2:
+	var offset:=(screen-viewport_region().get_center())/units()
+	return view_center()+Vector2(offset.x,-offset.y)
+
+func magnify(factor:float,at:Vector2)->void:
+	var original:=unproject(at)
+	zoom=clampf(zoom*factor,1.,15.)
+	center=(center+original-unproject(at)).clamp(Vector2(-570,-100),Vector2(620,1140))
+	queue_redraw()
+
+func _gui_input(event:InputEvent)->void:
+	if not large: return
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				if event.pressed: magnify(1.25,event.position)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if event.pressed: magnify(.8,event.position)
+			MOUSE_BUTTON_RIGHT:
+				if event.pressed: waypoint_changed.emit(Vector2.INF)
+			MOUSE_BUTTON_LEFT:
+				pointer_button(event.pressed,event.position)
+			_: return
+		accept_event()
+	elif event is InputEventMouseMotion and dragging:
+		pan(event.relative)
+		accept_event()
+	elif event is InputEventScreenTouch:
+		pointer_button(event.pressed,event.position)
+		accept_event()
+	elif event is InputEventScreenDrag and dragging:
+		pan(event.relative)
+		accept_event()
+
+func pointer_button(pressed:bool,at:Vector2)->void:
+	if pressed:
+		dragging=viewport_region().has_point(at)
+		travel=0.
+	elif dragging:
+		dragging=false
+		if travel<5. and viewport_region().has_point(at): waypoint_changed.emit(unproject(at))
+
+func pan(relative:Vector2)->void:
+	travel+=relative.length()
+	center=(center+Vector2(-relative.x,relative.y)/units()).clamp(Vector2(-570,-100),Vector2(620,1140))
+	queue_redraw()
+
+func map_rect(region:Rect2,color:Color,border:=false)->void:
 	var upper:=project_point(Vector2(region.position.x,region.end.y))
 	var lower:=project_point(Vector2(region.end.x,region.position.y))
-	return Rect2(upper,lower-upper)
+	var cropped:=Rect2(upper,lower-upper).intersection(viewport_region())
+	if cropped.has_area():
+		if border: draw_rect(cropped,color,false,1.)
+		else: draw_rect(cropped,color)
 
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size),Color("#101b29ed"))
+func road(from:Vector2,to:Vector2,tint:Color,width:float)->void:
+	var start:=project_point(from)
+	var target:=project_point(to)
+	var area:=viewport_region()
+	var points:=PackedVector2Array()
+	if area.has_point(start): points.append(start)
+	if area.has_point(target): points.append(target)
+	var corners:=[area.position,Vector2(area.end.x,area.position.y),area.end,Vector2(area.position.x,area.end.y)]
+	for i in range(4):
+		var hit:Variant=Geometry2D.segment_intersects_segment(start,target,corners[i],corners[(i+1)%4])
+		if hit is Vector2 and not points.has(hit): points.append(hit)
+	if points.size()>=2: draw_line(points[0],points[1],tint,width,true)
+
+func marker(point:Vector2,caption:String,tint:Color,radius:float)->void:
+	var at:=project_point(point)
+	if not viewport_region().grow(-2.).has_point(at): return
+	draw_circle(at,radius,tint)
+	if large and not caption.is_empty() and at.x<size.x-110.:
+		draw_string(ThemeDB.fallback_font,at+Vector2(5,-5),caption,HORIZONTAL_ALIGNMENT_LEFT,-1.,12,tint)
+
+func _draw()->void:
+	draw_rect(Rect2(Vector2.ZERO,size),Color("#101b29f4"))
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#40868e"),false,1.3)
-	var font:=ThemeDB.fallback_font
-	draw_string(font,Vector2(12,19),"CITY MAP  /  M CLOSE" if large else MAP.NAMES.get(zone,"Transit Link"),HORIZONTAL_ALIGNMENT_LEFT,-1.,16 if large else 13,Color("#a3f5dd"))
+	var title: String="CITY MAP" if large else MAP.NAMES.get(zone,WIDE.DISTRICTS.get(zone,"Transit Link"))
+	draw_string(ThemeDB.fallback_font,Vector2(12,22),title,HORIZONTAL_ALIGNMENT_LEFT,-1.,16 if large else 13,Color("#a3f5dd"))
+	map_rect(WIDE.BOUNDS,Color("#1c2c37"))
+	for key in visits:
+		var fields:=String(key).split(",")
+		if fields.size()==2:
+			map_rect(WIDE.cell_rect(Vector2i(fields[0].to_int(),fields[1].to_int()),chunk_side),Color("#354d4d"))
+	map_rect(Rect2(WIDE.BOUNDS.position.x,WIDE.RIVER_SOUTH,WIDE.BOUNDS.size.x,WIDE.RIVER_NORTH-WIDE.RIVER_SOUTH),Color("#1c4760"))
 	var flags:={&"relay":1,&"market":2,&"residential":4}
 	for id in MAP.AREAS:
-		var box:=region_box(MAP.AREAS[id])
 		var known:bool=(discovered & flags[id])!=0
-		draw_rect(box,Color("#253d4c") if known else Color("#172735"))
-		draw_rect(box,Color("#47768a") if known else Color("#3b4d5b"),false,1.)
-		if large: draw_string(font,box.position+Vector2(7,17),MAP.NAMES[id],HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("#f3d3ae"))
+		map_rect(MAP.AREAS[id],Color("#304652") if known else Color("#22343e"))
+		map_rect(MAP.AREAS[id],Color("#54848b"),true)
+		if zoom>=2. or not large:
+			marker(MAP.AREAS[id].get_center(),MAP.NAMES[id],Color("#d4bda4"),1.2)
 	for line in MAP.ROADS:
-		for segment in range(line.size()-1):
-			draw_line(project_point(line[segment]),project_point(line[segment+1]),Color("#567587"),4. if large else 1.8,true)
-	for location in MAP.POINTS:
-		var point:Vector2=MAP.POINTS[location]
-		var id:=MAP.area_for(point)
-		if (discovered & flags.get(id,0))==0: continue
-		var at:=project_point(point)
-		draw_circle(at,3.2 if large else 2.,Color("#ffce91"))
-		if large: draw_string(font,at+Vector2(5,-5),location,HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#b8cedd"))
-	if large:
-		for location in MAP.FUTURE:
-			var at:=project_point(MAP.FUTURE[location])
-			draw_circle(at,4.,Color("#c47d72"),false,1.4)
-			draw_string(font,at+Vector2(-11,-8),location,HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#e3a99a"))
-		draw_string(font,Vector2(14,size.y-8),"●  POINT OF INTEREST      ◇  OBJECTIVE      ○  SEALED ROUTE",HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#cee4ef"))
-	if goal!=Vector3.ZERO:
-		draw_circle(project_point(Vector2(goal.x,goal.z)),5. if large else 3.,Color("#ecb876"),false,1.2)
+		for index in range(line.size()-1):
+			road(line[index],line[index+1],Color("#65818b"),2.)
+	for x:float in WIDE.BRIDGES:
+		road(Vector2(x,73),Vector2(x,WIDE.BOUNDS.end.y),Color("#80a1ab"),2.5)
+		road(Vector2(x,WIDE.RIVER_SOUTH),Vector2(x,WIDE.RIVER_NORTH),Color("#a7e6d4"),4.2)
+	for z in [137.,329.,521.]:
+		road(Vector2(WIDE.BOUNDS.position.x,z),Vector2(WIDE.BOUNDS.end.x,z),Color("#638088"),2.)
+	road(Vector2(-34.,38.),Vector2(-34.,137.),Color("#668b8e"),1.95)
+	for point in MAP.POINTS:
+		if zoom>=2. or not large: marker(MAP.POINTS[point],point,Color("#ffce91"),2.)
+	for id in WIDE.HUBS:
+		var site:Dictionary=WIDE.HUBS[id]
+		var at:Vector3=site.door
+		var checkpoint:Vector3=site.checkpoint
+		marker(Vector2(at.x,at.z),site.name,Color("#f4ca94"),3.1)
+		if zoom>=2.: marker(Vector2(checkpoint.x,checkpoint.z),"Recovery station",Color("#97f4c4"),2.0)
+	if large and zoom<2.:
+		marker(Vector2(-170,155),"SOUTH GRID",Color("#a8c5ce"),1.4)
+		marker(Vector2(235,295),"FREIGHT BELT",Color("#a8c5ce"),1.4)
+		marker(Vector2(-220,426),"FLOODLINE",Color("#a8c5ce"),1.4)
+		marker(Vector2(70,632),"GLASSLINE CORRIDOR",Color("#a8c5ce"),1.4)
+		marker(Vector2(-91,859),"ASHWOOD OUTSKIRTS",Color("#a8c5ce"),1.4)
+	if goal!=Vector3.ZERO: marker(Vector2(goal.x,goal.z),"Objective",Color("#f2bf76"),4.)
+	if waypoint.is_finite():
+		var pin_distance:=roundi(Vector2(player.x,player.z).distance_to(waypoint))
+		marker(waypoint,"Pin · %d m" % pin_distance,Color("#b8a7fa"),4.8)
 	var here:=project_point(Vector2(player.x,player.z))
-	var forward:=Vector2(-sin(heading),cos(heading))
-	var tip:=PackedVector2Array([here+forward*8.,here+forward.rotated(2.4)*5.5,here+forward.rotated(-2.4)*5.5])
-	draw_colored_polygon(tip,Color("#5bf8de"))
+	if viewport_region().has_point(here):
+		var forward:=Vector2(-sin(heading),cos(heading))
+		draw_colored_polygon(PackedVector2Array([here+forward*8.,here+forward.rotated(2.4)*5.5,here+forward.rotated(-2.4)*5.5]),Color("#5bf8de"))
+	if large: draw_string(ThemeDB.fallback_font,Vector2(12,size.y-8.),"Drag to pan · Scroll or +/− to zoom · Click to pin · Right-click to clear",HORIZONTAL_ALIGNMENT_LEFT,-1.,13,Color("#cee4ef"))

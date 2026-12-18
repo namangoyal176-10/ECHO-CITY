@@ -97,3 +97,13 @@ They reuse the existing trim atlases.
 https://quaternius.com/packs/modularscifimegakit.html
 
 Robot Alert and Drone Scan are original synthetic sounds from tools/author_audio.py.
+
+Phase 3G additions
+
+Pine Default A from the Nature Kit 2.1 by Kenney, licensed CC0 1.0 for use
+and redistribution, including in commercial projects. The original model is
+instanced in Ashwood and the canal margins. See expanse/Kenney-Nature-LICENSE.txt.
+Original source: https://kenney.nl/assets/nature-kit
+Package mirror: https://github.com/WaviestSun/atelier-packs/releases/tag/packs-2
+Verified archive SHA-256:
+fa7974a0d342bfe63c38664ba9f8ec1a4aab8ea25f099bdc56870e33588c4d9d

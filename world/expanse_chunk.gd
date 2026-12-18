@@ -1,0 +1,102 @@
+extends "res://world/district_geometry.gd"
+
+const MAP=preload("res://world/expanse_layout.gd")
+const FOUNDATION=preload("res://world/expanse_foundation.gd")
+var cell:Vector2i
+var rect:Rect2
+var entries:Array[Dictionary]=[]
+var key:String
+var job:=0
+var tree:Mesh
+var props:Array[Vector3]=[]
+var reserve_at:=Vector3.INF
+
+func prepare(owner_city:Node3D,coordinate:Vector2i,side:float,tree_mesh:Mesh)->void:
+	city=owner_city
+	cell=coordinate
+	key=MAP.cell_name(cell)
+	rect=MAP.cell_rect(cell,side)
+	reserve_at=MAP.field_site(cell,side)
+	entries=MAP.parcels(cell,side)
+	tree=tree_mesh
+	name="Chunk_%s_%s" % [cell.x,cell.y]
+
+func step_build()->bool:
+	if job==0: build_street()
+	elif job<=entries.size(): build_parcel(entries[job-1])
+	else:
+		plant_groves()
+		if reserve_at.is_finite(): build_field_site()
+		return true
+	job+=1
+	return false
+
+func build_street()->void:
+	var anchor:=rect.get_center()
+	var water:=not MAP.land_at(anchor)
+	if water: return
+	var start:=rect.position
+	var width:=rect.size.x
+	var depth:=rect.size.y
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=MAP.seed_for(cell)
+	var stripes:Array[Transform3D]=[]
+	if absf(start.x-3.25)<.1 or absf(start.x-195.25)<.1:
+		for index in range(3,int(depth),8):
+			var position_mark:=Vector3(start.x,.035,start.y+float(index))
+			stripes.append(Transform3D(Basis.IDENTITY.scaled(Vector3(.14,.018,3.9)),position_mark))
+	if cell.x%2==0 and cell.y%2==0:
+		var paved:=Vector3(start.x+width*.5,.014,start.y+2.2)
+		block(paved,Vector3(width,.023,4.5),"road",false)
+		var at:=paved+Vector3(width*.22,0,3.3)
+		streetlamp(at)
+		if not MAP.reserve(Vector2(at.x,at.z)): planted_seat(at+Vector3(-3.,-.008,2.7))
+	if not stripes.is_empty():
+		var mark:=BoxMesh.new()
+		mark.size=Vector3.ONE
+		mark.material=city.materials.paint
+		FOUNDATION.batch(self,mark,stripes)
+
+func build_parcel(parcel:Dictionary)->void:
+	var at:Vector2=parcel.at
+	var variant:int=parcel.variant
+	if parcel.type==&"grove":
+		props.append(Vector3(at.x,0,at.y))
+		return
+	var ht:float=parcel.height
+	var center:=Vector3(at.x,0,at.y)
+	var district:=MAP.area_for(at)
+	if district in [&"freightbelt",&"riverfront"] and variant<3:
+		var size:=Vector3(9.0+variant*1.9,ht,7.4)
+		block(center+Vector3.UP*ht*.5,size,"conduit")
+		prop("basemodule_garage",center+Vector3(0,ht*.43,-size.z*.49),Vector3(size.x*.83,ht*.79,1.22),PI)
+		prop("containers_C",center+Vector3(0,.70,-size.z*.68),Vector3(3.6,1.4,1.41),.06)
+	elif variant==3 or district==&"researchbelt":
+		tower(center,6.9+variant*.68,ht+3.0,7.75,false)
+	else:
+		var angle:=PI*.5 if variant==2 else PI
+		var size:=Vector3(8.6+float(variant),ht,6.3)
+		block(center+Vector3.UP*ht*.5,size,"plaster")
+		prop("district_facade",center+Vector3(0,ht*.51,-size.z*.49),Vector3(size.x,ht,1.28),angle)
+		prop("Prop_Vent_Big",center+Vector3(1,ht+.26,0),Vector3(2.3,.54,1.08))
+
+func plant_groves()->void:
+	if tree==null or props.is_empty(): return
+	var transforms:Array[Transform3D]=[]
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=MAP.seed_for(cell)+515
+	for trunk in props:
+		for index in range(5):
+			var size:=rng.randf_range(3.0,7.6)
+			var at:=trunk+Vector3(rng.randf_range(-5.,5.),0,rng.randf_range(-5.,5.))
+			transforms.append(Transform3D(Basis(Vector3.UP,rng.randf_range(0.,TAU)).scaled(Vector3.ONE*size),at))
+	FOUNDATION.batch(self,tree,transforms)
+
+
+func build_field_site()->void:
+	prop("Prop_Chest",reserve_at+Vector3.UP*.43,Vector3(.95,.86,.72),.15)
+	block(reserve_at+Vector3.UP*.40,Vector3(.91,.79,.67),"steel")
+	prop("Prop_AccessPoint",reserve_at+Vector3(0,.83,1.14),Vector3(.59,1.66,.53),PI)
+	sign_at("FIELD RESERVE",reserve_at+Vector3(0,1.64,.26),PI,Color("#eda778"))
+	if cell.y%2==0:
+		crash_vehicle("cyberpunk-motorcycle",reserve_at+Vector3(2.86,0,3.09),Vector3(.87,1.22,2.15),.58)

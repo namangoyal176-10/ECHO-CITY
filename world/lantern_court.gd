@@ -16,7 +16,8 @@ func prepare(owner_city:Node3D) -> void:
 	for x in range(-58,-17,3): stripe(Rect2(x,31.98,1.65,.09))
 	for index in range(6): stripe(Rect2(-36.6+index*.88,15.6,.4,1.26))
 	wall_z(.19,-60,-16)
-	wall_z(39.8,-60,-16)
+	wall_z(39.8,-60,-41.2)
+	wall_z(39.8,-26.8,-16)
 	wall_x(-59.8,0,40)
 	wall_x(-16.18,0,4.08)
 	wall_x(-16.18,8.12,29.61)
@@ -41,7 +42,6 @@ func dress_streets() -> void:
 	crash_vehicle("interceptor",Vector3(-32.65,.02,22.3),Vector3(1.99,1.44,4.25),.07)
 	prop("Prop_Computer",MAP.HOME_CHECKPOINT+Vector3(.80,.52,0),Vector3(.55,1.27,.47))
 	sign_at("LANTERN STATION / CHECKPOINT",Vector3(-35,2.22,13.58))
-	place_rooftop_skyline(Vector3(-44.5,0,47.),"amber")
 
 func build_interiors() -> void:
 	build_apartment()

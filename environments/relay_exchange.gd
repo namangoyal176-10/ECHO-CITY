@@ -38,11 +38,11 @@ func finish(key: String, tint: Color, roughness: float, metal := 0.0, maps := ""
 	materials[key] = material
 
 func block(at: Vector3, dimensions: Vector3, surface: String, solid := false, parent: Node3D = self) -> MeshInstance3D:
-	if not block_meshes.has(dimensions):
-		var cached:=BoxMesh.new()
-		cached.size=dimensions
-		block_meshes[dimensions]=cached
-	var geometry:BoxMesh=block_meshes[dimensions]
+	var geometry:BoxMesh=block_meshes.get(dimensions)
+	if geometry==null:
+		geometry=BoxMesh.new()
+		geometry.size=dimensions
+		if block_meshes.size()<384: block_meshes[dimensions]=geometry
 	var mesh := MeshInstance3D.new()
 	mesh.mesh = geometry
 	mesh.material_override = materials[surface]

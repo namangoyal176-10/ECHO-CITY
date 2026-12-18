@@ -13,6 +13,9 @@ const HUD=preload("res://ui/showcase_hud.gd")
 const INPUT=preload("res://input/control_bindings.gd")
 const ARMORY=preload("res://weapons/energy_armory.gd")
 const BLACKOUT=preload("res://missions/operation_blackout.gd")
+const WIDE=preload("res://world/expanse_layout.gd")
+const WIDE_STREAM=preload("res://world/expanse_stream.gd")
+const WIDE_STATE=preload("res://world/expanse_state.gd")
 const CITY=preload("res://world/city_layout.gd")
 const STREAM=preload("res://world/district_stream.gd")
 const CITY_PROGRESS=preload("res://world/district_progress.gd")
@@ -35,6 +38,25 @@ var streamer:Node3D
 var weather:Node3D
 var city_progress:=CITY_PROGRESS.new()
 var zone:=&"relay"
+var wide:Node3D
+var wide_state:=WIDE_STATE.new()
+var wide_smoke:=false
+var wide_frames:=0
+var wide_stage:=0
+var wide_tunnel_depth:=0.
+var wide_tunnel_step:=0
+var wide_enemy_saved:=false
+var wide_annex_step:=0
+var wide_pump_walk:=false
+var wide_annex_walk:=false
+var wide_crossed:=false
+var wide_floor_faults:=0
+var wide_room_verified:=false
+var wide_checkpoint_verified:=false
+var wide_profile:=false
+var wide_profile_leg:=0
+var west_smoke:=false
+var capture_expanse:=false
 var city_smoke:=false
 var city_step:=0
 var city_frames:=0
@@ -106,15 +128,19 @@ func _ready() -> void:
 	combat_smoke="--combat-smoke" in args
 	district_smoke="--district-smoke" in args
 	city_smoke="--city-smoke" in args
+	wide_smoke="--wide-smoke" in args
+	west_smoke="--west-link-smoke" in args
+	wide_profile="--wide-profile" in args
 	trace_smoke="--trace-smoke" in args
 	practice_smoke="--practice-smoke" in args
 	enemy_practice_smoke="--enemy-practice-smoke" in args
 	enemy_practice="--enemy-practice" in args or enemy_practice_smoke
 	practice="--practice" in args or practice_smoke or enemy_practice
-	smoke="--smoke" in args or "--benchmark" in args or combat_smoke or district_smoke or practice_smoke or city_smoke or trace_smoke or enemy_practice_smoke
+	smoke="--smoke" in args or "--benchmark" in args or combat_smoke or district_smoke or practice_smoke or city_smoke or trace_smoke or enemy_practice_smoke or wide_smoke or west_smoke
 	benchmark="--benchmark" in args
 	capture_city="--city-review" in args
-	capture_mode="--review-capture" in args or capture_city
+	capture_expanse="--expanse-review" in args
+	capture_mode="--review-capture" in args or capture_city or capture_expanse
 	save_enabled=not (smoke or capture_mode or practice)
 	config=save.read() if save_enabled else ConfigFile.new()
 	choices={
@@ -127,11 +153,15 @@ func _ready() -> void:
 	build_exchange()
 	supply_gate=DISTRICT.build(self)
 	city_progress.load_progress(config)
+	wide_state.restore(config)
 	signal_trace.restore(config)
 	streamer=STREAM.new()
 	add_child(streamer)
 	streamer.install(self)
 	if "--threaded-city" in args: streamer.use_threads=true
+	wide=WIDE_STREAM.new()
+	add_child(wide)
+	if not practice: wide.install(self,wide_state,"--threaded-city" in args)
 	weather=WEATHER.new()
 	add_child(weather)
 	weather.bind(environment,sun,materials.road)
@@ -146,9 +176,12 @@ func _ready() -> void:
 	hud.settings(choices)
 	hud.action_requested.connect(request_action)
 	hud.option_changed.connect(set_option)
+	hud.city_map.waypoint_changed.connect(set_waypoint)
 	runner=RUNNER.new()
-	runner.position=PRACTICE_SPAWN if practice else CITY_PROGRESS.CHECKPOINTS[city_progress.checkpoint] if config.has_section("City") or bool(config.get_value("Exploration","UplinkCheckpoint",false)) else SPAWN
-	if not practice: streamer.ready_at(city_progress.checkpoint,runner.position)
+	runner.position=spawn_position()
+	if not practice:
+		if wide_state.checkpoint!=&"": wide.build_hub(wide_state.checkpoint)
+		else: streamer.ready_at(city_progress.checkpoint,runner.position)
 	runner.automated=smoke or capture_mode
 	runner.sensitivity=clampf(choices[&"Sensitivity"],.25,2.25)
 	runner.hud_touch=hud
@@ -233,6 +266,7 @@ func request_action(action: StringName) -> void:
 		&"field_cell": use_field_cell()
 
 func toggle_settings() -> void:
+	if hud.city_map.large: toggle_city_map()
 	hud.panel.visible=not hud.panel.visible
 	if hud.touch_row!=null: hud.touch_row.visible=not hud.panel.visible
 	runner.automated=hud.panel.visible
@@ -250,6 +284,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_settings()
 	elif event.is_action_pressed("pause"):
 		if hud.panel.visible: toggle_settings()
+		elif hud.city_map.large: toggle_city_map()
 		else: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed("map"):
 		toggle_city_map()
@@ -263,7 +298,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		cycle_practice_robot()
 	elif event.is_action_pressed("fullscreen"):
 		toggle_fullscreen()
-	elif not hud.panel.visible:
+	elif not hud.panel.visible and not hud.city_map.large:
 		if event.is_action_pressed("reload"): reload_weapon()
 		if event is InputEventKey and event.pressed and not event.echo:
 			match event.physical_keycode:
@@ -276,7 +311,62 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not armory.equipped: hud.flash("Armory locked · follow the mission to collect ECHO-X1")
 
 func toggle_city_map() -> void:
-	if not hud.panel.visible: hud.city_map.set_mode(not hud.city_map.large)
+	if hud.panel.visible: return
+	var opened:bool=not hud.city_map.large
+	hud.city_map.set_mode(opened)
+	runner.command=Vector2.ZERO
+	runner.touch_move=-1
+	runner.touch_look=-1
+	runner.touch_vector=Vector2.ZERO
+	runner.automated=opened or smoke or capture_mode
+	runner.set_physics_process(not opened)
+	if not OS.has_feature("mobile"):
+		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if opened else Input.MOUSE_MODE_CAPTURED
+
+func set_waypoint(point:Vector2)->void:
+	if practice: return
+	if point.is_finite() and not CITY.valid(Vector3(point.x,0,point.y)) and not WIDE.valid(Vector3(point.x,0,point.y)):
+		hud.flash("Pin must be on land or a bridge")
+		return
+	wide_state.waypoint=point
+	save_wide()
+	hud.flash("Waypoint placed" if point.is_finite() else "Waypoint cleared")
+
+func spawn_position()->Vector3:
+	if practice: return PRACTICE_SPAWN
+	if wide_state.checkpoint!=&"": return WIDE.HUBS[wide_state.checkpoint].checkpoint
+	if config.has_section("City") or bool(config.get_value("Exploration","UplinkCheckpoint",false)) or checkpoint_reached or city_progress.checkpoint!=&"relay":
+		return CITY_PROGRESS.CHECKPOINTS[city_progress.checkpoint]
+	return SPAWN
+
+func save_wide()->void:
+	wide_state.record(config)
+	if save_enabled and save.write(config)!=OK: push_warning("Could not write the district exploration save.")
+
+func interact_wide(at:Vector3)->void:
+	var result:=wide_state.use(at)
+	if result==&"":
+		var cell:StringName=wide.field_near(at)
+		if cell==&"": return
+		wide_state.fields[cell]=true
+		result=&"reward"
+	var active_hub:=wide_state.hub_at(at)
+	match result:
+		&"checkpoint":
+			integrity=100
+			hud.flash("District checkpoint recorded")
+		&"entry":
+			var notes:={&"freight":"Dispatch: relief containers never reached the shelter. Reserve room released.",
+				&"floodline":"Pump log: crews kept the bridges open through the blackout. Reserve room released.",
+				&"glassline":"Annex log: a field team diverted spare power into the shelter buses. Reserve room released."}
+			hud.flash(notes[active_hub])
+		&"reward":
+			armory.refill()
+			integrity=100
+			inventory.pulse_cells=INVENTORY.MAX_CELLS if mission.phase==MISSION.Phase.COMPLETE else 3
+			hud.flash("Reserve recovered · integrity, ammunition and suit energy restored")
+	audio.play_at(&"reward",at)
+	save_wide()
 
 func cycle_weather() -> void:
 	weather.mode=(weather.mode+1)%3
@@ -291,15 +381,22 @@ func save_city() -> void:
 func update_city(dt:float) -> void:
 	if practice: return
 	streamer.update(runner.position,dt)
-	var current:=CITY.area_for(Vector2(runner.position.x,runner.position.z))
+	wide.update(runner.position,dt)
+	if wide.visits_dirty:
+		wide.visits_dirty=false
+		save_wide()
+	var point:=Vector2(runner.position.x,runner.position.z)
+	var current:=CITY.area_for(point)
+	if current==&"": current=WIDE.area_for(point)
 	if current!=&"" and current!=zone:
 		zone=current
-		if city_progress.discover(zone):
+		if not CITY.AREAS.has(zone): hud.flash(WIDE.DISTRICTS[zone])
+		elif city_progress.discover(zone):
 			save_city()
 			hud.flash(CITY.NAMES[zone]+" discovered")
 	var inside:=is_interior(runner.position)
 	runner.camera_indoor=inside
-	weather.tick(dt,runner.position,lighting_quality,inside)
+	weather.tick(dt,runner.position,lighting_quality,inside,not CITY.AREAS.has(zone))
 	audio.set_world(zone,weather.mode,inside,dt)
 	for id in streamer.active:
 		var section:Node3D=streamer.active[id]
@@ -334,6 +431,7 @@ func create_roof_patrol(section:Node3D) -> void:
 	section.roof_guard=drone
 
 func is_interior(at:Vector3) -> bool:
+	if not CITY.AREAS.has(zone) and wide.is_inside(at): return true
 	if absf(at.x)<3.7 and at.z< -5.1 and at.z> -14.9 and at.y<3.3: return true
 	if not streamer.active.has(zone): return false
 	if at.y<-.48: return true
@@ -361,6 +459,8 @@ func interact_city(at:Vector3) -> bool:
 	match result:
 		&"checkpoint":
 			integrity=100
+			wide_state.checkpoint=&""
+			save_wide()
 			hud.flash("Checkpoint recorded")
 		&"advance": hud.flash(city_progress.objective(zone))
 		&"reward":
@@ -386,6 +486,7 @@ func unlock_armory(preferred := 0) -> void:
 func active_robot(robot:Node3D) -> bool:
 	if not is_instance_valid(robot) or robot.defeated or not robot.is_inside_tree() or robot.process_mode==Node.PROCESS_MODE_DISABLED: return false
 	if practice: return robot==sentinel
+	if not CITY.AREAS.has(zone): return robot in wide.bots.values()
 	if zone==&"relay": return robot==guard or robot==sentinel
 	if not streamer.active.has(zone): return false
 	var section:Node3D=streamer.active[zone]
@@ -457,6 +558,12 @@ func use_field_cell() -> void:
 func map_goal() -> Vector3:
 	if practice: return Vector3.ZERO
 	if signal_trace.tracked and signal_trace.goal()!=Vector3.ZERO: return signal_trace.goal()
+	if not CITY.AREAS.has(zone):
+		var hub:=wide_state.hub_at(runner.position)
+		if hub==&"": return Vector3.ZERO
+		var phase:=int(wide_state.hubs.get(hub,0))
+		if phase>=2: return Vector3.ZERO
+		return WIDE.HUBS[hub].terminal if phase==0 else WIDE.HUBS[hub].reward
 	if zone!=&"relay": return city_progress.destinations(zone)
 	if mission.phase!=MISSION.Phase.COMPLETE:
 		return [MISSION.DESK,MISSION.CACHE,guard.position,MISSION.OUTSIDE][mission.phase]
@@ -526,9 +633,11 @@ func interact_district(at: Vector3) -> bool:
 		armory.refill()
 		inventory.pulse_cells=INVENTORY.MAX_CELLS if mission.phase==MISSION.Phase.COMPLETE else 3
 		hud.flash("Maintenance cache recovered · pulse cells and energy reserves refilled")
-	elif at.distance_to(DISTRICT.UPLINK)<1.45 and (not checkpoint_reached or city_progress.checkpoint!=&"relay"):
+	elif at.distance_to(DISTRICT.UPLINK)<1.45 and (not checkpoint_reached or city_progress.checkpoint!=&"relay" or wide_state.checkpoint!=&""):
 		checkpoint_reached=true
 		city_progress.checkpoint=&"relay"
+		wide_state.checkpoint=&""
+		save_wide()
 		save_city()
 		hud.flash("Safehouse checkpoint recorded")
 	else:
@@ -541,12 +650,13 @@ func district_prompt(at: Vector3) -> String:
 	if practice: return ""
 	if not found_dispatch and at.distance_to(DISTRICT.ROOF_RELAY)<1.27: return "Read the night shift dispatch"
 	if found_dispatch and not found_supply and at.distance_to(DISTRICT.SUPPLY_CACHE)<1.35: return "Recover maintenance supplies"
-	if (not checkpoint_reached or city_progress.checkpoint!=&"relay") and at.distance_to(DISTRICT.UPLINK)<1.45: return "Activate safehouse checkpoint"
+	if (not checkpoint_reached or city_progress.checkpoint!=&"relay" or wide_state.checkpoint!=&"") and at.distance_to(DISTRICT.UPLINK)<1.45: return "Activate safehouse checkpoint"
 	return ""
 
 func recover_player(message: String) -> void:
-	runner.position=PRACTICE_SPAWN if practice else CITY_PROGRESS.CHECKPOINTS[city_progress.checkpoint] if checkpoint_reached or city_progress.checkpoint!=&"relay" else SPAWN
-	if not practice: streamer.ready_at(city_progress.checkpoint,runner.position)
+	if not practice and wide_state.checkpoint!=&"": wide.build_hub(wide_state.checkpoint)
+	runner.position=spawn_position()
+	if not practice and wide_state.checkpoint==&"": streamer.ready_at(city_progress.checkpoint,runner.position)
 	runner.velocity=Vector3.ZERO
 	runner.yaw=0.
 	runner.command=Vector2.ZERO
@@ -620,6 +730,9 @@ func interact() -> void:
 		audio.play_at(&"reward",runner.position)
 		hud.flash(recovered)
 		return
+	if not CITY.AREAS.has(zone):
+		interact_wide(at)
+		return
 	if zone!=&"relay":
 		interact_city(at)
 		return
@@ -671,7 +784,9 @@ func interact() -> void:
 func fire() -> bool:
 	if pulse_cooldown>0. or inventory.pulse_cells<=0: return false
 	var receiver:=sentinel if sentinel!=null and not sentinel.defeated and (practice or blackout.phase==BLACKOUT.Phase.SENTINEL) else guard
-	if zone!=&"relay" and streamer.active.has(zone):
+	if not CITY.AREAS.has(zone):
+		receiver=wide.closest_robot(runner.position)
+	elif zone!=&"relay" and streamer.active.has(zone):
 		var section:Node3D=streamer.active[zone]
 		receiver=section.roof_guard if runner.position.y>2.90 and section.roof_guard!=null else section.local_guard
 	if receiver==null: return false
@@ -696,6 +811,9 @@ func fire() -> bool:
 	return true
 
 func encounter_state() -> int:
+	if not CITY.AREAS.has(zone):
+		var nearby:Node3D=wide.closest_robot(runner.position)
+		return nearby.state if nearby!=null else WATCHER.State.PATROL
 	if zone!=&"relay":
 		var section:Node3D=streamer.active.get(zone)
 		if section!=null:
@@ -730,7 +848,7 @@ func _physics_process(dt: float) -> void:
 	entrance_open=step_door(bulkhead,dt,entrance_open)
 	exit_open=step_door(service_door,dt,exit_open)
 	supply_gate.position.y=move_toward(supply_gate.position.y,2.3 if found_dispatch else 0.,dt*2.65)
-	if not capture_mode and not hud.panel.visible:
+	if not capture_mode and not hud.panel.visible and not hud.city_map.large:
 		update_city(dt)
 		if not practice and zone==&"relay": guard.step(dt,runner.global_position+Vector3.UP,.78 if runner.crouching else 0.)
 		if sentinel!=null and zone==&"relay":
@@ -748,11 +866,11 @@ func _physics_process(dt: float) -> void:
 		runner.weapon_pose=armory.recoil if armory.reload_left<=0. else .9
 		runner.reloading=armory.reload_left>0.
 		runner.weapon_slot=armory.slot
-		if runner.position.z>4.1 and absf(runner.position.x+.8)<2.4 and integrity<100 and Engine.get_physics_frames()%30==0:
+		if zone==&"relay" and runner.position.z>4.1 and absf(runner.position.x+.8)<2.4 and integrity<100 and Engine.get_physics_frames()%30==0:
 			integrity=mini(100,integrity+3)
 		if pulse_pending: fire()
 		if interaction_pending: interact()
-		if not CITY.valid(runner.position): recover_player("District perimeter · returned to checkpoint")
+		if not CITY.valid(runner.position) and not WIDE.valid(runner.position): recover_player("District perimeter · returned to checkpoint")
 	pulse_pending=false
 	shooting=false
 	interaction_pending=false
@@ -766,9 +884,19 @@ func _physics_process(dt: float) -> void:
 		map_overlay.zone=zone
 		map_overlay.discovered=city_progress.discovered
 		map_overlay.goal=map_goal()
+		map_overlay.waypoint=wide_state.waypoint
+		map_overlay.visits=wide_state.visited
+		map_overlay.chunk_side=wide.chunk_size
 		map_overlay.visible=not hud.panel.visible
 		map_overlay.queue_redraw()
-		if zone!=&"relay": hud.objective.text=city_progress.objective(zone)
+		if not CITY.AREAS.has(zone):
+			var site:=wide_state.hub_at(runner.position)
+			if site==&"": hud.objective.text=WIDE.DISTRICTS[zone]+" · Follow signed roads to the next service station."
+			else:
+				var phase:=int(wide_state.hubs.get(site,0))
+				var phrases:=["Read the local dispatch.","Recover the reserve.","Reserve secured."]
+				hud.objective.text=WIDE.HUBS[site].name+" · "+phrases[phase]
+		elif zone!=&"relay": hud.objective.text=city_progress.objective(zone)
 		if not practice and signal_trace.tracked:
 			hud.objective.text=SIGNAL_TRACE.TEXT[signal_trace.stage]
 		var destination:=map_goal()
@@ -784,7 +912,7 @@ func _physics_process(dt: float) -> void:
 			WATCHER.State.DISRUPTED:"ROBOT DISABLED"}
 		var warning_text:String="  /  "+sensor_label.get(detection,"CLEAR")
 		hud.status.text="INTEGRITY %d   /   PULSE %d   /   %d FPS%s" % [integrity,inventory.pulse_cells,Engine.get_frames_per_second(),warning_text]
-		hud.crosshair.visible=armory.equipped and not hud.panel.visible
+		hud.crosshair.visible=armory.equipped and not hud.panel.visible and not hud.city_map.large
 		hud.crosshair.modulate.a=1. if runner.aiming else .58
 		hud.health.value=integrity
 		hud.energy.value=float(inventory.pulse_cells)
@@ -798,12 +926,17 @@ func _physics_process(dt: float) -> void:
 		if text_now.is_empty(): text_now=district_prompt(at)
 		if text_now.is_empty() and inventory.pulse_cells==0 and runner.global_position.distance_to(MISSION.OUTSIDE)<1.75:
 			text_now="Recharge pulse cells"
-		if zone!=&"relay": text_now=city_progress.prompt(zone,at)
+		if not CITY.AREAS.has(zone):
+			text_now=wide_state.prompt(at)
+			if text_now.is_empty() and wide.field_near(at)!=&"": text_now="Recover field supplies"
+		elif zone!=&"relay": text_now=city_progress.prompt(zone,at)
 		var discovery:=signal_trace.prompt(at)
 		if not practice and not discovery.is_empty(): text_now=discovery
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
 	if smoke:
-		if enemy_practice_smoke: test_enemy_practice()
+		if wide_smoke: test_wide()
+		elif west_smoke: test_west_link()
+		elif enemy_practice_smoke: test_enemy_practice()
 		elif trace_smoke: test_signal_trace()
 		elif city_smoke: test_city()
 		elif district_smoke: test_district()
@@ -1206,9 +1339,183 @@ func test_signal_trace() -> void:
 				print("PHASE3F_TRACE completed=",trace_verified and returned," roof_round_trip=",returned," one_time_save=",trace_verified," ticks=",trace_frames)
 				get_tree().quit(0 if trace_verified and returned else 19)
 
+func test_wide()->void:
+	wide_frames+=1
+	if wide_frames>33000:
+		fail_wide("route timed out")
+		return
+	if wide_stage>0 and wide_stage<19 and runner.position.y<-.20 and not WIDE.UNDERPASS.has_point(Vector2(runner.position.x,runner.position.z)):
+		wide_floor_faults+=1
+	match wide_stage:
+		0:
+			streamer.ready_at(&"market",Vector3(3.25,0,65.))
+			runner.position=Vector3(3.25,.05,66.)
+			runner.velocity=Vector3.ZERO
+			wide_stage+=1
+		1:
+			if move_toward_point(Vector2(3.25,133.2),true):
+				wide_crossed=zone==&"southgrid"
+				wide_stage+=1
+		2:
+			if move_toward_point(Vector2(17.95,141.04),true):
+				var guard_at:Node3D=wide.bots.get(&"freight")
+				if guard_at!=null and not guard_at.defeated: guard_at.receive_energy(200,0.)
+				interact()
+				if wide_state.checkpoint==&"freight": wide_stage+=1
+		3:
+			if move_toward_point(Vector2(27.03,145.5)): wide_stage+=1
+		4:
+			if move_toward_point(Vector2(27.0,152.5)): wide_stage+=1
+		5:
+			if move_toward_point(Vector2(24.36,152.85)):
+				var region:Node3D=wide.hubs.get(&"freight")
+				if region==null or region.storage.collision_layer!=1:
+					fail_wide("reserve was not locked")
+					return
+				interact()
+				if int(wide_state.hubs.get(&"freight",0))==1: wide_stage+=1
+		6:
+			if move_toward_point(Vector2(31.8,156.04)): wide_stage+=1
+		7:
+			if move_toward_point(Vector2(34.9,156.09)):
+				interact()
+				interact()
+				if int(wide_state.hubs.get(&"freight",0))==2: wide_stage+=1
+		8:
+			if move_toward_point(Vector2(27.03,156.1)): wide_stage+=1
+		9:
+			if move_toward_point(Vector2(27.01,163.1)):
+				wide_room_verified=true
+				wide_stage+=1
+		10:
+			if move_toward_point(Vector2(3.25,166.),true): wide_stage+=1
+		11:
+			match wide_tunnel_step:
+				0:
+					if move_toward_point(Vector2(3.25,343.9),true): wide_tunnel_step+=1
+				1:
+					if move_toward_point(Vector2(-40.0,344.35),true): wide_tunnel_step+=1
+				2:
+					wide_tunnel_depth=minf(wide_tunnel_depth,runner.position.y)
+					if move_toward_point(Vector2(-40.0,385.0),true): wide_tunnel_step+=1
+				3:
+					if move_toward_point(Vector2(-22.94,379.25)): wide_tunnel_step+=1
+				4:
+					if move_toward_point(Vector2(-22.94,353.80),true):
+						wide_pump_walk=true
+						wide_tunnel_step+=1
+				5:
+					if move_toward_point(Vector2(3.25,355.04),true): wide_tunnel_step+=1
+				6:
+					if move_toward_point(Vector2(3.25,389.),true):
+						wide_enemy_saved=wide_state.encounters.get(&"freight",false) and not wide.bots.has(&"freight")
+						print("EXPANSE_PROGRESS bridge_south loads=",wide.loads," released=",wide.releases," ticks=",wide_frames)
+						wide_stage+=1
+		12:
+			if move_toward_point(Vector2(3.25,480.3),true):
+				wide_stage+=1
+		13:
+			if move_toward_point(Vector2(3.25,525.0),true): wide_stage+=1
+		14:
+			match wide_annex_step:
+				0:
+					if move_toward_point(Vector2(-25.15,535.06),true):
+						interact()
+						if wide_state.checkpoint==&"glassline":
+							wide_checkpoint_verified=true
+							wide_annex_step+=1
+				1:
+					if move_toward_point(Vector2(-38.02,540.74)): wide_annex_step+=1
+				2:
+					if move_toward_point(Vector2(-38.02,560.01),true):
+						wide_annex_walk=true
+						wide_stage=15 if wide_profile else 18
+		15:
+			if move_toward_point(Vector2(3.25,558.1),true): wide_stage+=1
+		16:
+			if move_toward_point(Vector2(3.25,848.00),true):
+				print("EXPANSE_PROGRESS outskirts loads=",wide.loads," released=",wide.releases," ticks=",wide_frames)
+				wide_stage+=1
+		17:
+			if move_toward_point(Vector2(195.25,848.00),true): wide_stage+=1
+		18:
+			if wide_profile and wide_profile_leg<4:
+				var route:=[Vector2(195.25,380.),Vector2(195.25,848.),Vector2(3.25,848.),Vector2(3.25,482.)]
+				if move_toward_point(route[wide_profile_leg],true):
+					print("EXPANSE_PROGRESS lap=",wide_profile_leg+1," loads=",wide.loads," released=",wide.releases," resident=",wide.current.size()," nodes=",Performance.get_monitor(Performance.OBJECT_NODE_COUNT)," tracked_bytes=",OS.get_static_memory_usage()," ticks=",wide_frames)
+					wide_profile_leg+=1
+				return
+			set_waypoint(Vector2(3.25,480.0))
+			runner.position=Vector3(-788,-5,1300)
+			runner.velocity=Vector3.ZERO
+			wide_stage+=1
+		19:
+			if runner.position.distance_to(WIDE.HUBS.glassline.checkpoint)>.17 or recovery_count!=1:
+				fail_wide("checkpoint recovery failed")
+				return
+			var generated:=WIDE.parcels(Vector2i(4,9),wide.chunk_size)
+			var deterministic:bool=not generated.is_empty() and generated==WIDE.parcels(Vector2i(4,9),wide.chunk_size) and generated!=WIDE.parcels(Vector2i(4,10),wide.chunk_size)
+			var disk:=OS.get_temp_dir().path_join("echo3g-world-"+str(OS.get_process_id())+".cfg")
+			var stored:=WIDE_STATE.new()
+			var disk_ok:=save.write(config,disk)==OK
+			stored.restore(save.read(disk))
+			DirAccess.remove_absolute(disk)
+			var persisted:bool=disk_ok and stored.checkpoint==&"glassline" and int(stored.hubs.get(&"freight",0))==2 and stored.waypoint==Vector2(3.25,480.) and stored.visited.size()>4 and stored.encounters.get(&"freight",false)
+			hud.city_map.set_mode(true)
+			var origin:Vector2=hud.city_map.unproject(Vector2(110,114))
+			hud.city_map.magnify(2.,Vector2(110,114))
+			var map_ok:bool=hud.city_map.zoom>1. and hud.city_map.unproject(Vector2(110,114)).distance_to(origin)<.1
+			var success:bool=map_ok and wide_crossed and wide_room_verified and wide_checkpoint_verified and wide_pump_walk and wide_annex_walk and deterministic and persisted and wide_floor_faults==0 and wide_tunnel_depth< -2.2 and wide_enemy_saved and wide.releases>10 and wide.peak_active<=wide.ACTIVE_LIMIT
+			print("PHASE3G_EXPANSE completed=",success," ticks=",wide_frames," visits=",stored.visited.size()," loads=",wide.loads," releases=",wide.releases," peak=",wide.peak_active," floor_faults=",wide_floor_faults," culvert_depth=",wide_tunnel_depth," enemy_saved=",wide_enemy_saved," facilities=",wide_room_verified and wide_pump_walk and wide_annex_walk," build_peak_ms=",wide.build_peak_ms," update_peak_ms=",wide.update_peak_ms," latency_peak_ms=",wide.load_latency_peak_ms," persisted=",persisted," deterministic=",deterministic," map=",map_ok)
+			get_tree().quit(0 if success else 17)
+
+func test_west_link()->void:
+	wide_frames+=1
+	if wide_stage==0:
+		streamer.ready_at(&"residential",Vector3(-34.0,.05,35.))
+		runner.position=Vector3(-34.0,.05,36.0)
+		runner.velocity=Vector3.ZERO
+		wide_stage=1
+	else:
+		wide_floor_faults+=int(runner.position.y<-.18)
+		if move_toward_point(Vector2(-34.0,78.1),true):
+			var front_ok:=zone==&"southgrid"
+			wide_stage=2 if front_ok else 1
+		if wide_stage==2:
+			var good:=wide_floor_faults==0 and recovery_count==0
+			print("PHASE3G_WEST completed=",good," floor_faults=",wide_floor_faults," ticks=",wide_frames)
+			get_tree().quit(0 if good else 18)
+	if wide_frames>1300: fail_wide("Lantern path")
+
+func fail_wide(reason:String)->void:
+	push_error("Expanse: %s; step=%d position=%s visits=%d" % [reason,wide_stage,runner.position,wide_state.visited.size()])
+	get_tree().quit(17)
+
 func capture_review() -> void:
 	if DisplayServer.get_name()=="headless":
 		get_tree().quit(5)
+		return
+	if capture_expanse:
+		wide.build_hub(&"freight")
+		wide.build_hub(&"glassline")
+		var screens:Dictionary={
+			"freight":[Vector3(24.,.05,139.),PI+.10],
+			"floodline":[Vector3(3.6,.05,387.),PI],
+			"glassline":[Vector3(-32.,.05,535.),PI+.26],
+		}
+		var count:=0
+		for name:String in screens:
+			var start:Vector3=screens[name][0]
+			runner.position=start
+			runner.yaw=screens[name][1]
+			runner.pitch=-.10
+			for frame in range(55):
+				wide.update(start,1./60.)
+				await RenderingServer.frame_post_draw
+			var path:=OS.get_temp_dir().path_join("echo-city-phase3g-"+name+".png")
+			if get_viewport().get_texture().get_image().save_png(path)==OK: count+=1
+		print("EXPANSE_CAPTURE files=",count)
+		get_tree().quit(0 if count==3 else 5)
 		return
 	if capture_city:
 		var screenshots:={
