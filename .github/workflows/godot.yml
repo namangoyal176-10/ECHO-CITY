@@ -27,12 +27,12 @@ jobs:
           godot="$RUNNER_TEMP/Godot_v4.7-stable_linux.x86_64"
           "$godot" --headless --editor --path "$PWD" --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -qE 'SCRIPT ERROR|Failed to load' "$RUNNER_TEMP/import.log"; then exit 1; fi
-          modes=(smoke combat-smoke district-smoke practice-smoke city-smoke trace-smoke enemy-practice-smoke west-link-smoke wide-smoke)
-          assertions=(PHASE1_SMOKE PHASE2_SMOKE PHASE2B_DISTRICT PHASE2B_PRACTICE PHASE3_CITY PHASE3F_TRACE PHASE3F_RANGE PHASE3G_WEST PHASE3G_EXPANSE)
+          modes=(smoke combat-smoke district-smoke practice-smoke city-smoke trace-smoke enemy-practice-smoke west-link-smoke wide-smoke vehicle-range-smoke vehicle-smoke)
+          assertions=(PHASE1_SMOKE PHASE2_SMOKE PHASE2B_DISTRICT PHASE2B_PRACTICE PHASE3_CITY PHASE3F_TRACE PHASE3F_RANGE PHASE3G_WEST PHASE3G_EXPANSE PHASE3H_RANGE PHASE3H_VEHICLE)
           for index in "${!modes[@]}"; do
             mode="${modes[$index]}"
             args=("--$mode")
-            if [[ "$mode" == city-smoke || "$mode" == wide-smoke ]]; then args+=(--threaded-city); fi
+            if [[ "$mode" == city-smoke || "$mode" == wide-smoke || "$mode" == vehicle-smoke ]]; then args+=(--threaded-city); fi
             ticks=5300
             if [[ "$mode" == wide-smoke ]]; then ticks=12000; fi
             "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after "$ticks" -- "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/$mode.log"

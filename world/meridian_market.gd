@@ -6,9 +6,9 @@ const MAP=preload("res://world/city_layout.gd")
 func prepare(owner_city:Node3D) -> void:
 	setup(owner_city,Rect2(10,40,12,11))
 	deck(MAP.MARKET)
-	deck(Rect2(-.55,19,7.8,53.),"road",.014)
-	deck(Rect2(-16,29.6,40.,4.80),"road",.019)
-	deck(Rect2(-14,49.1,37.9,4.55),"road",.017)
+	road_overlay(Rect2(-.55,19,7.8,53.),.014)
+	road_overlay(Rect2(-16,29.6,40.,4.80),.019)
+	road_overlay(Rect2(-14,49.1,37.9,4.55),.017)
 	for z in range(21,73,3):
 		if z not in [30,33,51]: stripe(Rect2(3.21,z,.095,1.6))
 	for x in range(-14,23,3): stripe(Rect2(x,31.94,1.65,.10))

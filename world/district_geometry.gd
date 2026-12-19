@@ -33,6 +33,10 @@ func deck(rect:Rect2, finish:="pave", level:=0.) -> void:
 	var center:=rect.get_center()
 	block(Vector3(center.x,level-.15,center.y),Vector3(rect.size.x,.3,rect.size.y),finish)
 
+func road_overlay(rect:Rect2,level:float)->void:
+	var center:=rect.get_center()
+	block(Vector3(center.x,level-.009,center.y),Vector3(rect.size.x,.018,rect.size.y),"road",false)
+
 func stripe(rect:Rect2, finish:="paint") -> void:
 	var center:=rect.get_center()
 	block(Vector3(center.x,.012,center.y),Vector3(rect.size.x,.014,rect.size.y),finish,false)

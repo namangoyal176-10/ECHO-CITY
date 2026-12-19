@@ -13,6 +13,7 @@ const HUD=preload("res://ui/showcase_hud.gd")
 const INPUT=preload("res://input/control_bindings.gd")
 const ARMORY=preload("res://weapons/energy_armory.gd")
 const BLACKOUT=preload("res://missions/operation_blackout.gd")
+const FLEET=preload("res://vehicles/fleet.gd")
 const WIDE=preload("res://world/expanse_layout.gd")
 const WIDE_STREAM=preload("res://world/expanse_stream.gd")
 const WIDE_STATE=preload("res://world/expanse_state.gd")
@@ -37,6 +38,21 @@ var combat_smoke:=false
 var streamer:Node3D
 var weather:Node3D
 var city_progress:=CITY_PROGRESS.new()
+var fleet:Node3D
+var vehicle_practice:=false
+var vehicle_range_smoke:=false
+var vehicle_profile:=false
+var vehicle_smoke:=false
+var vehicle_ticks:=0
+var vehicle_step:=0
+var vehicle_measure:=0
+var vehicle_init_yaw:=0.
+var vehicle_suv_speed:=0.
+var test_vehicle_obstacles:Node3D
+var vehicle_top_speed:=0.
+var vehicle_bridge_speed:=0.
+var vehicle_floors:=0
+var vehicle_transit:=false
 var zone:=&"relay"
 var wide:Node3D
 var wide_state:=WIDE_STATE.new()
@@ -128,6 +144,10 @@ func _ready() -> void:
 	combat_smoke="--combat-smoke" in args
 	district_smoke="--district-smoke" in args
 	city_smoke="--city-smoke" in args
+	vehicle_smoke="--vehicle-smoke" in args
+	vehicle_range_smoke="--vehicle-range-smoke" in args
+	vehicle_profile="--vehicle-profile" in args
+	vehicle_practice="--vehicle-practice" in args or vehicle_range_smoke
 	wide_smoke="--wide-smoke" in args
 	west_smoke="--west-link-smoke" in args
 	wide_profile="--wide-profile" in args
@@ -136,12 +156,12 @@ func _ready() -> void:
 	enemy_practice_smoke="--enemy-practice-smoke" in args
 	enemy_practice="--enemy-practice" in args or enemy_practice_smoke
 	practice="--practice" in args or practice_smoke or enemy_practice
-	smoke="--smoke" in args or "--benchmark" in args or combat_smoke or district_smoke or practice_smoke or city_smoke or trace_smoke or enemy_practice_smoke or wide_smoke or west_smoke
+	smoke="--smoke" in args or "--benchmark" in args or combat_smoke or district_smoke or practice_smoke or city_smoke or trace_smoke or enemy_practice_smoke or wide_smoke or west_smoke or vehicle_smoke or vehicle_range_smoke
 	benchmark="--benchmark" in args
 	capture_city="--city-review" in args
 	capture_expanse="--expanse-review" in args
 	capture_mode="--review-capture" in args or capture_city or capture_expanse
-	save_enabled=not (smoke or capture_mode or practice)
+	save_enabled=not (smoke or capture_mode or practice or vehicle_practice)
 	config=save.read() if save_enabled else ConfigFile.new()
 	choices={
 		&"Music":float(config.get_value("Audio","Music",.55)),
@@ -186,6 +206,10 @@ func _ready() -> void:
 	runner.sensitivity=clampf(choices[&"Sensitivity"],.25,2.25)
 	runner.hud_touch=hud
 	add_child(runner)
+	fleet=FLEET.new()
+	add_child(fleet)
+	if not practice: fleet.install(self,runner,vehicle_practice,smoke or capture_mode)
+	if vehicle_practice: hud.flash("Vehicle practice · E boards · drive north to the Floodline bridges")
 	runner.footstep.connect(func():
 		audio.play_at(&"metal_step" if is_interior(runner.position) else &"footstep",runner.global_position)
 		var speed:=Vector2(runner.velocity.x,runner.velocity.z).length()
@@ -248,6 +272,10 @@ func set_option(option: StringName,value: float) -> void:
 	if save_enabled: save.write(config)
 
 func request_action(action: StringName) -> void:
+	if action==&"vehicle_recover":
+		if mounted(): fleet.recover()
+		return
+	if mounted() and action not in [&"settings",&"map",&"interact"]: return
 	match action:
 		&"jump": runner.request_jump()
 		&"crouch": runner.touch_crouch=not runner.touch_crouch
@@ -268,9 +296,10 @@ func request_action(action: StringName) -> void:
 func toggle_settings() -> void:
 	if hud.city_map.large: toggle_city_map()
 	hud.panel.visible=not hud.panel.visible
-	if hud.touch_row!=null: hud.touch_row.visible=not hud.panel.visible
-	runner.automated=hud.panel.visible
-	runner.set_physics_process(not hud.panel.visible)
+	if hud.panel.visible: audio.update_motor(0.,0.,false)
+	hud.set_vehicle_mode(mounted())
+	runner.automated=hud.panel.visible or smoke or capture_mode or mounted()
+	runner.set_physics_process(not hud.panel.visible and not mounted())
 	aiming_toggle=false
 	runner.command=Vector2.ZERO
 	runner.touch_move=-1
@@ -278,6 +307,13 @@ func toggle_settings() -> void:
 	runner.touch_vector=Vector2.ZERO
 	if not OS.has_feature("mobile"):
 		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if hud.panel.visible else Input.MOUSE_MODE_CAPTURED
+
+func mounted()->bool:
+	return is_instance_valid(fleet) and fleet.current!=null
+
+func _input(event:InputEvent)->void:
+	if mounted() and not hud.panel.visible and not hud.city_map.large:
+		fleet.ride_input(event,runner.sensitivity)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("settings"):
@@ -314,12 +350,14 @@ func toggle_city_map() -> void:
 	if hud.panel.visible: return
 	var opened:bool=not hud.city_map.large
 	hud.city_map.set_mode(opened)
+	if opened: audio.update_motor(0.,0.,false)
 	runner.command=Vector2.ZERO
 	runner.touch_move=-1
 	runner.touch_look=-1
 	runner.touch_vector=Vector2.ZERO
-	runner.automated=opened or smoke or capture_mode
-	runner.set_physics_process(not opened)
+	runner.automated=opened or smoke or capture_mode or mounted()
+	runner.set_physics_process(not opened and not mounted())
+	hud.set_vehicle_mode(mounted())
 	if not OS.has_feature("mobile"):
 		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if opened else Input.MOUSE_MODE_CAPTURED
 
@@ -333,6 +371,7 @@ func set_waypoint(point:Vector2)->void:
 	hud.flash("Waypoint placed" if point.is_finite() else "Waypoint cleared")
 
 func spawn_position()->Vector3:
+	if vehicle_practice: return FLEET.PRACTICE_START
 	if practice: return PRACTICE_SPAWN
 	if wide_state.checkpoint!=&"": return WIDE.HUBS[wide_state.checkpoint].checkpoint
 	if config.has_section("City") or bool(config.get_value("Exploration","UplinkCheckpoint",false)) or checkpoint_reached or city_progress.checkpoint!=&"relay":
@@ -380,8 +419,9 @@ func save_city() -> void:
 
 func update_city(dt:float) -> void:
 	if practice: return
-	streamer.update(runner.position,dt)
-	wide.update(runner.position,dt)
+	var velocity_at:Vector3=fleet.current.velocity if mounted() else Vector3.ZERO
+	streamer.update(runner.position,dt,velocity_at.length())
+	wide.update(runner.position,dt,velocity_at)
 	if wide.visits_dirty:
 		wide.visits_dirty=false
 		save_wide()
@@ -558,6 +598,7 @@ func use_field_cell() -> void:
 func map_goal() -> Vector3:
 	if practice: return Vector3.ZERO
 	if signal_trace.tracked and signal_trace.goal()!=Vector3.ZERO: return signal_trace.goal()
+	if is_instance_valid(fleet) and fleet.route_goal()!=Vector3.ZERO: return fleet.route_goal()
 	if not CITY.AREAS.has(zone):
 		var hub:=wide_state.hub_at(runner.position)
 		if hub==&"": return Vector3.ZERO
@@ -724,6 +765,7 @@ func interact() -> void:
 	if practice:
 		interact_district(at)
 		return
+	if fleet.interact(): return
 	var recovered:=signal_trace.use(at)
 	if not recovered.is_empty():
 		save_trace()
@@ -827,6 +869,11 @@ func encounter_state() -> int:
 	return WATCHER.State.PATROL
 
 func hit_player() -> void:
+	if mounted():
+		fleet.current.take_damage(9.)
+		hud.flash("Vehicle hit · chassis %d%%" % roundi(fleet.current.condition))
+		audio.play_at(&"vehicle_impact",runner.position)
+		return
 	integrity=maxi(0,integrity-15)
 	runner.reaction=.24
 	route_attack=true
@@ -849,6 +896,7 @@ func _physics_process(dt: float) -> void:
 	exit_open=step_door(service_door,dt,exit_open)
 	supply_gate.position.y=move_toward(supply_gate.position.y,2.3 if found_dispatch else 0.,dt*2.65)
 	if not capture_mode and not hud.panel.visible and not hud.city_map.large:
+		if mounted(): fleet.drive(dt)
 		update_city(dt)
 		if not practice and zone==&"relay": guard.step(dt,runner.global_position+Vector3.UP,.78 if runner.crouching else 0.)
 		if sentinel!=null and zone==&"relay":
@@ -858,8 +906,8 @@ func _physics_process(dt: float) -> void:
 				record_blackout()
 				hud.flash("Sentinel offline  /  NEXUS access granted")
 		pulse_cooldown=maxf(0.,pulse_cooldown-dt)
-		runner.aiming=armory.equipped and (aiming_toggle or (not smoke and Input.is_action_pressed("aim")))
-		if armory.equipped and (shooting or (not smoke and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("fire"))):
+		runner.aiming=not mounted() and armory.equipped and (aiming_toggle or (not smoke and Input.is_action_pressed("aim")))
+		if not mounted() and armory.equipped and (shooting or (not smoke and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("fire"))):
 			shoot_at(aim_target())
 		armory.tick(dt)
 		audio.set_combat(encounter_state() in [WATCHER.State.PURSUE,WATCHER.State.CHARGE],dt)
@@ -868,9 +916,9 @@ func _physics_process(dt: float) -> void:
 		runner.weapon_slot=armory.slot
 		if zone==&"relay" and runner.position.z>4.1 and absf(runner.position.x+.8)<2.4 and integrity<100 and Engine.get_physics_frames()%30==0:
 			integrity=mini(100,integrity+3)
-		if pulse_pending: fire()
+		if pulse_pending and not mounted(): fire()
 		if interaction_pending: interact()
-		if not CITY.valid(runner.position) and not WIDE.valid(runner.position): recover_player("District perimeter · returned to checkpoint")
+		if not mounted() and not CITY.valid(runner.position) and not WIDE.valid(runner.position): recover_player("District perimeter · returned to checkpoint")
 	pulse_pending=false
 	shooting=false
 	interaction_pending=false
@@ -912,7 +960,7 @@ func _physics_process(dt: float) -> void:
 			WATCHER.State.DISRUPTED:"ROBOT DISABLED"}
 		var warning_text:String="  /  "+sensor_label.get(detection,"CLEAR")
 		hud.status.text="INTEGRITY %d   /   PULSE %d   /   %d FPS%s" % [integrity,inventory.pulse_cells,Engine.get_frames_per_second(),warning_text]
-		hud.crosshair.visible=armory.equipped and not hud.panel.visible and not hud.city_map.large
+		hud.crosshair.visible=not mounted() and armory.equipped and not hud.panel.visible and not hud.city_map.large
 		hud.crosshair.modulate.a=1. if runner.aiming else .58
 		hud.health.value=integrity
 		hud.energy.value=float(inventory.pulse_cells)
@@ -932,9 +980,24 @@ func _physics_process(dt: float) -> void:
 		elif zone!=&"relay": text_now=city_progress.prompt(zone,at)
 		var discovery:=signal_trace.prompt(at)
 		if not practice and not discovery.is_empty(): text_now=discovery
+		if not practice:
+			var motor_prompt:String=fleet.prompt(runner.position)
+			if not motor_prompt.is_empty(): text_now=motor_prompt
+		hud.set_vehicle_mode(mounted())
+		if mounted():
+			var ride:CharacterBody3D=fleet.current
+			var pin:Vector2=wide_state.waypoint
+			var destination_for_ride:Vector3=fleet.route_goal()
+			if destination_for_ride!=Vector3.ZERO and not pin.is_finite():
+				pin=Vector2(destination_for_ride.x,destination_for_ride.z)
+			var pin_text: String="   ·   PIN %d m" % roundi(Vector2(runner.position.x,runner.position.z).distance_to(pin)) if pin.is_finite() else ""
+			hud.weapon.text="%s   ·   %d km/h   ·   CHASSIS %d%%   ·   ENERGY %d%%%s" % [ride.tuning.name,roundi(absf(ride.speed)*3.6),roundi(ride.condition),roundi(ride.energy),pin_text]
+			hud.objective.text="Deliver relief supplies to Glassline's service bay" if fleet.dispatch_phase==1 else "Vehicle practice · explore the north road" if vehicle_practice else hud.objective.text
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
 	if smoke:
-		if wide_smoke: test_wide()
+		if vehicle_range_smoke: test_vehicle_range()
+		elif vehicle_smoke: test_vehicle()
+		elif wide_smoke: test_wide()
 		elif west_smoke: test_west_link()
 		elif enemy_practice_smoke: test_enemy_practice()
 		elif trace_smoke: test_signal_trace()
@@ -1490,6 +1553,180 @@ func test_west_link()->void:
 func fail_wide(reason:String)->void:
 	push_error("Expanse: %s; step=%d position=%s visits=%d" % [reason,wide_stage,runner.position,wide_state.visited.size()])
 	get_tree().quit(17)
+
+func test_vehicle()->void:
+	vehicle_ticks+=1
+	if vehicle_ticks>9900:
+		fail_vehicle("route stalled")
+		return
+	var bike:CharacterBody3D=fleet.traffic[&"bike"]
+	var suv:CharacterBody3D=fleet.traffic[&"suv"]
+	match vehicle_step:
+		0:
+			if vehicle_ticks<10: return
+			bike.position=Vector3(3.25,.04,116.)
+			runner.position=Vector3(2.01,.05,116.)
+			interact()
+			if fleet.current!=bike or not bike.view.current or runner.collision_layer!=0:
+				fail_vehicle("cannot enter motorcycle")
+				return
+			fleet.test_axes=Vector2(0,-1)
+			vehicle_step+=1
+		1:
+			if bike.speed>=11.:
+				vehicle_init_yaw=bike.rotation.y
+				fleet.test_axes=Vector2(.67,-.8)
+				vehicle_measure=vehicle_ticks
+				vehicle_step+=1
+		2:
+			if vehicle_ticks-vehicle_measure>21:
+				if absf(angle_difference(bike.rotation.y,vehicle_init_yaw))<.12:
+					fail_vehicle("steering failed")
+					return
+				fleet.test_axes=Vector2.ZERO
+				fleet.test_brake=true
+				vehicle_step+=1
+		3:
+			if absf(bike.speed)<.30:
+				fleet.test_brake=false
+				fleet.test_axes=Vector2(0,1)
+				vehicle_step+=1
+		4:
+			if bike.speed< -3.:
+				fleet.test_axes=Vector2.ZERO
+				fleet.test_brake=true
+				vehicle_step+=1
+		5:
+			if absf(bike.speed)>.20: return
+			fleet.test_brake=false
+			bike.position=Vector3(3.25,.03,160.)
+			bike.rotation.y=PI
+			bike.velocity=Vector3.ZERO
+			test_vehicle_obstacles=Node3D.new()
+			add_child(test_vehicle_obstacles)
+			for offset in [Vector3(1.0,.93,0),Vector3(-1.0,.93,0),Vector3(0,.93,-1.85)]:
+				block(bike.position+offset,Vector3(.50,1.86,1.15) if offset.z==0. else Vector3(1.45,1.86,.46),"steel",true,test_vehicle_obstacles)
+			vehicle_measure=vehicle_ticks
+			vehicle_step+=1
+		6:
+			if vehicle_ticks-vehicle_measure<6: return
+			if fleet.exit():
+				fail_vehicle("unsafe exit through obstruction")
+				return
+			test_vehicle_obstacles.queue_free()
+			vehicle_measure=vehicle_ticks
+			vehicle_step+=1
+		7:
+			if vehicle_ticks-vehicle_measure<5: return
+			if not fleet.exit() or not runner.view.current or runner.collision_layer!=2:
+				fail_vehicle("cannot dismount safely")
+				return
+			fleet.enter(bike)
+			test_vehicle_obstacles=Node3D.new()
+			add_child(test_vehicle_obstacles)
+			block(bike.position+Vector3(0,.96,8.2),Vector3(4.0,1.92,.66),"steel",true,test_vehicle_obstacles)
+			fleet.test_axes=Vector2(0,-1)
+			vehicle_step+=1
+		8:
+			if bike.condition>=100.: return
+			if bike.position.z>168.3:
+				fail_vehicle("physics drove through collider")
+				return
+			test_vehicle_obstacles.queue_free()
+			bike.position=Vector3(-80,-7,415.0)
+			vehicle_step+=1
+		9:
+			if not FLEET.WIDE.valid(bike.position) or absf(bike.speed)>1.:
+				fail_vehicle("invalid vehicle recovery")
+				return
+			bike.position=Vector3(3.25,.04,65.)
+			bike.rotation.y=PI
+			bike.velocity=Vector3.ZERO
+			fleet.test_axes=Vector2(0,-1)
+			vehicle_step+=1
+		10:
+			vehicle_top_speed=maxf(vehicle_top_speed,bike.speed)
+			if bike.position.z>74. and bike.position.z<81. and zone==&"southgrid": vehicle_transit=true
+			if bike.position.z>395. and bike.position.z<454.: vehicle_bridge_speed=maxf(vehicle_bridge_speed,bike.speed)
+			if bike.position.y<-.14: vehicle_floors+=1
+			if bike.position.z>(930. if vehicle_profile else 521.):
+				fleet.test_axes=Vector2.ZERO
+				fleet.test_brake=true
+				vehicle_step+=1
+		11:
+			if absf(bike.speed)>.20: return
+			fleet.test_brake=false
+			if not fleet.exit():
+				fail_vehicle("bridge route exit failed")
+				return
+			suv.position=Vector3(195.25,.04,920. if vehicle_profile else 525.)
+			suv.rotation.y=0.
+			runner.position=suv.position+Vector3(1.66,.03,0)
+			interact()
+			if fleet.current!=suv or runner.suit.visible:
+				fail_vehicle("SUV entry failed")
+				return
+			fleet.test_axes=Vector2(0,-1)
+			vehicle_step+=1
+		12:
+			vehicle_suv_speed=maxf(vehicle_suv_speed,suv.speed)
+			if suv.position.y<-.14: vehicle_floors+=1
+			if suv.position.z<375.:
+				fleet.test_axes=Vector2.ZERO
+				fleet.test_brake=true
+				vehicle_step+=1
+		13:
+			if absf(suv.speed)>.20: return
+			fleet.test_brake=false
+			if not fleet.exit():
+				fail_vehicle("SUV exit failed")
+				return
+			runner.position=FLEET.DISPATCH
+			suv.position=FLEET.DISPATCH+Vector3(3.2,0,2.)
+			fleet.interact()
+			suv.position=FLEET.DELIVERY+Vector3(2.,0,2.3)
+			runner.position=FLEET.DELIVERY+Vector3(-2.,0,1.80)
+			fleet.interact()
+			fleet.save_state()
+			var path:=OS.get_temp_dir().path_join("echo3h-vehicle-"+str(OS.get_process_id())+".cfg")
+			var saved:=save.write(config,path)==OK
+			var copy:ConfigFile=save.read(path)
+			DirAccess.remove_absolute(path)
+			var stored:Dictionary=copy.get_value("Vehicles","Fleet",{})
+			var drive_state:Dictionary=stored.get(&"bike",{})
+			var progression:bool=int(copy.get_value("Vehicles","Delivery",0))==2 and int(copy.get_value("Vehicles","RepairParts",0))==2 and copy.get_value("Vehicles","CargoVehicle","")==&"suv"
+			var good:bool=saved and progression and bool(drive_state.get("livery",false)) and float(drive_state.get("energy",100.))<100. and vehicle_top_speed>=28.9 and vehicle_bridge_speed>=28.9 and vehicle_suv_speed>=24.9 and vehicle_floors==0 and vehicle_transit and wide.forward_requests>0 and wide.peak_active<=wide.ACTIVE_LIMIT
+			print("PHASE3H_VEHICLE completed=",good," ticks=",vehicle_ticks," bike_kph=",vehicle_top_speed*3.6," bridge_kph=",vehicle_bridge_speed*3.6," suv_kph=",vehicle_suv_speed*3.6," floor_faults=",vehicle_floors," district_seam=",vehicle_transit," prefetch=",wide.forward_requests," peak_chunks=",wide.peak_active," releases=",wide.releases," bike_queries=",bike.collision_checks," suv_queries=",suv.collision_checks," controller_peak_us=",maxi(bike.physics_peak_us,suv.physics_peak_us)," stream_peak_ms=",wide.update_peak_ms," delivery=",progression)
+			get_tree().quit(0 if good else 29)
+
+func test_vehicle_range()->void:
+	vehicle_ticks+=1
+	if vehicle_ticks<15: return
+	var bike:CharacterBody3D=fleet.traffic[&"bike"]
+	var suv:CharacterBody3D=fleet.traffic[&"suv"]
+	if vehicle_step==0:
+		if save_enabled or not fleet.practice or runner.position.distance_to(bike.position)>4.1 or runner.position.distance_to(suv.position)>4.1:
+			fail_vehicle("practice initialization")
+			return
+		runner.position=bike.position+Vector3(-1.3,0,.2)
+		interact()
+		if fleet.current!=bike:
+			fail_vehicle("practice motorcycle entry")
+			return
+		vehicle_step=1
+	elif vehicle_step==1:
+		if not fleet.exit():
+			fail_vehicle("practice motorcycle exit")
+			return
+		runner.position=suv.position+Vector3(1.4,0,.1)
+		interact()
+		var good:bool=fleet.current==suv and not config.has_section("Vehicles")
+		print("PHASE3H_RANGE completed=",good," save_isolated=",not config.has_section("Vehicles"))
+		get_tree().quit(0 if good else 31)
+
+func fail_vehicle(message:String)->void:
+	push_error("Vehicle test "+message+" step="+str(vehicle_step)+" at="+str(runner.position))
+	get_tree().quit(29)
 
 func capture_review() -> void:
 	if DisplayServer.get_name()=="headless":

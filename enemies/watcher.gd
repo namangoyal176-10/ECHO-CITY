@@ -33,6 +33,7 @@ var defeated:=false
 var protected_hull:=false
 var hit_flash:=0.
 var hit_volume:Area3D
+var vehicle_contact:AnimatableBody3D
 var origin:Vector3
 var patrol_time := 0.0
 var disrupted := 0.0
@@ -119,6 +120,18 @@ func _ready() -> void:
 	hit_shape.position.y=.79 if ground else 0.
 	hit_volume.add_child(hit_shape)
 	add_child(hit_volume)
+	vehicle_contact=AnimatableBody3D.new()
+	vehicle_contact.sync_to_physics=false
+	vehicle_contact.collision_layer=16
+	vehicle_contact.collision_mask=0
+	var traffic_shape:=CollisionShape3D.new()
+	var traffic_capsule:=CapsuleShape3D.new()
+	traffic_capsule.radius=.42 if ground else .40
+	traffic_capsule.height=1.45 if ground else .92
+	traffic_shape.shape=traffic_capsule
+	traffic_shape.position.y=.76 if ground else 0.
+	vehicle_contact.add_child(traffic_shape)
+	add_child(vehicle_contact)
 
 func create_effects() -> void:
 	var fan:=CylinderMesh.new()
@@ -161,6 +174,7 @@ func receive_energy(amount:int,disable:float, source:=Vector3.INF) -> void:
 		defeated=true
 		brain.transition(State.DEFEATED)
 		hit_volume.set_deferred("collision_layer",0)
+		vehicle_contact.set_deferred("collision_layer",0)
 		scanner.visible=false
 		optic.visible=false
 		if scan_mesh!=null: scan_mesh.hide()

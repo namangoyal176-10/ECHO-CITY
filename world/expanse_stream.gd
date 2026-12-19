@@ -32,6 +32,7 @@ var build_peak_ms:=0.
 var update_peak_ms:=0.
 var load_latency_peak_ms:=0.
 var first_requested:Dictionary={}
+var forward_requests:=0
 var visits_dirty:=false
 
 func install(root:Node3D,state,force_threads:bool)->void:
@@ -68,7 +69,7 @@ func build_hub(id:StringName)->void:
 	instance.assemble(city,id,MAP.HUBS[id])
 	hubs[id]=instance
 
-func update(at:Vector3,dt:float)->void:
+func update(at:Vector3,dt:float,travel:=Vector3.ZERO)->void:
 	var tick_started:=Time.get_ticks_usec()
 	if staged!=null:
 		var begin:=Time.get_ticks_usec()
@@ -84,7 +85,7 @@ func update(at:Vector3,dt:float)->void:
 	tick_left-=dt
 	if tick_left<=0.:
 		tick_left=.11
-		refresh(at)
+		refresh(at,travel)
 	if staged==null and not desired.is_empty() and current.size()<ACTIVE_LIMIT and prepare_palette():
 		for key in desired:
 			if current.has(key): continue
@@ -95,7 +96,7 @@ func update(at:Vector3,dt:float)->void:
 	update_robots(at,dt)
 	update_peak_ms=maxf(update_peak_ms,(Time.get_ticks_usec()-tick_started)/1000.)
 
-func refresh(at:Vector3)->void:
+func refresh(at:Vector3,travel:Vector3)->void:
 	var point:=Vector2(at.x,at.z)
 	var entering:=MAP.BOUNDS.has_point(point) or MAP.WALK.grow(8.).has_point(point) or (absf(point.x-3.25)<22. and point.y>48. and point.y<73.)
 	desired.clear()
@@ -106,8 +107,18 @@ func refresh(at:Vector3)->void:
 			for offset_x in range(-1,2):
 				var key:=middle+Vector2i(offset_x,offset_y)
 				if MAP.cell_rect(key,chunk_size).size!=Vector2.ZERO: desired.append(key)
+		var planar:=Vector2(travel.x,travel.z)
+		var predicted:=point
+		if planar.length()>8.:
+			predicted=point+planar*2.9
+			var ahead:=MAP.cell_for(predicted.clamp(MAP.BOUNDS.position+Vector2.ONE,MAP.BOUNDS.end-Vector2.ONE),chunk_size)
+			if ahead not in desired and MAP.cell_rect(ahead,chunk_size).has_area():
+				desired.append(ahead)
+				if not current.has(ahead): forward_requests+=1
 		desired.sort_custom(func(a:Vector2i,b:Vector2i):
-			return MAP.cell_rect(a,chunk_size).get_center().distance_squared_to(point)<MAP.cell_rect(b,chunk_size).get_center().distance_squared_to(point))
+			var pa:=MAP.cell_rect(a,chunk_size).get_center()
+			var pb:=MAP.cell_rect(b,chunk_size).get_center()
+			return minf(pa.distance_squared_to(point),pa.distance_squared_to(predicted)*1.20)<minf(pb.distance_squared_to(point),pb.distance_squared_to(predicted)*1.20))
 		if MAP.BOUNDS.has_point(point):
 			var visit:=MAP.cell_name(middle)
 			if not progress.visited.has(visit):
@@ -140,6 +151,7 @@ func refresh(at:Vector3)->void:
 	update_encounters(at,entering)
 
 func update_encounters(at:Vector3,entering:bool)->void:
+	if city.vehicle_practice: return
 	for id in bots.keys():
 		var old:Node3D=bots[id]
 		if not entering or old.origin.distance_to(at)>89. or old.defeated:

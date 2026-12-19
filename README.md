@@ -20,6 +20,18 @@ You can also open `project.godot` with Godot 4.7 and press **F5**.
 | Equip, reload | 1–3, R |
 | Settings and pause, fullscreen | F2, F11 |
 
+## Phase 3H
+
+Find the **Meridian Motor Pool** beyond Meridian Market's north gate. The **Kestrel Motorcycle** and **Bastion Armored SUV** are parked beside the north road. Press **E** to enter or exit once stopped, **W** to accelerate, **S** to brake or reverse, **A / D** to steer, and **Space** for the handbrake. Move the mouse to orbit the driving camera and press **R** to recover at a service bay. **M** opens the map. Android shows dedicated driving buttons in vehicle mode.
+
+To try both vehicles immediately:
+
+```sh
+"$godot_bin" --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE" -- --vehicle-practice
+```
+
+Park beside Bastion Freightworks and collect a relief shipment. Deliver it in the same vehicle at Glassline's service bay to earn a cyan fleet livery and two repair parts. See the [Phase 3H report](docs/PHASE_3H.md) for implementation, regression results, and limitations.
+
 ## Phase 3G
 
 The open city continues beyond Meridian Market's north gate and across Lantern Court's north pedestrian route. Visit **Bastion Freightworks**, **Floodline Pump Station**, and **Glassline Research Annex** for dispatch logs, locked reserve rooms and recovery stations. Two bridges connect the riverbanks. The signed Floodline culvert is a separate walk-through link under the service promenade. Follow the transit spine north to Ashwood.
@@ -61,6 +73,7 @@ project="$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE"
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 1300 --log-file /tmp/echocity-enemies.log --script res://tools/enemy_regression.gd
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 12000 --log-file /tmp/echocity-expanse.log -- --wide-smoke --threaded-city
 "$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 34000 --log-file /tmp/echocity-expanse-stress.log -- --wide-smoke --wide-profile --threaded-city
+"$godot_bin" --headless --path "$project" --fixed-fps 60 --quit-after 11000 --log-file /tmp/echocity-vehicles.log -- --vehicle-smoke --threaded-city
 ```
 
-On a fresh checkout, first import the project with Godot 4.7 using `--headless --editor --path "$project" --import`. To export after configuring the SDK and Godot templates, use `--headless --editor --path "$project" --export-debug "Android Evaluation" /tmp/echocity-phase3g.apk`. The 0.5.0 debug build uses the evaluation application ID `com.namangoyal.echocity.evaluation`.
+On a fresh checkout, first import the project with Godot 4.7 using `--headless --editor --path "$project" --import`. To export after configuring the SDK and Godot templates, use `--headless --editor --path "$project" --export-debug "Android Evaluation" /tmp/echocity-phase3h.apk`. The 0.5.1 debug build uses the evaluation application ID `com.namangoyal.echocity.evaluation`.

@@ -63,7 +63,7 @@ func build_part(id:StringName, player:Vector3) -> void:
 	work.part+=1
 	load_peak_ms=maxf(load_peak_ms,(Time.get_ticks_usec()-start)/1000.)
 
-func update(player: Vector3, dt: float) -> void:
+func update(player: Vector3, dt: float, travel_speed:=0.) -> void:
 	if not assembling.is_empty():
 		build_part(assembling.keys().front(),player)
 	timer-=dt
@@ -89,12 +89,12 @@ func update(player: Vector3, dt: float) -> void:
 				active.erase(id)
 				releases+=1
 			else: active[id].update_interior(player)
-		elif distance<=LOAD_RADIUS:
+		elif distance<=LOAD_RADIUS+minf(25.,travel_speed*.85):
 			if use_threads and ResourceLoader.load_threaded_request(resource_path,"PackedScene")==OK:
 				pending[id]=true
 			else: begin_build(id,request_sync(resource_path))
 	# Commit a near seam before Raven can leave its permanent approach deck.
 	# This is a startup/recovery fallback for unusually slow resource reads.
 	for id in LAYOUT.SCENES:
-		if not active.has(id) and LAYOUT.separation(point,LAYOUT.AREAS[id])<3.1:
+		if not active.has(id) and LAYOUT.separation(point,LAYOUT.AREAS[id])<3.1+travel_speed*.14:
 			ready_at(id,player)

@@ -16,6 +16,10 @@ var prompt: Label
 var toast: Label
 var panel: PanelContainer
 var touch_row: HBoxContainer
+var drive_row:HBoxContainer
+var foot_help:Label
+var drive_help:Label
+var vehicle_mode:=false
 var toast_timer := 0.0
 
 func frame_label(text: String, size: int, tint: Color) -> Label:
@@ -77,8 +81,21 @@ func _ready() -> void:
 		rows.add_child(touch_row)
 		for item in [[&"settings","SET"],[&"map","MAP"],[&"log","TRACK"],[&"field_cell","CELL"],[&"jump","JUMP"],[&"crouch","CROUCH"],[&"interact","USE"],[&"pulse","PULSE"],[&"aim","AIM"],[&"shoot","FIRE"],[&"reload","LOAD"],[&"swap","SWAP"]]:
 			add_touch_action(item[0],item[1])
+		drive_row=HBoxContainer.new()
+		drive_row.alignment=BoxContainer.ALIGNMENT_END
+		drive_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		rows.add_child(drive_row)
+		for control in [[&"move_left","LEFT"],[&"move_right","RIGHT"],[&"move_up","GO"],[&"move_down","REV"],[&"jump","BRAKE"]]:
+			add_touch_action(control[0],control[1],drive_row,true)
+		for control in [[&"interact","EXIT"],[&"vehicle_recover","RESET"],[&"map","MAP"],[&"settings","SET"]]:
+			add_touch_action(control[0],control[1],drive_row)
+		drive_row.hide()
 	else:
-		rows.add_child(frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  M MAP  ·  J TRACK  ·  H CELL  ·  F2 SETTINGS",13,Color("#cad7e2")))
+		foot_help=frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  M MAP  ·  J TRACK  ·  H CELL  ·  F2 SETTINGS",13,Color("#cad7e2"))
+		drive_help=frame_label("W ACCELERATE   ·   S BRAKE / REVERSE   ·   A/D STEER   ·   SPACE HANDBRAKE   ·   E EXIT   ·   R RECOVER   ·   M MAP",13,Color("#cad7e2"))
+		rows.add_child(foot_help)
+		rows.add_child(drive_help)
+		drive_help.hide()
 	panel=PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	panel.offset_left=-188
@@ -113,7 +130,7 @@ func add_meter(parent:Container,title:String,maximum:float,tint:Color) -> Progre
 	item.add_child(meter)
 	return meter
 
-func add_touch_action(action: StringName, caption: String) -> void:
+func add_touch_action(action: StringName, caption: String, row:HBoxContainer=null,held:=false) -> void:
 	var cell:=PanelContainer.new()
 	cell.custom_minimum_size=Vector2(74,48)
 	cell.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -123,7 +140,8 @@ func add_touch_action(action: StringName, caption: String) -> void:
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(6)
 	cell.add_theme_stylebox_override("panel",style)
-	touch_row.add_child(cell)
+	var target:=touch_row if row==null else row
+	target.add_child(cell)
 	var label:=frame_label(caption,15,Color("#ebf8ff"))
 	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -135,16 +153,29 @@ func add_touch_action(action: StringName, caption: String) -> void:
 	press.shape_centered=false
 	press.position=hit.size*.5
 	cell.add_child(press)
+	if held: press.action=action
 	press.pressed.connect(func():
 		style.bg_color=Color("#28667e")
-		action_requested.emit(action))
+		if not held: action_requested.emit(action))
 	press.released.connect(func(): style.bg_color=Color("#20384be6"))
 
 func blocks_touch(at: Vector2) -> bool:
-	if touch_row==null or not touch_row.visible: return false
-	for cell: Control in touch_row.get_children():
+	var active_row:=drive_row if vehicle_mode else touch_row
+	if active_row==null or not active_row.visible: return false
+	for cell: Control in active_row.get_children():
 		if cell.get_global_rect().has_point(at): return true
 	return false
+
+func set_vehicle_mode(mounted:bool)->void:
+	vehicle_mode=mounted
+	health.get_parent().visible=not mounted
+	energy.get_parent().visible=not mounted
+	if touch_row!=null:
+		touch_row.visible=not mounted and not panel.visible
+		drive_row.visible=mounted and not panel.visible
+	if foot_help!=null:
+		foot_help.visible=not mounted
+		drive_help.visible=mounted
 
 func settings(values: Dictionary) -> void:
 	var rows:=VBoxContainer.new()

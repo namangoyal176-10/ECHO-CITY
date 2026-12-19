@@ -3,6 +3,8 @@ extends Node
 const CLIPS := {
 	&"tension":"blackout_rhythm", &"shot_echo":"echo_x1", &"shot_plasma":"inferno",
 	&"shot_thunder":"thunder", &"reload":"reload", &"servo":"servo",
+	&"vehicle_latch":"vehicle_latch", &"vehicle_brake":"vehicle_brake",
+	&"vehicle_impact":"vehicle_impact", &"vehicle_recover":"vehicle_recover",
 	&"music": "night_signal", &"ambience": "air_exchange", &"footstep": "boot",
 	&"drone_scan":"drone_scan", &"robot_alert":"robot_alert", &"metal_step":"metal_walk", &"door": "shutter", &"warning": "watcher", &"pulse": "pulse", &"reward": "restored",
 }
@@ -13,6 +15,8 @@ var events_sent := 0
 var can_play := false
 var score: Dictionary={}
 var intensity:=0.
+var motor:AudioStreamPlayer
+var tire:AudioStreamPlayer
 var world_mix:Dictionary={}
 const WORLD_CLIPS:={
 	&"rain":"meridian_rain", &"interior":"duct_room",
@@ -51,6 +55,23 @@ func _ready() -> void:
 			add_child(bed)
 			bed.play()
 			world_mix[cue]=bed
+	if can_play:
+		motor=AudioStreamPlayer.new()
+		var drive:AudioStreamWAV=load("res://assets/audio/vehicle_motor.wav")
+		drive=drive.duplicate()
+		drive.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		drive.loop_end=int(drive.get_length()*drive.mix_rate)
+		motor.stream=drive
+		motor.bus=&"Effects"
+		add_child(motor)
+		tire=AudioStreamPlayer.new()
+		var road_noise:AudioStreamWAV=load("res://assets/audio/vehicle_tire.wav")
+		road_noise=road_noise.duplicate()
+		road_noise.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		road_noise.loop_end=int(road_noise.get_length()*road_noise.mix_rate)
+		tire.stream=road_noise
+		tire.bus=&"Effects"
+		add_child(tire)
 	for index in range(8 if can_play else 0):
 		var voice:=AudioStreamPlayer3D.new()
 		voice.bus=&"Effects"
@@ -93,3 +114,17 @@ func set_world(zone:StringName, weather:int, indoors:bool, dt:float) -> void:
 			&"interior": gain=.43 if indoors else 0.
 			_: gain=.51 if zone==cue and not indoors else 0.
 		bed.volume_linear=move_toward(bed.volume_linear,gain,dt*.42)
+
+
+func update_motor(kph:float,throttle:float,running:bool)->void:
+	if motor==null: return
+	if not running:
+		motor.stop()
+		tire.stop()
+		return
+	if not motor.playing: motor.play()
+	if not tire.playing: tire.play()
+	tire.pitch_scale=.65+kph*.009
+	tire.volume_db=linear_to_db(maxf(.0001,minf(.23,kph*.0022)))
+	motor.pitch_scale=.69+kph*.0115+throttle*.24
+	motor.volume_db=linear_to_db(.075+kph*.0011+throttle*.075)

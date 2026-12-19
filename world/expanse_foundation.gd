@@ -25,12 +25,12 @@ static func build(city,parent:Node3D)->void:
 	build_underpass(city,parent)
 	slab(city,parent,Rect2(bounds.position.x,north,bounds.size.x,bounds.end.y-north),0.,"basin_north")
 	slab(city,parent,Rect2(bounds.position.x,south,bounds.size.x,north-south),-2.4,"canal",false)
-	slab(city,parent,MAP.WALK,.01,"pave")
-	slab(city,parent,Rect2(-2.31,72.42,11.12,1.4),.011,"arterial")
+	slab(city,parent,MAP.WALK,0.,"pave")
+	slab(city,parent,Rect2(-2.31,72.42,11.12,1.4),0.,"arterial")
 	for x:float in MAP.BRIDGES:
 		for ends in [Vector2(bounds.position.y,south),Vector2(north,bounds.end.y)]:
 			slab(city,parent,Rect2(x-5.,ends.x,10.,ends.y-ends.x),.021,"arterial",false)
-		slab(city,parent,Rect2(x-5.65,south-.4,11.3,north-south+.8),.013,"steel")
+		slab(city,parent,Rect2(x-5.65,south-.18,11.3,north-south+.36),0.,"steel")
 		for side in [-1,1]:
 			var at:=Vector3(x+side*5.54,.78,(south+north)*.5)
 			city.block(at,Vector3(.21,1.56,north-south+.50),"conduit",true,parent)
