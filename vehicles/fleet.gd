@@ -111,11 +111,11 @@ func nearby(at:Vector3,limit:=2.85)->CharacterBody3D:
 
 func prompt(at:Vector3)->String:
 	if current!=null: return "Exit "+current.tuning.name if absf(current.speed)<2.2 else "Slow down to exit"
+	if is_service(at): return "Service a nearby vehicle"
+	if not practice and at.distance_to(DISPATCH)<1.85 and dispatch_phase==0: return "Load relief supplies into a nearby vehicle"
+	if not practice and at.distance_to(DELIVERY+Vector3(-2.0,0,1.80))<1.92 and dispatch_phase==1: return "Unload relief supplies"
 	var ride:=nearby(at)
 	if ride!=null: return "Ride "+ride.tuning.name if ride.variant==&"bike" else "Drive "+ride.tuning.name
-	if is_service(at): return "Service a nearby vehicle"
-	if not practice and at.distance_to(DISPATCH)<1.85 and dispatch_phase==0: return "Accept Glassline relief delivery"
-	if not practice and at.distance_to(DELIVERY+Vector3(-2.0,0,1.80))<1.92 and dispatch_phase==1: return "Deliver relief supplies from a nearby parked vehicle"
 	return ""
 
 func is_service(at:Vector3)->bool:
