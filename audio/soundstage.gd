@@ -4,7 +4,7 @@ const CLIPS := {
 	&"tension":"blackout_rhythm", &"shot_echo":"echo_x1", &"shot_plasma":"inferno",
 	&"shot_thunder":"thunder", &"reload":"reload", &"servo":"servo",
 	&"vehicle_latch":"vehicle_latch", &"vehicle_brake":"vehicle_brake",
-	&"vehicle_impact":"vehicle_impact", &"vehicle_recover":"vehicle_recover",
+	&"vehicle_impact":"vehicle_impact", &"vehicle_suspension":"vehicle_suspension", &"vehicle_recover":"vehicle_recover",
 	&"music": "night_signal", &"ambience": "air_exchange", &"footstep": "boot",
 	&"drone_scan":"drone_scan", &"robot_alert":"robot_alert", &"metal_step":"metal_walk", &"door": "shutter", &"warning": "watcher", &"pulse": "pulse", &"reward": "restored",
 }
@@ -16,6 +16,7 @@ var can_play := false
 var score: Dictionary={}
 var intensity:=0.
 var motor:AudioStreamPlayer
+var motors:Dictionary={}
 var tire:AudioStreamPlayer
 var world_mix:Dictionary={}
 const WORLD_CLIPS:={
@@ -57,11 +58,12 @@ func _ready() -> void:
 			world_mix[cue]=bed
 	if can_play:
 		motor=AudioStreamPlayer.new()
-		var drive:AudioStreamWAV=load("res://assets/audio/vehicle_motor.wav")
-		drive=drive.duplicate()
-		drive.loop_mode=AudioStreamWAV.LOOP_FORWARD
-		drive.loop_end=int(drive.get_length()*drive.mix_rate)
-		motor.stream=drive
+		for id in [&"bike",&"suv"]:
+			var path:="res://assets/audio/vehicle_motor.wav" if id==&"bike" else "res://assets/audio/vehicle_motor_suv.wav"
+			var loop:AudioStreamWAV=load(path).duplicate()
+			loop.loop_mode=AudioStreamWAV.LOOP_FORWARD
+			loop.loop_end=int(loop.get_length()*loop.mix_rate)
+			motors[id]=loop
 		motor.bus=&"Effects"
 		add_child(motor)
 		tire=AudioStreamPlayer.new()
@@ -116,15 +118,17 @@ func set_world(zone:StringName, weather:int, indoors:bool, dt:float) -> void:
 		bed.volume_linear=move_toward(bed.volume_linear,gain,dt*.42)
 
 
-func update_motor(kph:float,throttle:float,running:bool)->void:
+func update_motor(kph:float,throttle:float,running:bool,vehicle:=&"bike")->void:
 	if motor==null: return
 	if not running:
 		motor.stop()
 		tire.stop()
 		return
+	if motor.stream!=motors[vehicle]: motor.stream=motors[vehicle]
 	if not motor.playing: motor.play()
 	if not tire.playing: tire.play()
 	tire.pitch_scale=.65+kph*.009
 	tire.volume_db=linear_to_db(maxf(.0001,minf(.23,kph*.0022)))
-	motor.pitch_scale=.69+kph*.0115+throttle*.24
-	motor.volume_db=linear_to_db(.075+kph*.0011+throttle*.075)
+	var bike:=vehicle==&"bike"
+	motor.pitch_scale=(.81 if bike else .56)+kph*(.0125 if bike else .0082)+throttle*(.29 if bike else .19)
+	motor.volume_db=linear_to_db((.078 if bike else .086)+kph*.0011+throttle*.075)

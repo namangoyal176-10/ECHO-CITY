@@ -60,3 +60,7 @@ render("vehicle_brake",.35,lambda t,r,d: (.08*r.uniform(-1,1)+.08*tone(t,680-250
 render("vehicle_impact",.32,lambda t,r,d: (.25*r.uniform(-1,1)+.27*tone(t,80-50*t))*math.exp(-17*t)*min(1,t*220))
 render("vehicle_recover",.65,lambda t,r,d: (.14*tone(t,224)+.10*tone(t,336)+.06*tone(t,470))*min(1,t*18,(d-t)*8))
 render("vehicle_tire",2.0,lambda t,r,d: (.068*r.uniform(-1,1)+.024*tone(t,57)+.012*tone(t,171))*(.79+.21*tone(t,.5))*min(1,t*15,(d-t)*15))
+
+# Distinct four-cylinder timbre and a short suspension/strut transient.
+render("vehicle_motor_suv", 2., lambda t,r,d: .20*tone(t,54)+.082*tone(t,108)+.034*tone(t,162)+.018*tone(t,270))
+render("vehicle_suspension", .16, lambda t,r,d: (.15*tone(t,76-145*t)+.068*r.uniform(-1,1))*math.exp(-31*t)*min(1,t*185))

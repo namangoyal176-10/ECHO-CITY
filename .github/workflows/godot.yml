@@ -42,3 +42,6 @@ jobs:
           "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 1300 --script res://tools/enemy_regression.gd 2>&1 | tee "$RUNNER_TEMP/enemy-ai.log"
           if grep -q 'ERROR:' "$RUNNER_TEMP/enemy-ai.log"; then exit 1; fi
           grep -q 'PHASE3F_AI completed=true' "$RUNNER_TEMP/enemy-ai.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 1300 --script res://tools/rider_regression.gd -- --vehicle-practice 2>&1 | tee "$RUNNER_TEMP/rider.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/rider.log"; then exit 1; fi
+          grep -q 'PHASE3I_RIDER completed=true' "$RUNNER_TEMP/rider.log"

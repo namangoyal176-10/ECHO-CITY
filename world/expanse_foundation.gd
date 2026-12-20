@@ -36,7 +36,7 @@ static func build(city,parent:Node3D)->void:
 			city.block(at,Vector3(.21,1.56,north-south+.50),"conduit",true,parent)
 			city.block(at+Vector3.UP*.81,Vector3(.22,.065,north-south),"cyan",false,parent)
 		for z in [south-2.,north+2.]:
-			city.marker("FLOODLINE SPAN",Vector3(x,2.9,z),Color("#99f7ee"),24,PI if z<south else 0.,parent)
+			signed_portal(city,parent,Vector3(x,0.,z),11.3,"FLOODLINE SPAN",z<south)
 	for z:float in [137.,329.,521.]:
 		slab(city,parent,Rect2(bounds.position.x,z-3.5,bounds.size.x,7.),.022,"arterial",false)
 	for x in [bounds.position.x+.20,bounds.end.x-.20]:
@@ -68,7 +68,15 @@ static func build_underpass(city,parent:Node3D)->void:
 	for z in [358.1,362.2,366.4,370.2]:
 		city.block(Vector3(-40.,-.41,z),Vector3(8.6,.095,.14),"cyan",false,parent)
 	for z in [344.9,382.9]:
-		city.marker("FLOODLINE SERVICE CULVERT",Vector3(-40.,2.9,z),Color("#a8eeea"),22,PI if z<350. else 0.,parent)
+		signed_portal(city,parent,Vector3(-40.,0.,z),10.3,"FLOODLINE SERVICE CULVERT",z<350.)
+
+static func signed_portal(city,parent:Node3D,at:Vector3,width:float,caption:String,south_face:bool)->void:
+	var face:=-1. if south_face else 1.
+	for side in [-1.,1.]:
+		city.block(at+Vector3(side*(width*.5-.12),1.67,0.),Vector3(.20,3.34,.25),"conduit",false,parent)
+	city.block(at+Vector3(0.,3.31,0.),Vector3(width,.18,.25),"conduit",false,parent)
+	city.block(at+Vector3(0.,3.12,0.),Vector3(minf(width-.4,caption.length()*.16+.37),.38,.15),"steel",false,parent)
+	city.marker(caption,at+Vector3(0.,3.12,.093*face),Color("#a8eeea"),24,PI if south_face else 0.,parent,true)
 
 static func split_at(openings:Array,widths:Array)->Array[Vector2]:
 	var spans:Array[Vector2]=[]

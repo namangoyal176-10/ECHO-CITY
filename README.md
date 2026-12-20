@@ -20,11 +20,14 @@ You can also open `project.godot` with Godot 4.7 and press **F5**.
 | Equip, reload | 1–3, R |
 | Settings and pause, fullscreen | F2, F11 |
 
-## Phase 3H
+## Phase 3I · Vehicle animation and driving
+
+Raven now mounts and rides the **Kestrel** with hands and feet attached to the bike's controls. The **Bastion** has a seated driver pose and animated steering. Both vehicles use rotating source tire geometry, visual suspension, brake lights and a blended, collision-aware camera handoff. The Floodline signs face the approaching road. See the [Phase 3I report](docs/PHASE_3I.md) for results and limitations.
+
 
 Find the **Meridian Motor Pool** beyond Meridian Market's north gate. The **Kestrel Motorcycle** and **Bastion Armored SUV** are parked beside the north road. Press **E** to enter or exit once stopped, **W** to accelerate, **S** to brake or reverse, **A / D** to steer, and **Space** for the handbrake. Move the mouse to orbit the driving camera and press **R** to recover at a service bay. **M** opens the map. Android shows dedicated driving buttons in vehicle mode.
 
-To try both vehicles immediately:
+Run Vehicle Practice to try both vehicles immediately.
 
 ```sh
 "$godot_bin" --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE" -- --vehicle-practice
@@ -61,6 +64,12 @@ For campaign play, complete Dead Channel, then take the illuminated ECHO-X1 from
 See the [Phase 2B report](docs/PHASE_2B.md) for the boundary and weapon repairs. The [Phase 2 report](docs/PHASE_2.md) covers the earlier Operation Blackout build. The [Phase 1 report](docs/PHASE_1.md) describes the original slice. [Asset notices](assets/Prototype-LICENSE.txt) cover commercial-use permissions. Godot development is on `codex/godot-phase-1`.
 
 ## Headless verification
+
+Run the seated-rig regression from Terminal.
+
+```sh
+"$godot_bin" --headless --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE" --fixed-fps 60 --quit-after 1300 --log-file /tmp/echocity-rider.log --script res://tools/rider_regression.gd -- --vehicle-practice
+```
 
 ```sh
 project="$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE"

@@ -1,5 +1,6 @@
 extends Node3D
 
+const POSE=preload("res://vehicles/rider_pose.gd")
 const DRIVE=preload("res://vehicles/drive_vehicle.gd")
 const WIDE=preload("res://world/expanse_layout.gd")
 const CITY=preload("res://world/city_layout.gd")
@@ -14,6 +15,15 @@ var city:Node3D
 var runner:CharacterBody3D
 var traffic:Dictionary={}
 var current:CharacterBody3D
+var rider:=POSE.new()
+var blend_view:Camera3D
+var blend_target:Camera3D
+var blend_pivot:Node3D
+var blend_from:Transform3D
+var blend_fov:=66.
+var blend_elapsed:=0.
+var blend_query:=PhysicsShapeQueryParameters3D.new()
+const VIEW_BLEND_SECONDS:=.30
 var records:Dictionary={}
 var discovered:Dictionary={}
 var dispatch_phase:=0
@@ -25,6 +35,8 @@ var test_axes:=Vector2.ZERO
 var test_brake:=false
 var save_elapsed:=0.
 var sound_elapsed:=0.
+var chassis_sound_delay:=0.
+var was_braking:=false
 var look_finger:=-1
 var original_layer:=2
 var original_mask:=1
@@ -32,6 +44,14 @@ var original_mask:=1
 func install(world:Node3D,player:CharacterBody3D,isolated:bool,scripted:bool)->void:
 	city=world
 	runner=player
+	rider.bind(runner)
+	blend_view=Camera3D.new()
+	blend_view.near=.10
+	add_child(blend_view)
+	var clearance:=SphereShape3D.new()
+	clearance.radius=.19
+	blend_query.shape=clearance
+	blend_query.collision_mask=1
 	practice=isolated
 	automated=scripted
 	restore(city.config)
@@ -171,18 +191,21 @@ func interact()->bool:
 
 func enter(ride:CharacterBody3D)->void:
 	current=ride
-	ride.orbit=0.
-	ride.view.make_current()
+	was_braking=false
+	chassis_sound_delay=0.
+	ride.orbit=clampf(wrapf(runner.yaw-ride.rotation.y,-PI,PI),-1.1,1.1)
+	ride.pivot.rotation=Vector3(ride.pitch,ride.orbit,0.)
+	ride.arm.spring_length=minf(runner.boom.spring_length,float(ride.tuning.camera))
+	ride.view.fov=runner.view.fov
+	ride.set_driver(true)
+	handoff_camera(ride.view,ride.pivot,ride.get_rid())
 	runner.automated=true
 	runner.set_physics_process(false)
 	runner.set_process_input(false)
 	runner.collision_layer=0
 	runner.collision_mask=0
 	runner.weapon_socket.hide()
-	runner.suit.visible=ride.variant==&"bike"
-	if ride.variant==&"bike":
-		runner.animator.play("stance/ride",.15)
-		runner.suit.scale.y=.78
+	rider.mount(runner,ride)
 	discovered[ride.variant]=true
 	city.audio.play_at(&"vehicle_latch",ride.position)
 	save_state()
@@ -191,9 +214,6 @@ func sync_player()->void:
 	if current==null: return
 	runner.position=current.position
 	runner.yaw=wrapf(current.rotation.y+current.orbit,-PI,PI)
-	if current.variant==&"bike":
-		runner.suit.position=Vector3.UP*.74+current.global_basis.z*.16
-		runner.suit.rotation.y=current.rotation.y+PI
 
 func exit()->bool:
 	if current==null or absf(current.speed)>=2.2: return false
@@ -205,21 +225,52 @@ func exit()->bool:
 	current=null
 	runner.position=point
 	runner.velocity=Vector3.ZERO
-	runner.yaw=old.rotation.y
-	runner.suit.position=Vector3.ZERO
-	runner.suit.scale=Vector3.ONE
-	runner.suit.show()
+	runner.yaw=wrapf(old.rotation.y+old.orbit,-PI,PI)
+	runner.pivot.rotation.y=runner.yaw
+	runner.view.fov=old.view.fov
+	old.set_driver(false)
+	rider.dismount(runner)
 	runner.weapon_socket.show()
 	runner.automated=automated
 	runner.collision_layer=original_layer
 	runner.collision_mask=original_mask
 	runner.set_process_input(true)
 	runner.set_physics_process(true)
-	runner.view.make_current()
+	handoff_camera(runner.view,runner.pivot,old.get_rid())
 	city.audio.update_motor(0.,0.,false)
 	city.audio.play_at(&"vehicle_latch",point)
 	save_state()
 	return true
+
+func handoff_camera(target:Camera3D,focus:Node3D,vehicle:RID)->void:
+	var source:=get_viewport().get_camera_3d()
+	blend_from=source.global_transform
+	blend_fov=source.fov
+	blend_target=target
+	blend_pivot=focus
+	blend_elapsed=0.
+	blend_query.exclude=[runner.get_rid(),vehicle]
+	blend_view.global_transform=blend_from
+	blend_view.fov=blend_fov
+	blend_view.make_current()
+
+func update_handoff(dt:float)->void:
+	if blend_target==null: return
+	blend_elapsed+=dt
+	if blend_elapsed>=VIEW_BLEND_SECONDS:
+		blend_target.make_current()
+		blend_target=null
+		return
+	var eased:=smoothstep(0.,VIEW_BLEND_SECONDS,blend_elapsed)
+	var camera_pose:=blend_from.interpolate_with(blend_target.global_transform,eased)
+	var focus:=blend_pivot.global_position
+	blend_query.transform=Transform3D(Basis.IDENTITY,focus)
+	blend_query.motion=camera_pose.origin-focus
+	var hit:=get_world_3d().direct_space_state.cast_motion(blend_query)
+	if hit.size()==2 and hit[0]<1.:
+		camera_pose.origin=focus+blend_query.motion*maxf(0.,hit[0]-.02)
+	blend_view.global_transform=camera_pose
+	blend_view.fov=lerpf(blend_fov,blend_target.fov,eased)
 
 func exit_position(ride:CharacterBody3D)->Vector3:
 	var width:Vector3=ride.tuning.size
@@ -227,7 +278,7 @@ func exit_position(ride:CharacterBody3D)->Vector3:
 	var clearance:=CapsuleShape3D.new()
 	clearance.radius=.32
 	clearance.height=1.81
-	for offset in [Vector3(width.x*.5+.77,0,.10),Vector3(-width.x*.5-.77,0,.10),Vector3(0,0,width.z*.5+1.06)]:
+	for offset in [Vector3(-width.x*.5-.77,0,.10),Vector3(width.x*.5+.77,0,.10),Vector3(0,0,width.z*.5+1.06)]:
 		var point:Vector3=ride.to_global(offset)
 		var excluded:Array[RID]=[runner.get_rid(),ride.get_rid()]
 		var line:=PhysicsRayQueryParameters3D.create(ride.position+Vector3.UP*.88,point+Vector3.UP*.88,1,excluded)
@@ -265,22 +316,33 @@ func recover()->void:
 	save_state()
 
 func drive(dt:float)->void:
-	if current==null: return
+	if runner==null: return
+	update_handoff(dt)
+	if current==null:
+		rider.on_foot(runner,dt,nearby(runner.position)!=null)
+		return
 	var axes:=test_axes if automated else Input.get_vector("move_left","move_right","move_up","move_down")
 	var brake:=test_brake if automated else Input.is_action_pressed("jump")
 	current.tick(dt,axes,brake)
+	rider.tick(runner,current,dt)
 	sync_player()
 	if not valid(runner.position):
 		recover()
 		return
 	var kph:=absf(current.speed)*3.6
-	city.audio.update_motor(kph,current.throttle_ratio,true)
+	city.audio.update_motor(kph,current.throttle_ratio,true,current.variant)
 	sound_elapsed-=dt
 	if sound_elapsed<=0. and kph>6.:
 		sound_elapsed=.29
 		var sound_origin:Vector3=current.position+Vector3.UP*(current.tuning.size.y+.22)
 		city.broadcast_noise(sound_origin,.62+kph*.0048)
-		if brake or axes.y>.2: city.audio.play_at(&"vehicle_brake",current.position)
+	if current.braking and not was_braking and kph>10.:
+		city.audio.play_at(&"vehicle_brake",current.position)
+	was_braking=current.braking
+	chassis_sound_delay=maxf(0.,chassis_sound_delay-dt)
+	if current.suspension_impulse>.135 and chassis_sound_delay<=0.:
+		city.audio.play_at(&"vehicle_suspension",current.position)
+		chassis_sound_delay=.36
 	save_elapsed+=dt
 	if save_elapsed>=4.:
 		save_elapsed=0.

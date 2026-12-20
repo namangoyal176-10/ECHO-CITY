@@ -721,7 +721,7 @@ func shoot_at(target:Vector3) -> bool:
 	return armory.launch(start,start.direction_to(target))
 
 func aim_target() -> Vector3:
-	var camera:Camera3D=runner.view
+	var camera:Camera3D=get_viewport().get_camera_3d()
 	var middle:=get_viewport().get_visible_rect().size*.5
 	var start:=camera.project_ray_origin(middle)
 	var end:=start+camera.project_ray_normal(middle)*38.
@@ -896,7 +896,7 @@ func _physics_process(dt: float) -> void:
 	exit_open=step_door(service_door,dt,exit_open)
 	supply_gate.position.y=move_toward(supply_gate.position.y,2.3 if found_dispatch else 0.,dt*2.65)
 	if not capture_mode and not hud.panel.visible and not hud.city_map.large:
-		if mounted(): fleet.drive(dt)
+		if fleet!=null: fleet.drive(dt)
 		update_city(dt)
 		if not practice and zone==&"relay": guard.step(dt,runner.global_position+Vector3.UP,.78 if runner.crouching else 0.)
 		if sentinel!=null and zone==&"relay":
@@ -1567,7 +1567,7 @@ func test_vehicle()->void:
 			bike.position=Vector3(3.25,.04,116.)
 			runner.position=Vector3(2.01,.05,116.)
 			interact()
-			if fleet.current!=bike or not bike.view.current or runner.collision_layer!=0:
+			if fleet.current!=bike or fleet.blend_target!=bike.view or runner.collision_layer!=0:
 				fail_vehicle("cannot enter motorcycle")
 				return
 			fleet.test_axes=Vector2(0,-1)
@@ -1618,7 +1618,7 @@ func test_vehicle()->void:
 			vehicle_step+=1
 		7:
 			if vehicle_ticks-vehicle_measure<5: return
-			if not fleet.exit() or not runner.view.current or runner.collision_layer!=2:
+			if not fleet.exit() or fleet.blend_target!=runner.view or runner.collision_layer!=2:
 				fail_vehicle("cannot dismount safely")
 				return
 			fleet.enter(bike)
@@ -1646,6 +1646,9 @@ func test_vehicle()->void:
 			vehicle_step+=1
 		10:
 			vehicle_top_speed=maxf(vehicle_top_speed,bike.speed)
+			if bike.speed>27. and (fleet.rider.phase!=FLEET.POSE.Phase.FAST or fleet.rider.contact_error(bike,&"Seat")>.035):
+				fail_vehicle("high-speed riding lost its seated pose")
+				return
 			if bike.position.z>74. and bike.position.z<81. and zone==&"southgrid": vehicle_transit=true
 			if bike.position.z>395. and bike.position.z<454.: vehicle_bridge_speed=maxf(vehicle_bridge_speed,bike.speed)
 			if bike.position.y<-.14: vehicle_floors+=1
@@ -1663,7 +1666,7 @@ func test_vehicle()->void:
 			suv.rotation.y=0.
 			runner.position=suv.position+Vector3(1.66,.03,0)
 			interact()
-			if fleet.current!=suv or runner.suit.visible:
+			if fleet.current!=suv or runner.suit.get_parent()!=suv.sprung:
 				fail_vehicle("SUV entry failed")
 				return
 			fleet.test_axes=Vector2(0,-1)

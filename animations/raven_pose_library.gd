@@ -4,7 +4,7 @@ extends RefCounted
 static func install(player: AnimationPlayer) -> void:
 	var clips := AnimationLibrary.new()
 	var walk := player.get_animation("walk")
-	for name in ["idle","crouch","airborne","land","dodge","hit","aim","hold","fire","reload","turn","pickup","ride"]:
+	for name in ["idle","crouch","airborne","land","dodge","hit","aim","hold","fire","reload","turn","pickup"]:
 		var pose := Animation.new()
 		pose.length=2.5 if name=="idle" else 1.0
 		pose.loop_mode=Animation.LOOP_LINEAR
@@ -13,15 +13,11 @@ static func install(player: AnimationPlayer) -> void:
 			if type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_POSITION_3D: continue
 			var dst := pose.add_track(type)
 			pose.track_set_path(dst,walk.track_get_path(source))
-			var samples:Dictionary={"idle":.14,"crouch":.08,"airborne":.34,"land":.29,"dodge":.41,"hit":.20,"aim":.14,"hold":.14,"fire":.14,"reload":.14,"turn":.05,"pickup":.14,"ride":.08}
+			var samples:Dictionary={"idle":.14,"crouch":.08,"airborne":.34,"land":.29,"dodge":.41,"hit":.20,"aim":.14,"hold":.14,"fire":.14,"reload":.14,"turn":.05,"pickup":.14}
 			var time:float=samples[name]
 			if type == Animation.TYPE_ROTATION_3D:
 				var rotation := walk.rotation_track_interpolate(source,time)
 				var bone:=String(walk.track_get_path(source)).get_slice(":",1)
-				if name=="ride" and bone in ["RightArm","LeftArm"]:
-					rotation*=Quaternion(Vector3.RIGHT,-.52)
-				if name=="ride" and bone in ["RightUpLeg","LeftUpLeg"]:
-					rotation*=Quaternion(Vector3.RIGHT,.47)
 				if name in ["aim","hold","fire","reload","pickup"] and bone=="RightArm":
 					rotation*=Quaternion(Vector3.FORWARD,-.37 if name=="hold" else -.48)
 				if name in ["aim","hold","fire","reload","pickup"] and bone=="RightForeArm":

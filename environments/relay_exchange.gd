@@ -99,7 +99,7 @@ func kit(name: String, at: Vector3, size: Vector3, yaw := 0.0, parent: Node3D = 
 	part.position = -bounds.get_center()
 	return pivot
 
-func marker(caption: String, at: Vector3, tint: Color, size: int, yaw := 0.0, parent: Node3D = self) -> void:
+func marker(caption: String, at: Vector3, tint: Color, size: int, yaw := 0.0, parent: Node3D = self, front_only := false) -> void:
 	var label := Label3D.new()
 	label.text = caption
 	label.font_size = size
@@ -108,6 +108,7 @@ func marker(caption: String, at: Vector3, tint: Color, size: int, yaw := 0.0, pa
 	label.pixel_size = 0.009
 	label.position = at
 	label.rotation.y = yaw
+	label.double_sided = not front_only
 	parent.add_child(label)
 
 func lamp(at: Vector3, target: Vector3, color: Color, power: float, shadows: bool) -> void:

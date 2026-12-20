@@ -16,7 +16,20 @@ var livery:=false
 var livery_mark:MeshInstance3D
 var model:Node3D
 var sprung:Node3D
-var wheel_hubs:Array[Node3D]=[]
+var wheels:Array[Node3D]=[]
+var wheel_front:Array[bool]=[]
+var wheel_radii:Array[float]=[]
+var contacts:Dictionary={}
+var poles:Dictionary={}
+var visual_steer:=0.
+var controls:Node3D
+var wheel_travel:=PackedFloat32Array()
+var suspension_impulse:=0.
+var last_spring:=0.
+var last_supported:=false
+var braking:=false
+var stop_material:StandardMaterial3D
+var beam:SpotLight3D
 var axle_points:Array[Vector3]=[]
 var pivot:Node3D
 var arm:SpringArm3D
@@ -40,9 +53,10 @@ func assemble(city:Node3D,id:StringName)->void:
 	city.collider(self,dims*Vector3(.94,.78,.94),Vector3.UP*(dims.y*.39+.022))
 	sprung=Node3D.new()
 	add_child(sprung)
-	model=city.kit(tuning.asset,Vector3.UP*dims.y*.50,dims,0.,sprung)
+	assemble_visual(dims)
 	make_livery(dims)
-	make_axles(dims)
+	make_contacts()
+	make_lamps(dims)
 	pivot=Node3D.new()
 	pivot.position=Vector3.UP*(1.22 if variant==&"bike" else 1.58)
 	add_child(pivot)
@@ -79,44 +93,164 @@ func apply_livery(enabled:bool)->void:
 	livery=enabled
 	if livery_mark!=null: livery_mark.visible=enabled
 
-func make_axles(dims:Vector3)->void:
+func assemble_visual(dims:Vector3)->void:
+	var bike:=variant==&"bike"
+	var scene_path:="res://assets/vehicles/kestrel_rig.glb" if bike else "res://assets/vehicles/bastion_rig.glb"
+	var scene:PackedScene=load(scene_path)
+	model=scene.instantiate()
+	sprung.add_child(model)
+	var bounds:=AABB(Vector3(-.30976,-.45324,-.94962),Vector3(.62160,.90852,1.89820)) if bike else AABB(Vector3(-.54005,-.52506,-.94855),Vector3(1.07963,.93659,1.90024))
+	var scale_to_fit:=dims / bounds.size
+	model.rotation.y=PI
+	model.scale=scale_to_fit
+	model.position=Vector3.UP*dims.y*.5 - model.basis*bounds.get_center()
+	var names:=["Front","Rear"] if bike else ["FrontLeft","FrontRight","RearLeft","RearRight"]
+	for label:String in names:
+		var wheel:MeshInstance3D=model.find_child(label,true,false)
+		var axle:=Node3D.new()
+		axle.name=label+"Suspension"
+		var point:=model.transform*wheel.position
+		axle.position=point
+		sprung.add_child(axle)
+		wheel.reparent(axle,false)
+		wheel.position=Vector3.ZERO
+		wheel.scale=scale_to_fit
+		wheel.rotation.y=PI
+		# Keep steering and travel spin on separate pivots.
+		wheels.append(wheel)
+		wheel_front.append(label.begins_with("Front"))
+		wheel_radii.append(maxf(.18,point.y))
 	var axle:float=tuning.axle
-	var finish:=StandardMaterial3D.new()
-	finish.albedo_color=Color("#859baa")
-	finish.roughness=.28
-	finish.metallic=.73
-	var insert:=BoxMesh.new()
-	insert.size=Vector3(.035,.20 if variant==&"bike" else .23,.037)
-	insert.material=finish
 	for fore in [-1,1]:
 		for side in [-1,1]:
-			var hub:=Node3D.new()
-			var x:float=side*dims.x*(.18 if variant==&"bike" else .44)
-			hub.position=Vector3(x,.31 if variant==&"bike" else .39,float(fore)*axle)
-			sprung.add_child(hub)
-			for i in range(3):
-				var ray:=MeshInstance3D.new()
-				ray.mesh=insert
-				ray.rotation.x=TAU*i/3.
-				ray.position=Vector3(0,.101,0).rotated(Vector3.RIGHT,ray.rotation.x)
-				ray.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				hub.add_child(ray)
-			wheel_hubs.append(hub)
 			axle_points.append(Vector3(side*dims.x*.35,0,float(fore)*axle))
+			wheel_travel.append(0.)
+
+func make_contacts()->void:
+	var bike:=variant==&"bike"
+	var lane:=0. if bike else -.43
+	contact(&"Seat",Vector3(lane,1.04 if bike else .95,.22 if bike else .20))
+	for side in [-1.,1.]:
+		var label:="Left" if side<0. else "Right"
+		contact(StringName(label+"Grip"),Vector3(lane+side*(.34 if bike else .19),1.20 if bike else 1.29,-.31 if bike else -.26))
+		contact(StringName(label+"Foot"),Vector3(lane+side*(.27 if bike else .14),.55 if bike else .45,.28 if bike else -.30))
+		pole(StringName(label+"Grip"),Vector3(lane+side*.70,.85,-.03))
+		pole(StringName(label+"Foot"),Vector3(lane+side*(.55 if bike else .35),1.0,-.71))
+	make_controls(lane,bike)
+
+func make_controls(lane:float,bike:bool)->void:
+	controls=Node3D.new()
+	controls.position=Vector3(lane,1.20 if bike else 1.29,-.43 if bike else -.26)
+	sprung.add_child(controls)
+	var finish:=StandardMaterial3D.new()
+	finish.albedo_color=Color("#485761")
+	finish.metallic=.62
+	finish.roughness=.43
+	var grip:=CylinderMesh.new()
+	grip.height=.16
+	grip.top_radius=.021
+	grip.bottom_radius=.021
+	grip.material=finish
+	for label in [&"LeftGrip",&"RightGrip"]:
+		var marker:Marker3D=contacts[label]
+		marker.reparent(controls,true)
+		if bike:
+			var bar:=MeshInstance3D.new()
+			bar.mesh=grip
+			bar.rotation.z=PI*.5
+			bar.position=marker.position+Vector3.DOWN*.023
+			controls.add_child(bar)
+	if bike:
+		for label in [&"LeftFoot",&"RightFoot"]:
+			var peg:=MeshInstance3D.new()
+			peg.mesh=grip
+			peg.rotation.z=PI*.5
+			peg.position=contacts[label].position+Vector3(0.,-.115,-.055)
+			sprung.add_child(peg)
+	else:
+		var rim:=TorusMesh.new()
+		rim.inner_radius=.158
+		rim.outer_radius=.198
+		rim.rings=16
+		rim.ring_segments=10
+		rim.material=finish
+		var steering_rim:=MeshInstance3D.new()
+		steering_rim.mesh=rim
+		steering_rim.rotation.x=PI*.40
+		controls.add_child(steering_rim)
+
+func contact(label:StringName,at:Vector3)->void:
+	var marker:=Marker3D.new()
+	marker.name=label
+	marker.position=at
+	sprung.add_child(marker)
+	contacts[label]=marker
+
+func pole(label:StringName,at:Vector3)->void:
+	var marker:=Marker3D.new()
+	marker.name=String(label)+"Pole"
+	marker.position=at
+	sprung.add_child(marker)
+	poles[label]=marker
+
+func make_lamps(dims:Vector3)->void:
+	var running:=StandardMaterial3D.new()
+	running.albedo_color=Color("#a4dce6")
+	running.emission_enabled=true
+	running.emission=running.albedo_color
+	running.emission_energy_multiplier=1.15
+	stop_material=StandardMaterial3D.new()
+	stop_material.albedo_color=Color("#d4303f")
+	stop_material.emission_enabled=true
+	stop_material.emission=stop_material.albedo_color
+	stop_material.emission_energy_multiplier=.55
+	var bike:=variant==&"bike"
+	var offsets:=[0.] if bike else [-dims.x*.35,dims.x*.35]
+	for x:float in offsets:
+		var lens:=BoxMesh.new()
+		lens.size=Vector3(.16 if bike else .26,.053,.025)
+		for end in [-1,1]:
+			var lamp:=MeshInstance3D.new()
+			lamp.mesh=lens
+			lamp.material_override=running if end<0 else stop_material
+			lamp.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lamp.position=Vector3(x,dims.y*(.60 if end<0 else .54),end*(dims.z*.5-.018))
+			sprung.add_child(lamp)
+	beam=SpotLight3D.new()
+	beam.position=Vector3(0.,dims.y*.62,-dims.z*.5)
+	beam.rotation.x=-.11
+	beam.light_color=Color("#c3edff")
+	beam.light_energy=.86
+	beam.spot_angle=34.
+	beam.spot_range=16.
+	beam.shadow_enabled=false
+	beam.hide()
+	sprung.add_child(beam)
+
+func set_driver(enabled:bool)->void:
+	beam.visible=enabled
+	if not enabled:
+		stop_material.emission_energy_multiplier=.55
+		sprung.rotation=Vector3.ZERO
+		controls.rotation=Vector3.ZERO
+		visual_steer=0.
+		for wheel in wheels: wheel.get_parent_node_3d().rotation.y=0.
 
 func ground_sample()->float:
 	ground_probes=0
 	var compression:=0.
 	var state:=get_world_3d().direct_space_state
-	for axle in axle_points:
-		var from:=to_global(axle+Vector3.UP*.60)
+	for i in range(axle_points.size()):
+		var from:=to_global(axle_points[i]+Vector3.UP*.60)
 		var to:=from-Vector3.UP*1.20
 		var query:=PhysicsRayQueryParameters3D.create(from,to,1,[get_rid()])
 		collision_checks+=1
 		var hit:=state.intersect_ray(query)
+		wheel_travel[i]=0.
 		if not hit.is_empty() and hit.normal.y>.55:
 			ground_probes+=1
-			compression+=clampf(.60-from.distance_to(hit.position),-.26,.25)
+			wheel_travel[i]=clampf(.60-from.distance_to(hit.position),-.26,.25)
+			compression+=wheel_travel[i]
 	return compression/maxi(1,ground_probes)
 
 func take_damage(amount:float)->void:
@@ -127,6 +261,10 @@ func tick(dt:float,inputs:Vector2,handbrake:bool)->void:
 	last_impact=maxf(0.,last_impact-dt)
 	var spring:=ground_sample()
 	var supported:=ground_probes>=2 or is_on_floor()
+	suspension_impulse=absf(last_spring-spring) if supported and absf(speed)>4. else 0.
+	if not last_supported and supported and absf(speed)>5.: suspension_impulse=maxf(.16,suspension_impulse)
+	last_supported=supported
+	last_spring=spring
 	var drive:=clampf(-inputs.y,-1.,1.)
 	throttle_ratio=absf(drive)
 	var cap:float=tuning.limit
@@ -146,9 +284,16 @@ func tick(dt:float,inputs:Vector2,handbrake:bool)->void:
 	var follow:=minf(1.,dt*(3.2 if handbrake else 12.5) if supported else dt*.55)
 	velocity.x=lerpf(velocity.x,toward.x,follow)
 	velocity.z=lerpf(velocity.z,toward.z,follow)
+	if handbrake and supported and is_zero_approx(speed):
+		var stopped:=Vector2(velocity.x,velocity.z).move_toward(Vector2.ZERO,dt*16.)
+		velocity.x=stopped.x
+		velocity.z=stopped.y
 	velocity.y=-.25 if is_on_floor() else maxf(-28.,velocity.y-18.8*dt)
 	var original:=absf(speed)
+	var before:=global_position
+	var rolling:=absf(speed)>.05 or Vector2(velocity.x,velocity.z).length()>.07
 	move_and_slide()
+	var traveled:=(global_position-before).dot(-global_basis.z) if rolling else 0.
 	for index in range(get_slide_collision_count()):
 		var hit:=get_slide_collision(index)
 		if hit.get_normal().y>.58: continue
@@ -163,19 +308,32 @@ func tick(dt:float,inputs:Vector2,handbrake:bool)->void:
 		break
 	if supported and absf(drive)>.05:
 		energy=maxf(0.,energy-dt*float(tuning.energy)*absf(drive)*(1.+absf(speed)/cap))
-	sprung.position.y=lerpf(sprung.position.y,spring*.65,minf(1.,dt*12.))
-	var roll:=steering*(.48 if variant==&"bike" else .103)
-	sprung.rotation.z=lerpf(sprung.rotation.z,roll,minf(1.,dt*6.5))
-	for hub in wheel_hubs: hub.rotation.x=fmod(hub.rotation.x-dt*speed/(.31 if variant==&"bike" else .39),TAU)
+	braking=handbrake or (signf(drive)!=signf(speed) and absf(drive)>.1 and absf(speed)>1.)
+	visual_steer=lerpf(visual_steer,inputs.x*clampf(absf(speed)/1.2+.36,.36,1.),1.-exp(-dt*11.))
+	if variant==&"bike": controls.rotation.y=-visual_steer*.38
+	else: controls.rotation.z=-visual_steer*.48
+	sprung.position.y=lerpf(sprung.position.y,spring*.48,1.-exp(-dt*12.))
+	var roll:=-steering*(.58 if variant==&"bike" else .103)
+	sprung.rotation.z=lerpf(sprung.rotation.z,roll,1.-exp(-dt*6.5))
+	sprung.rotation.x=lerpf(sprung.rotation.x,-.047 if braking else drive*.025,1.-exp(-dt*8.))
+	for i in range(wheels.size()):
+		var wheel:=wheels[i]
+		var axle:=wheel.get_parent_node_3d()
+		axle.rotation.y=-visual_steer*(.38 if variant==&"bike" else .30) if wheel_front[i] else 0.
+		var travel:=.5*(wheel_travel[2*i]+wheel_travel[2*i+1]) if variant==&"bike" else wheel_travel[i]
+		axle.position.y=lerpf(axle.position.y,wheel_radii[i]+travel*.30,1.-exp(-dt*14.))
+		wheel.rotation.x=fposmod(wheel.rotation.x+traveled/wheel_radii[i],TAU)
+	stop_material.emission_energy_multiplier=2.5 if braking else .55
 	update_camera(dt)
 	physics_peak_us=maxi(physics_peak_us,Time.get_ticks_usec()-started)
 
 func update_camera(dt:float)->void:
 	manual_look=maxf(0.,manual_look-dt)
 	if manual_look<=0. and absf(speed)>4.: orbit=lerp_angle(orbit,0.,dt*2.2)
-	pivot.rotation=Vector3(pitch,orbit,0)
-	arm.spring_length=lerpf(arm.spring_length,float(tuning.camera)+absf(speed)*.075,dt*4.4)
-	view.fov=lerpf(view.fov,64.+absf(speed)*.26,dt*4.)
+	pivot.rotation.x=lerp_angle(pivot.rotation.x,pitch,1.-exp(-dt*12.))
+	pivot.rotation.y=lerp_angle(pivot.rotation.y,orbit,1.-exp(-dt*14.))
+	arm.spring_length=lerpf(arm.spring_length,float(tuning.camera)+absf(speed)*.075,1.-exp(-dt*4.4))
+	view.fov=lerpf(view.fov,64.+absf(speed)*.26,1.-exp(-dt*4.))
 
 func look(relative:Vector2,sensitivity:float)->void:
 	orbit=wrapf(orbit-relative.x*.0040*sensitivity,-PI,PI)
