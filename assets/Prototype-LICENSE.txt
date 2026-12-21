@@ -129,3 +129,9 @@ the original albedo, normal and ORM maps. tools/rig_vehicle_meshes.py rebuilds
 the derivatives. The authored control geometry and vehicle poses are original
 to ECHO CITY. The SUV motor and suspension WAVs are original synthesis from
 tools/author_audio.py.
+
+Phase 4 additions
+
+The Vale shelter scene reuses the credited Marine asset. Ashwood ground rocks
+are procedural and reuse the existing terrain finish. The soft vehicle impact
+WAV is original synthesis from tools/author_audio.py.

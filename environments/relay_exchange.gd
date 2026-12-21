@@ -64,6 +64,20 @@ func collider(body: CollisionObject3D, dimensions: Vector3, at := Vector3.ZERO) 
 	hit.shape = box
 	body.add_child(hit)
 
+func obstacle(parent: Node3D, at: Vector3, dimensions: Vector3, surface: StringName, yaw := 0.) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.position=at
+	body.rotation.y=yaw
+	body.set_meta(&"impact_surface",surface)
+	body.add_to_group(&"environment_obstacle")
+	parent.add_child(body)
+	collider(body,dimensions)
+	return body
+
+func solid_kit(name: String, at: Vector3, size: Vector3, yaw := 0., parent: Node3D = self, surface := &"metal") -> Node3D:
+	obstacle(parent,at,size*Vector3(.94,.96,.94),surface,yaw)
+	return kit(name,at,size,yaw,parent)
+
 func kit(name: String, at: Vector3, size: Vector3, yaw := 0.0, parent: Node3D = self) -> Node3D:
 	if not source_parts.has(name):
 		var path:=ASSETS+"kit/"+name+".gltf"
@@ -208,12 +222,10 @@ func build_exchange() -> void:
 		block(Vector3(4.05,.004,float(z)),Vector3(.09,.012,1.65),"paint")
 	for x in [-1.65,-1.10,-.55,0.,.55,1.10,1.65]:
 		block(Vector3(x,.006,-3.7),Vector3(.24,.013,1.12),"paint")
-	kit("WallBand_Straight_Broken",Vector3(-5.5,.46,7.8),Vector3(1.02,.92,1.88),PI*.16)
+	solid_kit("WallBand_Straight_Broken",Vector3(-5.5,.46,7.8),Vector3(1.02,.92,1.88),PI*.16,self,&"stone")
 	kit("interceptor",Vector3(-3.45,.69,2.15),Vector3(2.04,1.58,4.02),-.18)
-	var parking := StaticBody3D.new()
-	parking.position = Vector3(-3.45,.83,2.15)
-	add_child(parking)
-	collider(parking,Vector3(2.04,1.66,3.8))
+	var parking := obstacle(self,Vector3(-3.45,.69,2.15),Vector3(1.99,1.34,3.82),&"vehicle",-.18)
+	parking.add_to_group(&"parked_vehicle")
 	block(Vector3(3.95,4.05,-2.25),Vector3(3.72,2.36,.18),"steel")
 	var poster := QuadMesh.new()
 	poster.size = Vector2(3.50,2.14)
@@ -290,14 +302,13 @@ func build_street_details() -> void:
 	# The pass-through side alley breaks the continuous street wall.
 	block(Vector3(11,-.11,-2.55),Vector3(9.6,.22,6),"pave",true)
 	block(Vector3(15.72,1.48,-2.55),Vector3(.20,2.96,6.15),"steel",true)
-	kit("Prop_PipeHolder",Vector3(14.5,1.2,-4.68),Vector3(1.14,2.4,.65),PI*.5)
+	solid_kit("Prop_PipeHolder",Vector3(14.5,1.2,-4.68),Vector3(1.14,2.4,.65),PI*.5)
 	kit("Prop_Crate4",Vector3(11.55,.52,-.35),Vector3(1.22,.98,.89),.32)
 	block(Vector3(11.54,.43,-.37),Vector3(1.1,.85,.76),"steel",true)
 	kit("windturbine_low",Vector3(11.42,9.88,-10.91),Vector3(2.25,3.84,2.2),.45)
 	marker("SERVICE ALLEY",Vector3(8.31,3.0,-.82),Color("#6ef0db"),25,PI*.5)
-	kit("electric-delivery-van",Vector3(3.72,1.13,12.4),Vector3(2.20,2.26,4.55),.13)
-	block(Vector3(3.72,.89,12.4),Vector3(2.10,1.78,4.40),"conduit",true)
-	kit("Column_Pipes",Vector3(-6.99,1.58,-6.0),Vector3(.51,3.12,.89),PI*.5)
+	solid_kit("electric-delivery-van",Vector3(3.72,1.13,12.4),Vector3(2.20,2.26,4.55),.13,self,&"vehicle")
+	solid_kit("Column_Pipes",Vector3(-6.99,1.58,-6.0),Vector3(.51,3.12,.89),PI*.5)
 	for offset in range(3):
 		kit("WallBand_Straight_Broken",Vector3(-5.6+float(offset)*.32,.14,-5.3-float(offset)*.37),Vector3(.48,.26,.65),float(offset)*1.91)
 	kit("Prop_Computer",Vector3(-.81,.61,4.62),Vector3(.52,1.23,.48),.18)

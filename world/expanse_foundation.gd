@@ -73,7 +73,9 @@ static func build_underpass(city,parent:Node3D)->void:
 static func signed_portal(city,parent:Node3D,at:Vector3,width:float,caption:String,south_face:bool)->void:
 	var face:=-1. if south_face else 1.
 	for side in [-1.,1.]:
-		city.block(at+Vector3(side*(width*.5-.12),1.67,0.),Vector3(.20,3.34,.25),"conduit",false,parent)
+		var post:=at+Vector3(side*(width*.5-.12),1.67,0.)
+		city.block(post,Vector3(.20,3.34,.25),"conduit",false,parent)
+		city.obstacle(parent,post,Vector3(.20,3.34,.25),&"metal")
 	city.block(at+Vector3(0.,3.31,0.),Vector3(width,.18,.25),"conduit",false,parent)
 	city.block(at+Vector3(0.,3.12,0.),Vector3(minf(width-.4,caption.length()*.16+.37),.38,.15),"steel",false,parent)
 	city.marker(caption,at+Vector3(0.,3.12,.093*face),Color("#a8eeea"),24,PI if south_face else 0.,parent,true)

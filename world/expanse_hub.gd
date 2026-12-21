@@ -100,8 +100,8 @@ func update_near(player:Vector3,progress:int)->void:
 		add_child(loaded_contents)
 		var door:Vector3=spec.door
 		for i in range(3):
-			var offset:=Vector3(-6.1+i*5.4,.42,9.65)
-			prop("Prop_Crate4" if i!=1 else "Prop_PipeHolder",door+offset,Vector3(1.1,.82,.75),.30*i,loaded_contents)
+			var offset:=Vector3(-2.8 if i==1 else -6.1+i*5.4,.42,9.65)
+			city.solid_kit("Prop_Crate4" if i!=1 else "Prop_PipeHolder",door+offset,Vector3(1.1,.82,.75),.30*i,loaded_contents)
 	elif loaded_contents!=null and not footprint.grow(24.).has_point(at):
 		loaded_contents.queue_free()
 		loaded_contents=null

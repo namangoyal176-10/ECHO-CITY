@@ -5,7 +5,7 @@ const TYPES := {
 	&"suv": {"name":"Bastion Armored SUV","asset":"armored_suv","size":Vector3(2.12,2.06,4.72),"power":10.4,"limit":25.,"reverse":7.2,"steer":1.47,"camera":6.25,"energy":.20,"axle":1.47},
 }
 
-signal impact(amount:float)
+signal impact(amount:float, at:Vector3, normal:Vector3, surface:StringName, strength:float)
 var variant:=&"bike"
 var tuning:Dictionary
 var speed:=0.
@@ -13,6 +13,7 @@ var throttle_ratio:=0.
 var energy:=100.
 var condition:=100.
 var livery:=false
+var campaign_livery:=false
 var livery_mark:MeshInstance3D
 var model:Node3D
 var sprung:Node3D
@@ -86,12 +87,12 @@ func make_livery(dims:Vector3)->void:
 	livery_mark=MeshInstance3D.new()
 	livery_mark.mesh=mark
 	livery_mark.position=Vector3(0,dims.y*.83,dims.z*.25)
-	livery_mark.visible=livery
+	livery_mark.visible=livery or campaign_livery
 	sprung.add_child(livery_mark)
 
 func apply_livery(enabled:bool)->void:
 	livery=enabled
-	if livery_mark!=null: livery_mark.visible=enabled
+	if livery_mark!=null: livery_mark.visible=enabled or campaign_livery
 
 func assemble_visual(dims:Vector3)->void:
 	var bike:=variant==&"bike"
@@ -289,7 +290,7 @@ func tick(dt:float,inputs:Vector2,handbrake:bool)->void:
 		velocity.x=stopped.x
 		velocity.z=stopped.y
 	velocity.y=-.25 if is_on_floor() else maxf(-28.,velocity.y-18.8*dt)
-	var original:=absf(speed)
+	var incoming:=velocity
 	var before:=global_position
 	var rolling:=absf(speed)>.05 or Vector2(velocity.x,velocity.z).length()>.07
 	move_and_slide()
@@ -300,11 +301,15 @@ func tick(dt:float,inputs:Vector2,handbrake:bool)->void:
 		var alignment:=absf(hit.get_normal().dot(global_basis.z))
 		if alignment<.30: continue
 		speed*=.26
-		if original>5.0 and last_impact<=0.:
+		var strength:=maxf(0.,-incoming.dot(hit.get_normal()))
+		if strength>2.5 and last_impact<=0.:
 			last_impact=.58
-			var damage:=clampf((original-4.0)*1.32,1.,28.)
+			var object:=hit.get_collider()
+			var surface:=StringName(object.get_meta(&"impact_surface",&"metal")) if object!=null else &"metal"
+			var sensitivity:=.66 if surface==&"wood" else .83 if surface==&"vehicle" else 1.
+			var damage:=clampf((strength-5.)*1.22*sensitivity,0.,26.)
 			take_damage(damage)
-			impact.emit(damage)
+			impact.emit(damage,hit.get_position(),hit.get_normal(),surface,strength)
 		break
 	if supported and absf(drive)>.05:
 		energy=maxf(0.,energy-dt*float(tuning.energy)*absf(drive)*(1.+absf(speed)/cap))

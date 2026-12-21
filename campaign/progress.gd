@@ -1,0 +1,128 @@
+extends RefCounted
+
+const CATALOG = preload("res://campaign/catalog.gd")
+const SAVE = preload("res://save/phase_one_save.gd")
+const INDEX := "user://campaign-profiles.cfg"
+const SECTION := "Campaign"
+const RANKS := ["Recruit", "Runner", "Field Agent", "Vanguard"]
+const THRESHOLDS := [0, 200, 550, 1000]
+
+var data: ConfigFile
+var completed := 0
+var xp := 0
+var salvage := 0
+var suit_tier := 0
+var finish := false
+var equipped_finish := false
+var tutorial := 0
+var routing := 0
+var rescue := 0
+var legacy_access := false
+var collected := {}
+
+func load_from(config: ConfigFile, legacy_profile := false) -> void:
+	data = config
+	if not data.has_section(SECTION):
+		legacy_access = legacy_profile and (data.has_section("Progress") or data.has_section("City") or data.has_section("Vehicles") or data.has_section("Exploration"))
+		if legacy_access:
+			var relay := int(data.get_value("Progress","DeadChannel",4 if data.get_value("Progress","DeadChannelComplete",false) else 0))
+			var blackout := int(data.get_value("Progress","Blackout",0))
+			var preexisting := 0
+			if relay > 0 or blackout > 0 or data.get_value("Exploration","UplinkCheckpoint",false): preexisting = 1
+			if relay >= 4 or blackout > 0: preexisting = 2
+			if blackout >= 4: preexisting = 3
+			if preexisting >= 3 and int(data.get_value("City","Market",0)) >= 3: preexisting = 4
+			if preexisting >= 4 and int(data.get_value("City","Shelter",0)) >= 3: preexisting = 5
+			for id in range(1,preexisting + 1): award(id)
+		return
+	completed = clampi(int(data.get_value(SECTION,"Completed",0)),0,CATALOG.PLAYABLE)
+	xp = maxi(0,int(data.get_value(SECTION,"XP",0)))
+	salvage = maxi(0,int(data.get_value(SECTION,"Salvage",0)))
+	suit_tier = clampi(int(data.get_value(SECTION,"Suit",0)),0,2)
+	finish = bool(data.get_value(SECTION,"Finish",false))
+	equipped_finish = finish and bool(data.get_value(SECTION,"EquippedFinish",false))
+	tutorial = clampi(int(data.get_value(SECTION,"Tutorial",0)),0,2)
+	routing = clampi(int(data.get_value(SECTION,"Routing",0)),0,3)
+	rescue = clampi(int(data.get_value(SECTION,"Rescue",0)),0,2)
+	legacy_access = bool(data.get_value(SECTION,"OriginalVehicleAccess",false))
+	var found: Variant = data.get_value(SECTION,"Collected",{})
+	collected = found if found is Dictionary else {}
+
+func store() -> void:
+	var values := {"Completed":completed,"XP":xp,"Salvage":salvage,"Suit":suit_tier,
+		"Finish":finish,"EquippedFinish":equipped_finish,"Tutorial":tutorial,"Routing":routing,
+		"Rescue":rescue,"OriginalVehicleAccess":legacy_access,"Collected":collected}
+	for key: String in values: data.set_value(SECTION,key,values[key])
+
+func available(id: int) -> bool:
+	return id >= 1 and id <= CATALOG.PLAYABLE and id <= completed + 1
+
+func award(id: int) -> bool:
+	if not available(id) or id <= completed: return false
+	var item := CATALOG.level(id)
+	completed = id
+	xp += int(item.xp)
+	salvage += int(item.salvage)
+	if id == 5:
+		suit_tier = maxi(suit_tier,1)
+		finish = true
+	store()
+	return true
+
+func collect(key: StringName) -> bool:
+	if key.is_empty() or collected.has(key): return false
+	collected[key] = true
+	salvage += 1
+	xp += 20
+	store()
+	return true
+
+func rank() -> String:
+	for i in range(THRESHOLDS.size()-1,-1,-1):
+		if xp >= THRESHOLDS[i]: return RANKS[i]
+	return RANKS[0]
+
+func maximum_integrity() -> int:
+	return [100,120,140][suit_tier]
+
+func upgrade() -> bool:
+	if suit_tier >= 2 or salvage < 4: return false
+	suit_tier += 1
+	salvage -= 4
+	store()
+	return true
+
+func vehicle_available(id: StringName) -> bool:
+	return legacy_access or completed >= (3 if id == &"bike" else 4)
+
+static func profile_paths() -> PackedStringArray:
+	var paths := PackedStringArray([SAVE.PATH])
+	for file in DirAccess.get_files_at("user://"):
+		if file.begins_with("campaign-run-") and file.ends_with(".cfg"):
+			paths.append("user://"+file)
+	return paths
+
+static func active_profile() -> String:
+	var path := str(SAVE.new().read(INDEX).get_value("Profiles","Active",SAVE.PATH))
+	return path if path in profile_paths() else SAVE.PATH
+
+static func select_profile(path: String) -> bool:
+	if path not in profile_paths(): return false
+	var index := ConfigFile.new()
+	index.set_value("Profiles","Active",path)
+	return SAVE.new().write(index,INDEX)==OK
+
+static func new_profile(settings: ConfigFile) -> String:
+	var base := "user://campaign-run-"+Time.get_datetime_string_from_system().replace(":","-")
+	var path := base+".cfg"
+	var suffix := 1
+	while FileAccess.file_exists(path):
+		path = "%s-%d.cfg" % [base,suffix]
+		suffix += 1
+	var clean := ConfigFile.new()
+	for section in ["Audio","Player"]:
+		if settings.has_section(section):
+			for key in settings.get_section_keys(section): clean.set_value(section,key,settings.get_value(section,key))
+	clean.set_value("Profile","Name","Run · "+Time.get_datetime_string_from_system().replace("T"," "))
+	if SAVE.new().write(clean,path)!=OK or not select_profile(path): return ""
+	return path

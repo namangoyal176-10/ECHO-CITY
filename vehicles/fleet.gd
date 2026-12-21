@@ -1,5 +1,6 @@
 extends Node3D
 
+const IMPACT=preload("res://vehicles/impact_fx.gd")
 const POSE=preload("res://vehicles/rider_pose.gd")
 const DRIVE=preload("res://vehicles/drive_vehicle.gd")
 const WIDE=preload("res://world/expanse_layout.gd")
@@ -15,6 +16,7 @@ var city:Node3D
 var runner:CharacterBody3D
 var traffic:Dictionary={}
 var current:CharacterBody3D
+var impact_fx:Node3D
 var rider:=POSE.new()
 var blend_view:Camera3D
 var blend_target:Camera3D
@@ -45,6 +47,8 @@ func install(world:Node3D,player:CharacterBody3D,isolated:bool,scripted:bool)->v
 	city=world
 	runner=player
 	rider.bind(runner)
+	impact_fx=IMPACT.new()
+	add_child(impact_fx)
 	blend_view=Camera3D.new()
 	blend_view.near=.10
 	add_child(blend_view)
@@ -68,13 +72,16 @@ func install(world:Node3D,player:CharacterBody3D,isolated:bool,scripted:bool)->v
 		ride.energy=clampf(float(stored.get("energy",100.)),0.,100.)
 		ride.condition=clampf(float(stored.get("condition",100.)),0.,100.)
 		ride.livery=bool(stored.get("livery",false))
+		ride.campaign_livery=city.campaign!=null and city.campaign.state.equipped_finish
 		add_child(ride)
 		ride.assemble(city,id)
 		ride.arm.add_excluded_object(runner.get_rid())
-		ride.impact.connect(func(amount):
-			city.audio.play_at(&"vehicle_impact",ride.position)
-			city.broadcast_noise(ride.position+Vector3.UP*2.4,1.28)
-			city.hud.flash("Collision · chassis %d%%" % roundi(ride.condition)))
+		ride.impact.connect(func(amount,at,normal,surface,strength):
+			city.audio.play_at(&"vehicle_soft_hit" if surface==&"wood" or amount==0. else &"vehicle_impact",at)
+			impact_fx.burst(at,normal,strength,surface)
+			if amount>0.:
+				city.broadcast_noise(at+Vector3.UP,1.28)
+				city.hud.flash("Collision · chassis %d%%" % roundi(ride.condition)))
 		traffic[id]=ride
 
 func install_station()->void:
@@ -115,7 +122,7 @@ func save_state()->void:
 	city.config.set_value("Vehicles","Delivery",dispatch_phase)
 	city.config.set_value("Vehicles","CargoVehicle",str(cargo_vehicle))
 	city.config.set_value("Vehicles","RepairParts",parts)
-	if city.save_enabled and city.save.write(city.config)!=OK: push_warning("Vehicle save failed.")
+	if city.save_enabled and city.write_progress()!=OK: push_warning("Vehicle save failed.")
 
 func valid(at:Vector3)->bool:
 	return WIDE.valid(at) or CITY.valid(at)
@@ -135,7 +142,9 @@ func prompt(at:Vector3)->String:
 	if not practice and at.distance_to(DISPATCH)<1.85 and dispatch_phase==0: return "Load relief supplies into a nearby vehicle"
 	if not practice and at.distance_to(DELIVERY+Vector3(-2.0,0,1.80))<1.92 and dispatch_phase==1: return "Unload relief supplies"
 	var ride:=nearby(at)
-	if ride!=null: return "Ride "+ride.tuning.name if ride.variant==&"bike" else "Drive "+ride.tuning.name
+	if ride!=null:
+		if not licensed(ride.variant): return "%s · unlock in level %d" % [ride.tuning.name,3 if ride.variant==&"bike" else 4]
+		return "Ride "+ride.tuning.name if ride.variant==&"bike" else "Drive "+ride.tuning.name
 	return ""
 
 func is_service(at:Vector3)->bool:
@@ -165,7 +174,7 @@ func interact()->bool:
 		return true
 	if not practice and dispatch_phase==0 and at.distance_to(DISPATCH)<1.85:
 		var carrier:=nearby(at,9.5)
-		if carrier==null:
+		if carrier==null or not licensed(carrier.variant):
 			city.hud.flash("Park beside the depot to load the relief shipment")
 			return true
 		dispatch_phase=1
@@ -179,6 +188,8 @@ func interact()->bool:
 		else:
 			dispatch_phase=2
 			parts=2
+			if city.campaign!=null and city.campaign.state.collect(&"relief_shipment"):
+				city.campaign.persist()
 			for ride:CharacterBody3D in traffic.values(): ride.apply_livery(true)
 			save_state()
 			city.audio.play_at(&"reward",at)
@@ -186,8 +197,14 @@ func interact()->bool:
 		return true
 	var ride:=nearby(at)
 	if ride==null: return false
+	if not licensed(ride.variant):
+		city.hud.flash("Complete level %d to unlock this vehicle." % (3 if ride.variant==&"bike" else 4))
+		return true
 	enter(ride)
 	return true
+
+func licensed(id:StringName)->bool:
+	return practice or city.campaign==null or city.campaign.state.vehicle_available(id)
 
 func enter(ride:CharacterBody3D)->void:
 	current=ride

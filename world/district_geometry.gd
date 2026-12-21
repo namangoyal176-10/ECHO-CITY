@@ -43,7 +43,7 @@ func stripe(rect:Rect2, finish:="paint") -> void:
 
 func streetlamp(at:Vector3, facing:=0.) -> void:
 	var end:=Vector3(.55,3.72,.18).rotated(Vector3.UP,facing)
-	prop("Column_Pipes",at+Vector3.UP*1.82,Vector3(.24,3.64,.22),facing)
+	city.solid_kit("Column_Pipes",at+Vector3.UP*1.82,Vector3(.24,3.64,.22),facing,self)
 	prop("Prop_Light_Wide",at+end,Vector3(.79,.22,.39),facing)
 	block(at+end-Vector3.UP*.08,Vector3(.38,.07,.25),"amber",false)
 
@@ -74,6 +74,8 @@ func crash_vehicle(name:String, at:Vector3, size:Vector3, yaw:float) -> void:
 	collision.position=at
 	collision.rotation.y=yaw
 	collision.add_to_group(&"parked_vehicle")
+	collision.add_to_group(&"environment_obstacle")
+	collision.set_meta(&"impact_surface",&"vehicle")
 	add_child(collision)
 	prop(name,Vector3.UP*(size.y*.5),size,0.,collision)
 	city.collider(collision,size*.91,Vector3.UP*(size.y*.47))

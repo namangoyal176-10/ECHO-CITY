@@ -4,7 +4,7 @@ const CLIPS := {
 	&"tension":"blackout_rhythm", &"shot_echo":"echo_x1", &"shot_plasma":"inferno",
 	&"shot_thunder":"thunder", &"reload":"reload", &"servo":"servo",
 	&"vehicle_latch":"vehicle_latch", &"vehicle_brake":"vehicle_brake",
-	&"vehicle_impact":"vehicle_impact", &"vehicle_suspension":"vehicle_suspension", &"vehicle_recover":"vehicle_recover",
+	&"vehicle_impact":"vehicle_impact", &"vehicle_soft_hit":"vehicle_soft_hit", &"vehicle_suspension":"vehicle_suspension", &"vehicle_recover":"vehicle_recover",
 	&"music": "night_signal", &"ambience": "air_exchange", &"footstep": "boot",
 	&"drone_scan":"drone_scan", &"robot_alert":"robot_alert", &"metal_step":"metal_walk", &"door": "shutter", &"warning": "watcher", &"pulse": "pulse", &"reward": "restored",
 }

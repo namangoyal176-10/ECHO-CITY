@@ -55,6 +55,7 @@ func build_part(id:StringName, player:Vector3) -> void:
 		1: region.dress_streets()
 		2:
 			region.build_interiors()
+			city.populate_campaign_district(region,id)
 			region.show()
 			region.update_interior(player)
 			active[id]=region

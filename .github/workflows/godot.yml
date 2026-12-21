@@ -45,3 +45,9 @@ jobs:
           "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 1300 --script res://tools/rider_regression.gd -- --vehicle-practice 2>&1 | tee "$RUNNER_TEMP/rider.log"
           if grep -q 'ERROR:' "$RUNNER_TEMP/rider.log"; then exit 1; fi
           grep -q 'PHASE3I_RIDER completed=true' "$RUNNER_TEMP/rider.log"
+          for script in campaign collision; do
+            "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 3500 --script "res://tools/${script}_regression.gd" 2>&1 | tee "$RUNNER_TEMP/$script.log"
+            if grep -q 'ERROR:' "$RUNNER_TEMP/$script.log"; then exit 1; fi
+          done
+          grep -q 'PHASE4_CAMPAIGN completed=true' "$RUNNER_TEMP/campaign.log"
+          grep -q 'PHASE4_COLLISIONS completed=true' "$RUNNER_TEMP/collision.log"

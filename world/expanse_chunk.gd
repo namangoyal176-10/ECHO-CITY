@@ -70,7 +70,7 @@ func build_parcel(parcel:Dictionary)->void:
 		var size:=Vector3(9.0+variant*1.9,ht,7.4)
 		block(center+Vector3.UP*ht*.5,size,"conduit")
 		prop("basemodule_garage",center+Vector3(0,ht*.43,-size.z*.49),Vector3(size.x*.83,ht*.79,1.22),PI)
-		prop("containers_C",center+Vector3(0,.70,-size.z*.68),Vector3(3.6,1.4,1.41),.06)
+		city.solid_kit("containers_C",center+Vector3(0,.70,-size.z*.68),Vector3(3.6,1.4,1.41),.06,self)
 	elif variant==3 or district==&"researchbelt":
 		tower(center,6.9+variant*.68,ht+3.0,7.75,false)
 	else:
@@ -85,12 +85,45 @@ func plant_groves()->void:
 	var transforms:Array[Transform3D]=[]
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=MAP.seed_for(cell)+515
+	var grove := StaticBody3D.new()
+	grove.name="GroveTrunks"
+	grove.set_meta(&"impact_surface",&"wood")
+	grove.add_to_group(&"environment_obstacle")
+	add_child(grove)
+	var rocks: Array[Transform3D]=[]
 	for trunk in props:
+		var rock_at:=trunk+Vector3(1.8,.29,-2.3)
+		if eligible_prop(rock_at):
+			var rock_size:=Vector3(1.4,.88,1.06)
+			rocks.append(Transform3D(Basis(Vector3.UP,.32).scaled(rock_size),rock_at))
+			city.obstacle(self,rock_at,rock_size*Vector3(.75,.86,.72),&"stone",.32)
 		for index in range(5):
 			var size:=rng.randf_range(3.0,7.6)
 			var at:=trunk+Vector3(rng.randf_range(-5.,5.),0,rng.randf_range(-5.,5.))
-			transforms.append(Transform3D(Basis(Vector3.UP,rng.randf_range(0.,TAU)).scaled(Vector3.ONE*size),at))
-	FOUNDATION.batch(self,tree,transforms)
+			var yaw:=rng.randf_range(0.,TAU)
+			if not eligible_prop(at): continue
+			transforms.append(Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3.ONE*size),at))
+			var trunk_shape:=CylinderShape3D.new()
+			trunk_shape.radius=size*.043
+			trunk_shape.height=size*.57
+			var hit:=CollisionShape3D.new()
+			hit.position=at+Vector3.UP*trunk_shape.height*.5
+			hit.shape=trunk_shape
+			grove.add_child(hit)
+	if not transforms.is_empty(): FOUNDATION.batch(self,tree,transforms)
+	else: grove.queue_free()
+	if not rocks.is_empty():
+		var rock:=SphereMesh.new()
+		rock.radius=.5
+		rock.height=1.
+		rock.radial_segments=6
+		rock.rings=3
+		rock.material=city.materials.basin_north
+		FOUNDATION.batch(self,rock,rocks)
+
+func eligible_prop(at: Vector3) -> bool:
+	var point:=Vector2(at.x,at.z)
+	return rect.grow(-.6).has_point(point) and MAP.land_at(point) and not MAP.reserve(point)
 
 
 func build_field_site()->void:

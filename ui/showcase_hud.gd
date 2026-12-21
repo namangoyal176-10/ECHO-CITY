@@ -177,7 +177,7 @@ func set_vehicle_mode(mounted:bool)->void:
 		foot_help.visible=not mounted
 		drive_help.visible=mounted
 
-func settings(values: Dictionary) -> void:
+func settings(values: Dictionary, main_menu := false) -> void:
 	var rows:=VBoxContainer.new()
 	rows.add_theme_constant_override("separation",8)
 	panel.add_child(rows)
@@ -201,6 +201,11 @@ func settings(values: Dictionary) -> void:
 	resume.text="Resume"
 	resume.pressed.connect(func(): action_requested.emit(&"settings"))
 	rows.add_child(resume)
+	if main_menu:
+		var menu:=Button.new()
+		menu.text="Return to Main Menu"
+		menu.pressed.connect(func(): action_requested.emit(&"menu"))
+		rows.add_child(menu)
 	var weather:=Button.new()
 	weather.text="Cycle weather"
 	weather.pressed.connect(func(): action_requested.emit(&"weather"))

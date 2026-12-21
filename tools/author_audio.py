@@ -64,3 +64,5 @@ render("vehicle_tire",2.0,lambda t,r,d: (.068*r.uniform(-1,1)+.024*tone(t,57)+.0
 # Distinct four-cylinder timbre and a short suspension/strut transient.
 render("vehicle_motor_suv", 2., lambda t,r,d: .20*tone(t,54)+.082*tone(t,108)+.034*tone(t,162)+.018*tone(t,270))
 render("vehicle_suspension", .16, lambda t,r,d: (.15*tone(t,76-145*t)+.068*r.uniform(-1,1))*math.exp(-31*t)*min(1,t*185))
+
+render("vehicle_soft_hit", .19, lambda t,r,d: (.22*tone(t,102-150*t)+.08*r.uniform(-1,1))*math.exp(-32*t)*min(1,t*195))

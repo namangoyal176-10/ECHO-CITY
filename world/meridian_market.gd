@@ -49,7 +49,7 @@ func dress_streets() -> void:
 	crash_vehicle("cyberpunk-motorcycle" if ResourceLoader.exists("res://assets/districts/cyberpunk-motorcycle.glb") else "interceptor",Vector3(7.88,.03,39.9),Vector3(.84,1.22,2.18),-.32)
 	prop("Prop_Computer",MAP.MARKET_CHECKPOINT+Vector3(-1.12,.50,0),Vector3(.62,1.19,.54))
 	sign_at("MARKET STATION / CHECKPOINT",Vector3(2.95,2.35,37.53),PI)
-	prop("Prop_PipeHolder",Vector3(-4.17,1.32,55.3),Vector3(.95,2.64,.74))
+	city.solid_kit("Prop_PipeHolder",Vector3(-4.17,1.32,55.3),Vector3(.95,2.64,.74),0.,self)
 
 func build_interiors() -> void:
 	build_depot()

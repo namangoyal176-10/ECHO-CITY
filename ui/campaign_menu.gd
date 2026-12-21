@@ -1,0 +1,302 @@
+extends CanvasLayer
+
+const CATALOG = preload("res://campaign/catalog.gd")
+const PROGRESS = preload("res://campaign/progress.gd")
+const ARMORY = preload("res://weapons/energy_armory.gd")
+const SAVE = preload("res://save/phase_one_save.gd")
+
+var shell: Node
+var config: ConfigFile
+var progress
+var frame: Control
+var content: VBoxContainer
+var focused_level := 1
+var setup_error := ""
+
+const MINT := Color("#6fe9d5")
+const INK := Color("#09121e")
+const MUTED := Color("#a6becd")
+const TEXT := Color("#edf6ff")
+
+func open(owner_shell: Node, page := "home") -> void:
+	shell = owner_shell
+	layer = 20
+	read_profile()
+	show_page(page)
+
+func read_profile() -> void:
+	config = SAVE.new().read(shell.profile)
+	progress = PROGRESS.new()
+	progress.load_from(config,shell.profile==SAVE.PATH)
+
+func refresh(page: String) -> void:
+	read_profile()
+	show_page(page)
+
+func begin(title: String, kicker: String, navigation := true) -> void:
+	if is_instance_valid(frame):
+		remove_child(frame)
+		frame.queue_free()
+	frame = Control.new()
+	frame.theme = style()
+	add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var background := TextureRect.new()
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([Color("#08111c"),Color("#163345"),Color("#162134")])
+	gradient.offsets = PackedFloat32Array([0.,.62,1.])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill_to = Vector2(1.,1.)
+	gradient.set_color(2,Color("#151c30"))
+	background.texture = texture
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	frame.add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var outer := MarginContainer.new()
+	frame.add_child(outer)
+	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left","right","top","bottom"]: outer.add_theme_constant_override("margin_"+side,30)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation",30)
+	outer.add_child(columns)
+	if navigation:
+		var rail := VBoxContainer.new()
+		rail.custom_minimum_size.x = 280
+		rail.add_theme_constant_override("separation",5)
+		columns.add_child(rail)
+		line(rail,"ECHO CITY",35,MINT)
+		line(rail,"THE SILENT APOCALYPSE",15,MUTED)
+		rail.add_child(HSeparator.new())
+		for entry in [["continue","Continue Game"],["new","New Game"],["story","Story Campaign"],
+			["levels","Level Selection"],["free","Free Roam"],["armory","Armory"],
+			["garage","Vehicle Garage"],["practice","Practice Mode"],["settings","Settings"],
+			["credits","Credits"],["quit","Quit"]]:
+			var key: String = entry[0]
+			var button := action(rail,entry[1],show_page.bind(key))
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.disabled = key=="continue" and not FileAccess.file_exists(shell.profile)
+		line(rail,"%s  /  %d XP" % [progress.rank(),progress.xp],14,MINT)
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(margin)
+	for side in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+side,26)
+	content = VBoxContainer.new()
+	content.add_theme_constant_override("separation",14)
+	margin.add_child(content)
+	line(content,kicker,16,MINT)
+	line(content,title,43,TEXT)
+	content.add_child(HSeparator.new())
+
+func show_page(page: String) -> void:
+	match page:
+		"continue":
+			shell.play.call_deferred("story",next_playable(),false,false)
+		"free":
+			shell.play.call_deferred("free",0,false,false)
+		"quit":
+			begin("Quit ECHO CITY","SYSTEM")
+			line(content,"Your autosaves will be available from Continue Game.")
+			action(content,"Quit Game",shell.quit)
+			action(content,"Cancel",show_page.bind("home"))
+		"new":
+			begin("Start a new campaign","SAVE PROFILES")
+			line(content,"Create a separate campaign from The Awakening. Your current profile stays available in Settings.")
+			action(content,"Create New Campaign",shell.new_game)
+			action(content,"Cancel",show_page.bind("home"))
+			if not setup_error.is_empty(): line(content,setup_error,19,Color("#ffd292"))
+		"story":
+			begin("Story Campaign","CHAPTER 01  /  THE BLACKOUT")
+			line(content,"2087. NEXUS controls the city grid. Raven has one working radio, one contact and a city full of people the system has written off.",23)
+			if next_playable()>0: level_detail(next_playable())
+			else: line(content,"Chapter opening complete. Track down equipment or return to earlier missions from Level Selection.")
+		"levels":
+			begin("Level Selection","CAMPAIGN ARCHIVE")
+			for i in range(1, CATALOG.PLAYABLE+1): level_card(i)
+			line(content,"Scheduled for future development",18,MUTED)
+			for i in range(6,11): line(content,"%02d   %s  ·  Planned" % [i,CATALOG.level(i).name],17,MUTED)
+			line(content,"Five chapters · 50 planned levels",16,MUTED)
+		"armory": show_armory()
+		"garage": show_garage()
+		"practice":
+			begin("Practice Mode","ISOLATED TRAINING")
+			line(content,"Training sessions use a fresh copy of the range. Campaign saves and unlocks are kept separate.")
+			for mode in ["combat","enemy","vehicle"]:
+				action(content,{"combat":"Weapons Range","enemy":"Robot Encounters","vehicle":"Vehicle Practice"}[mode],shell.play.bind(mode,0,false,false))
+		"settings": show_settings()
+		"credits":
+			begin("Credits","ECHO CITY")
+			line(content,"ECHO CITY: The Silent Apocalypse · Godot 4.7 prototype",23)
+			line(content,"Character and kit assets by Quaternius and the project's other credited artists. Vehicle meshes by Mint. Vegetation by Kenney. Sound effects and music include project-authored synthesis.")
+			action(content,"Read Asset and License Notices",show_notices)
+		_:
+			begin("The city went silent.","2087  /  RELAY EXCHANGE")
+			line(content,"NEXUS locked the gates. A single emergency transmission made it through. Follow it into the city.",26)
+			line(content,"Chapter 1 · The Blackout   /   %d of 5 missions completed" % progress.completed,19,MUTED)
+			if next_playable()>0:
+				action(content,"Continue  /  "+str(CATALOG.level(next_playable()).name),shell.play.bind("story",next_playable(),false,false))
+			else:
+				action(content,"Enter Free Roam",shell.play.bind("free",0,false,false))
+			action(content,"Browse Levels",show_page.bind("levels"))
+
+func next_playable() -> int:
+	return progress.completed+1 if progress.completed<CATALOG.PLAYABLE else 0
+
+func level_card(id: int) -> void:
+	var entry := CATALOG.level(id)
+	var status := "Completed · Replay" if id<=progress.completed else ("Unlocked" if progress.available(id) else "Locked")
+	var name_button := action(content,"%02d  %s   /   %s" % [id,entry.name,status],select_level.bind(id))
+	name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	line(content,"%s · %d XP · %s" % [entry.difficulty,entry.xp,entry.reward],16,MUTED)
+
+func select_level(id: int) -> void:
+	focused_level = id
+	begin(str(CATALOG.level(focused_level).name),"LEVEL %02d  /  THE BLACKOUT" % focused_level)
+	level_detail(focused_level)
+	action(content,"Back to Level Selection",show_page.bind("levels"))
+
+func level_detail(id: int) -> void:
+	var entry := CATALOG.level(id)
+	line(content,entry.brief,22)
+	for item: String in entry.objectives: line(content,"• "+item,18)
+	line(content,"%s   /   %d XP   /   %s" % [entry.difficulty,entry.xp,entry.reward],17,MINT)
+	if progress.available(id):
+		var replay: bool = id<=progress.completed
+		action(content,"Replay Mission" if replay else "Start Mission",shell.play.bind("story",id,true,replay))
+	else: line(content,"Locked · complete the previous level",18,MUTED)
+
+func show_armory() -> void:
+	begin("Armory","WEAPON AND SUIT LOADOUT")
+	var owned: bool = progress.completed>=3 or int(config.get_value("Progress","Blackout",0))>=1
+	for i in range(ARMORY.NAMES.size()):
+		var equipped: bool = int(config.get_value("Progress","EquippedWeapon",0))==i
+		line(content,"%s  ·  %d damage  ·  %d m range" % [ARMORY.NAMES[i],ARMORY.DAMAGE[i],ARMORY.RANGE[i]],20)
+		action(content,"Equipped" if equipped and owned else ("Equip "+ARMORY.NAMES[i] if owned else "Unlocked during Operation Blackout"),pick_weapon.bind(i)).disabled = not owned or equipped
+	line(content,"Suit integrity %d · %d salvage available" % [progress.maximum_integrity(),progress.salvage],20,MINT)
+	action(content,"Reinforce Suit  /  4 Salvage",upgrade_suit).disabled = progress.suit_tier>=2 or progress.salvage<4
+
+func pick_weapon(slot: int) -> void:
+	config.set_value("Progress","EquippedWeapon",slot)
+	write_then_refresh("armory")
+
+func upgrade_suit() -> void:
+	if progress.upgrade(): write_then_refresh("armory")
+
+func show_garage() -> void:
+	begin("Vehicle Garage","MOTOR POOL")
+	var raw: Variant = config.get_value("Vehicles","Fleet",{})
+	var records: Dictionary = raw if raw is Dictionary else {}
+	for id: StringName in [&"bike",&"suv"]:
+		var title := "Kestrel Motorcycle" if id==&"bike" else "Bastion Armored SUV"
+		var record: Dictionary = records.get(id,{})
+		line(content,title,23)
+		if progress.vehicle_available(id):
+			line(content,"Unlocked · chassis %d%% · charge %d%%" % [roundi(record.get("condition",100.)),roundi(record.get("energy",100.))],18,MUTED)
+		else:
+			line(content,"Locked until level %d" % (3 if id==&"bike" else 4),18,MUTED)
+	action(content,"Remove Signal Blue Finish" if progress.equipped_finish else "Equip Signal Blue Finish",toggle_finish).disabled = not progress.finish
+	line(content,"Relief run · Collect cargo at Bastion Freightworks and bring it to Glassline in the same vehicle to earn salvage, repairs and fleet livery.",18,MUTED)
+	action(content,"Drive Both in Vehicle Practice",shell.play.bind("vehicle",0,false,false))
+
+func toggle_finish() -> void:
+	progress.equipped_finish = not progress.equipped_finish
+	progress.store()
+	write_then_refresh("garage")
+
+func show_settings() -> void:
+	begin("Settings","DISPLAY, SOUND AND SAVES")
+	for name in ["Music","Ambience","Effects","Sensitivity"]:
+		line(content,name,17)
+		var slider := HSlider.new()
+		slider.min_value = .25 if name=="Sensitivity" else 0.
+		slider.max_value = 2.25 if name=="Sensitivity" else 1.
+		slider.step = .05
+		var group := "Player" if name=="Sensitivity" else "Audio"
+		slider.value = float(config.get_value(group,name,1. if name=="Sensitivity" else .65))
+		slider.value_changed.connect(func(value: float): write_option(group,name,value))
+		content.add_child(slider)
+	var quality := OptionButton.new()
+	for option in ["Low","Balanced","High"]: quality.add_item(option)
+	quality.select(clampi(int(config.get_value("Player","Quality",1)),0,2))
+	quality.item_selected.connect(func(index: int): write_option("Player","Quality",index))
+	content.add_child(quality)
+	line(content,"Campaign profile",19,MINT)
+	var profiles := OptionButton.new()
+	var paths := PROGRESS.profile_paths()
+	for path in paths:
+		profiles.add_item(str(SAVE.new().read(path).get_value("Profile","Name","Original progress")))
+	profiles.select(paths.find(shell.profile))
+	profiles.item_selected.connect(func(index: int): shell.switch_profile(paths[index]))
+	content.add_child(profiles)
+	if not setup_error.is_empty(): line(content,setup_error,18,Color("#ffd292"))
+
+func write_option(group: String, key: String, value: Variant) -> void:
+	config.set_value(group,key,value)
+	if SAVE.new().write(config,shell.profile)!=OK:
+		line(content,"Could not save settings.",18,Color("#ffd292"))
+
+func write_then_refresh(page: String) -> void:
+	setup_error = "" if SAVE.new().write(config,shell.profile)==OK else "Could not write to the selected save profile."
+	refresh(page)
+	if not setup_error.is_empty(): line(content,setup_error,18,Color("#ffd292"))
+
+func show_notices() -> void:
+	begin("Asset Notices","CREDITS AND LICENSES")
+	line(content,FileAccess.get_file_as_string("res://assets/Prototype-LICENSE.txt"),16)
+	action(content,"Back to Credits",show_page.bind("credits"))
+
+func results(id: int, replay: bool, state) -> void:
+	var entry := CATALOG.level(id)
+	begin(str(entry.name),"MISSION COMPLETE  /  LEVEL %02d" % id,false)
+	for item: String in entry.objectives: line(content,"✓  "+item,21)
+	line(content,entry.discovery,20,MUTED)
+	line(content,"Replay complete" if replay else "+%d XP   ·   %s" % [entry.xp,entry.reward],22,MINT)
+	line(content,"%s  /  %d total XP" % [state.rank(),state.xp],20,MUTED)
+	var next: int = id+1 if id<CATALOG.PLAYABLE and state.available(id+1) else 0
+	line(content,"Next unlocked · "+str(CATALOG.level(next).name) if next>0 else "End of the playable campaign. Explore the city in Free Roam.",20)
+	action(content,"Continue",shell.play.bind("story" if next>0 else "free",next,true,next>0 and state.completed>=next))
+	action(content,"Replay",shell.play.bind("story",id,true,true))
+	action(content,"Return to Menu",shell.return_to_menu)
+
+func line(parent: Container, value: String, size := 20, tint := TEXT) -> void:
+	var label := Label.new()
+	label.text = value
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size",size)
+	label.add_theme_color_override("font_color",tint)
+	parent.add_child(label)
+
+func action(parent: Container, caption: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size.y = 38
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
+func style() -> Theme:
+	var theme_new := Theme.new()
+	theme_new.default_font_size = 19
+	theme_new.set_stylebox("panel","PanelContainer",surface(Color("#111f2dee"),Color("#395d6c"),1))
+	theme_new.set_stylebox("normal","Button",surface(Color("#152837"),Color("#365264"),1))
+	theme_new.set_stylebox("hover","Button",surface(Color("#234754"),MINT,1))
+	theme_new.set_stylebox("pressed","Button",surface(Color("#234754"),MINT,2))
+	theme_new.set_stylebox("focus","Button",surface(Color.TRANSPARENT,MINT,2))
+	theme_new.set_stylebox("disabled","Button",surface(INK,Color("#293b49"),1))
+	return theme_new
+
+func surface(fill: Color, edge: Color, width: int) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(width)
+	box.set_corner_radius_all(6)
+	box.content_margin_left = 12
+	box.content_margin_right = 12
+	return box

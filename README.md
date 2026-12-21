@@ -1,6 +1,6 @@
-# ECHO CITY — Relay Exchange
+# ECHO CITY — The Silent Apocalypse
 
-**Dead Channel** and **Operation Blackout** are the connected missions in this Godot 4.7 vertical slice. Restore the Exchange uplink, find the armory, disrupt the Sentinel with Raven's suit pulse, retrieve the NEXUS module, and return through the rear extraction route.
+ECHO CITY is a native Godot 4.7 action-exploration game. In 2087, municipal AI NEXUS takes control of the city. Raven restores communications, traces the takeover to a classified archive and helps Imani Vale send a survivor beacon. Chapter 1 opens with five playable missions.
 
 ## Launch on macOS
 
@@ -9,7 +9,23 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 "$godot_bin" --path "$HOME/Desktop/ECHOCITY-GODOT-PROTOTYPE"
 ```
 
-You can also open `project.godot` with Godot 4.7 and press **F5**.
+You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
+
+## Phase 4 · Story campaign
+
+| Level | Mission | Gameplay |
+| --- | --- | --- |
+| 1 | The Awakening | Test movement and jumping, then answer Vale at the safehouse beacon |
+| 2 | Dead Channel | Search the Exchange, disable the Watcher and power the uplink |
+| 3 | Operation Blackout | Equip the arsenal, defeat Sentinel and extract the NEXUS module |
+| 4 | Last Dispatch | Recover a fuse, route the depot breakers and climb to the archive |
+| 5 | Shelter Signal | Open the shelter, find Vale and power the rescue transmitter |
+
+**Level Selection** shows briefings, rewards and unlocks. **Free Roam** uses the same open world and active profile. **Practice Mode** offers weapons, robots and both vehicles. The Armory equips unlocked weapons and spends salvage on suit integrity. The Garage shows vehicle unlocks and equips the campaign fleet finish.
+
+**New Game** creates a separate profile. Switch saves in **Settings → Campaign profile**. The Original progress profile reads the prior save and retains equipment, exploration, vehicles and checkpoints. Replays and practice leave campaign progress untouched. Use **F2 → Return to Main Menu** from the world.
+
+The [Phase 4 report](docs/PHASE_4.md) describes rewards, collision changes, tests, the Android build and the planned levels.
 
 | Action | Control |
 | --- | --- |

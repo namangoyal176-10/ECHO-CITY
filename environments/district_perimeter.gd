@@ -35,7 +35,7 @@ static func build(city) -> AnimatableBody3D:
 				city.block(Vector3(6.96,1.85,at.z),Vector3(3.59,3.7,.48),"plaster",true)
 			else: city.block(at+Vector3.UP*1.85,Vector3(17.5,3.7,.48),"plaster",true)
 			for x in ([-5.8] if at.z>0. else [-5.8,5.8]):
-				city.kit("WallBand_Straight_Broken",at+Vector3(x,.60,signf(-at.z)*.80),Vector3(4.1,1.2,1.20))
+				city.solid_kit("WallBand_Straight_Broken",at+Vector3(x,.60,-.58 if at.z>0. else -.29),Vector3(4.1,1.2,1.20),0.,city,&"stone")
 		var yaw:=0.0 if at.z<0. and end_gate else PI if end_gate else PI*.5 if at.x<0 else -PI*.5
 		var facing:=Vector3(sin(yaw),0,cos(yaw))
 		var face:=at+facing*.30
