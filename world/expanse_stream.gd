@@ -191,13 +191,16 @@ func spawn_guard(id:StringName,sentry:Vector3,ground:bool)->Node3D:
 		bot.tree_exiting.connect(func(): region.queue_free())
 	add_child(bot)
 	city.bind_robot(bot)
+	bot.destroyed.connect(func(): city.salvage_patrol(id))
 	bots[id]=bot
 	return bot
 
 func update_robots(at:Vector3,dt:float)->void:
 	for bot:Node3D in bots.values():
-		if not bot.defeated and bot.origin.distance_to(at)<54.:
-			bot.step(dt,at+Vector3.UP,.78 if city.runner.crouching else 0.)
+		if bot.defeated: continue
+		var near:bool=bot.origin.distance_squared_to(at)<54.*54.
+		bot.animator.active=near
+		if near: bot.step(dt,city.combat_point(),.78 if city.runner.crouching else 0.)
 
 func closest_robot(at:Vector3)->Node3D:
 	var nearest:Node3D

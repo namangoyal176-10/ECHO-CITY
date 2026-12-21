@@ -2,13 +2,15 @@ extends Node3D
 
 signal defeated_core
 
+const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const SHELL=preload("res://assets/art6/essentials/Enemy_Trilobite.glb")
 const MAX_HEALTH:=450
-const PHASE_MARKS:=[300,150]
 enum Attack { SWEEP, RUPTURE, RINGS }
 
 var city:Node3D
 var health:=MAX_HEALTH
+var maximum_health:=MAX_HEALTH
+var difficulty:=1
 var defeated:=false
 var ground:=true
 var disrupted:=0.
@@ -29,6 +31,7 @@ var target:Area3D
 
 func assemble(world:Node3D) -> void:
 	city=world
+	configure_difficulty(city.difficulty)
 	shell=SHELL.instantiate()
 	shell.scale=Vector3(1.03,.93,.78)
 	add_child(shell)
@@ -85,6 +88,12 @@ func new_finish(color:Color,transparent:bool) -> StandardMaterial3D:
 	if transparent: finish.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	return finish
 
+func configure_difficulty(index:int) -> void:
+	var fraction:=float(health)/maximum_health
+	difficulty=index
+	maximum_health=roundi(MAX_HEALTH*DIFFICULTY.HEALTH[index])
+	health=roundi(maximum_health*fraction)
+
 func weakpoint() -> Vector3:
 	return target.global_position
 
@@ -99,7 +108,7 @@ func apply_pulse(duration:float) -> void:
 func receive_energy(amount:int,_disable:float,_source:=Vector3.INF) -> void:
 	if defeated or disrupted<=0.: return
 	health=maxi(0,health-amount)
-	var next_phase:=2 if health<=PHASE_MARKS[1] else 1 if health<=PHASE_MARKS[0] else 0
+	var next_phase:=2 if health<=maximum_health/3. else 1 if health<=maximum_health*2./3. else 0
 	if next_phase!=phase and health>0:
 		phase=next_phase
 		disrupted=0.
@@ -112,10 +121,13 @@ func receive_energy(amount:int,_disable:float,_source:=Vector3.INF) -> void:
 		target.set_deferred("collision_layer",0)
 		core.hide()
 		animator.play("TurnOff",.16)
+		city.audio.play_at(&"robot_offline",global_position)
+		city.hud.announce("GUARDIAN OFFLINE   /   CONTAINMENT SECURED")
 		defeated_core.emit()
 
 func step(dt:float) -> void:
 	if defeated: return
+	if not animator.is_playing(): animator.play("Idle",.16)
 	disrupted=maxf(0.,disrupted-dt)
 	var visible_color:=Color("#79f9ff") if disrupted>0. else Color("#ffa14f")
 	weak_material.albedo_color=visible_color
@@ -145,7 +157,7 @@ func start_warning() -> void:
 	var ground_delta:Vector3=locked_at-position
 	ground_delta.y=0.
 	axis=ground_delta.normalized() if ground_delta.length()>.1 else Vector3.FORWARD
-	warning_left=[1.30,1.0,.86][phase]
+	warning_left=[1.30,1.0,.86][phase]*DIFFICULTY.WINDUP[difficulty]
 	city.hud.flash("GUARDIAN WARNING / "+["Leave the marked beam lane.","Clear the impact circle.","Move out of the three rupture circles."][attack])
 	city.audio.play_at(&"guardian_warning",position+Vector3.UP*1.4)
 	match attack:
@@ -189,15 +201,20 @@ func resolve_attack() -> void:
 	clear_warning()
 	if animator.has_animation("Attack"): animator.play("Attack",.10)
 	city.audio.play_at(&"guardian_impact",locked_at)
-	if threatens(city.runner.position): city.damage_player([23,29,36][phase])
-	next_attack=[1.75,1.40,1.1][phase]
+	if threatens(city.runner.position):
+		var cover:=false
+		if attack==Attack.SWEEP:
+			var beam:=PhysicsRayQueryParameters3D.create(global_position+Vector3.UP*.84,city.combat_point(),1)
+			cover=not get_world_3d().direct_space_state.intersect_ray(beam).is_empty()
+		if not cover: city.damage_player(roundi([23,29,36][phase]*DIFFICULTY.DAMAGE[difficulty]),global_position)
+	next_attack=[1.75,1.40,1.1][phase]*DIFFICULTY.RECOVERY[difficulty]
 
 func clear_warning() -> void:
 	for shape in warning_shapes: shape.hide()
 
 func reset_attempt() -> void:
 	if defeated: return
-	health=MAX_HEALTH
+	health=maximum_health
 	phase=0
 	disrupted=0.
 	warning_left=0.

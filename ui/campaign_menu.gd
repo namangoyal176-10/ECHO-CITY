@@ -1,5 +1,6 @@
 extends CanvasLayer
 
+const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const CATALOG = preload("res://campaign/catalog.gd")
 const PROGRESS = preload("res://campaign/progress.gd")
 const ARMORY = preload("res://weapons/energy_armory.gd")
@@ -288,6 +289,12 @@ func show_settings() -> void:
 	quality.select(clampi(int(config.get_value("Player","Quality",1)),0,2))
 	quality.item_selected.connect(func(index: int): write_option("Player","Quality",index))
 	content.add_child(quality)
+	line(content,"Combat difficulty",19,MINT)
+	var challenge := OptionButton.new()
+	for option in DIFFICULTY.NAMES: challenge.add_item(option)
+	challenge.select(DIFFICULTY.selection(config))
+	challenge.item_selected.connect(func(index: int): write_option("Player","Difficulty",index))
+	content.add_child(challenge)
 	line(content,"Campaign profile",19,MINT)
 	var profiles := OptionButton.new()
 	var paths := PROGRESS.profile_paths()

@@ -1,6 +1,7 @@
 extends Node
 
 const CLIPS := {
+	&"boss_score":"guardian_score", &"robot_fire":"robot_fire", &"robot_hit":"robot_hit", &"robot_offline":"robot_offline",
 	&"guardian_warning":"guardian_warning", &"guardian_impact":"guardian_impact",
 	&"tension":"blackout_rhythm", &"shot_echo":"echo_x1", &"shot_plasma":"inferno",
 	&"shot_thunder":"thunder", &"reload":"reload", &"servo":"servo",
@@ -16,6 +17,7 @@ var events_sent := 0
 var can_play := false
 var score: Dictionary={}
 var intensity:=0.
+var boss_intensity:=0.
 var motor:AudioStreamPlayer
 var motors:Dictionary={}
 var tire:AudioStreamPlayer
@@ -33,7 +35,7 @@ func _ready() -> void:
 			AudioServer.set_bus_name(AudioServer.bus_count-1,bus)
 	for cue in CLIPS:
 		streams[cue]=load("res://assets/audio/"+CLIPS[cue]+".wav")
-		if can_play and cue in [&"music",&"ambience",&"tension"]:
+		if can_play and cue in [&"music",&"ambience",&"tension",&"boss_score"]:
 			var wav: AudioStreamWAV=streams[cue].duplicate()
 			wav.loop_mode=AudioStreamWAV.LOOP_FORWARD
 			wav.loop_end=int(wav.get_length()*wav.mix_rate)
@@ -41,7 +43,7 @@ func _ready() -> void:
 			player.stream=wav
 			player.bus=&"Ambience" if cue==&"ambience" else &"Music"
 			if cue!=&"ambience": score[cue]=player
-			if cue==&"tension": player.volume_db=-70.
+			if cue in [&"tension",&"boss_score"]: player.volume_db=-70.
 			add_child(player)
 			player.play()
 	if can_play:
@@ -101,11 +103,13 @@ func play_at(cue: StringName, at: Vector3) -> void:
 	voice.play()
 
 
-func set_combat(active:bool,dt:float) -> void:
+func set_combat(active:bool,dt:float,boss:=false) -> void:
 	intensity=move_toward(intensity,1. if active else 0.,dt*.64)
+	boss_intensity=move_toward(boss_intensity,1. if boss else 0.,dt*.74)
 	if score.has(&"music"):
-		score[&"music"].volume_db=linear_to_db(maxf(.0004,1.-intensity))
-		score[&"tension"].volume_db=linear_to_db(maxf(.0004,intensity))
+		score[&"music"].volume_db=linear_to_db(maxf(.0004,(1.-intensity)*(1.-boss_intensity)))
+		score[&"tension"].volume_db=linear_to_db(maxf(.0004,intensity*(1.-boss_intensity)))
+		score[&"boss_score"].volume_db=linear_to_db(maxf(.0004,boss_intensity))
 
 
 func set_world(zone:StringName, weather:int, indoors:bool, dt:float) -> void:

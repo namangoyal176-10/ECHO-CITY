@@ -11,6 +11,10 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 7 · Live robot combat
+
+Open **Practice Mode → Robot Encounters**. **T** cycles Sentinel, Watcher, Mixed Patrol and Guardian. **F2** opens the encounter selector, difficulty and reset controls. The arena includes live enemy damage, all three weapons, Suit Pulse, Shield, Dodge and Echo Vision, with an isolated session. Normal campaign difficulty is saved through **Settings → Combat difficulty**. See the [Phase 7 report](docs/PHASE_7.md) for the reproduced defects, launch command and verification.
+
 ## Phase 6 · Visual and presentation pass
 
 The Relay Exchange street, streamed roads and Ashwood groves use new materials and scenery. Sentinel, Watcher and the Guardian use distinct rigged robots. ECHO-X1, INFERNO and THUNDER use textured models on the existing weapon sockets. On **Low**, the city uses the simpler sky and tree meshes. **Balanced** and **High** add HDR lighting, nearby foliage and stronger shadow settings.

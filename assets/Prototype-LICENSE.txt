@@ -174,3 +174,10 @@ derivatives of the previously credited Grab3D Space Marine CC0 source.
 The existing source mesh, rig and normal/roughness maps are retained.
 The menu illustration was generated for ECHO CITY with OpenAI ImageGen and
 is distributed with the project under its MIT terms to the extent applicable.
+
+Phase 7 additions
+
+Guardian Score, Robot Fire, Robot Hit and Robot Offline are original
+synthesized sounds authored in tools/author_audio.py. The enemy meshes
+and source animation clips reuse the previously credited CC0 Quaternius
+Sci-Fi Essentials Kit Standard.

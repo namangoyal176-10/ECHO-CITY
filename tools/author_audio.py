@@ -69,3 +69,9 @@ render("vehicle_soft_hit", .19, lambda t,r,d: (.22*tone(t,102-150*t)+.08*r.unifo
 
 render("guardian_warning", .85, lambda t,r,d: (.20*tone(t,212+70*t)+.07*tone(t,430))*min(1,t*24,(d-t)*15)*(.4+.6*max(0,tone(t,7))))
 render("guardian_impact", .48, lambda t,r,d: (.26*tone(t,69-75*t)+.18*r.uniform(-1,1))*math.exp(-9*t)*min(1,t*100))
+
+# Phase 7 original combat cues and Guardian score.
+render("robot_fire", .29, lambda t,r,d: (.20*tone(t,454-650*t)+.11*tone(t,108)+.060*r.uniform(-1,1))*math.exp(-16*t)*min(1,t*100))
+render("robot_hit", .16, lambda t,r,d: (.18*r.uniform(-1,1)+.11*tone(t,790-820*t))*math.exp(-34*t)*min(1,t*180))
+render("robot_offline", .72, lambda t,r,d: (.18*tone(t,220-188*t)+.12*tone(t,89-76*t)+.07*r.uniform(-1,1))*math.exp(-5*t)*min(1,t*85))
+render("guardian_score", 8., lambda t,r,d: min(1.,t*3.,(d-t)*3.)*(.13*tone(t,46.25)+.048*tone(t,69.3)+.19*tone(t,86-17*(t%1.))*math.exp(-16*(t%.40))+.081*tone(t,277.2)*math.exp(-21*(t%.25))))

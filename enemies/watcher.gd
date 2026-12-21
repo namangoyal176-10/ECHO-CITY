@@ -2,6 +2,7 @@ extends Node3D
 
 const SHELL = preload("res://assets/art6/essentials/Enemy_EyeDrone.glb")
 const SENTINEL_SHELL = preload("res://assets/art6/essentials/Enemy_QuadShell.glb")
+const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const BRAIN=preload("res://enemies/robot_brain.gd")
 const State=BRAIN.State
 const WATCHER_PROFILE=preload("res://enemies/watcher_profile.tres")
@@ -25,6 +26,15 @@ var nav_queries:=0
 var vision_checks:=0
 var attack_count:=0
 var ground:=false
+var difficulty:=1
+var base_health:=100
+var maximum_health:=100
+var shot_target:=Vector3.ZERO
+var melee:=false
+var release_left:=0.
+var aim_marker:MeshInstance3D
+var collision_probe:SphereShape3D
+var clearance:PhysicsShapeQueryParameters3D
 var route:PackedVector3Array
 var route_step:=0
 var patrol_only:=false
@@ -48,13 +58,22 @@ var animator: AnimationPlayer
 
 signal warning
 signal attack
+signal strike(start: Vector3, target: Vector3, damage: int, contact: bool)
+signal destroyed
 signal stunned
 signal alarm(position:Vector3)
 signal motor(position:Vector3)
 
 func _ready() -> void:
 	origin=position
-	brain.profile=SENTINEL_PROFILE if ground else WATCHER_PROFILE
+	brain.profile=(SENTINEL_PROFILE if ground else WATCHER_PROFILE).duplicate()
+	configure_difficulty(difficulty)
+	if not ground:
+		collision_probe=SphereShape3D.new()
+		collision_probe.radius=.39
+		clearance=PhysicsShapeQueryParameters3D.new()
+		clearance.shape=collision_probe
+		clearance.collision_mask=1
 	brain.memory=global_position
 	if pursuit_limits.size==Vector2.ZERO: pursuit_limits=Rect2(-5.1,-4.76,10.2,8.94)
 	add_to_group(&"city_robot")
@@ -134,6 +153,16 @@ func _ready() -> void:
 	vehicle_contact.add_child(traffic_shape)
 	add_child(vehicle_contact)
 
+func encounter_name() -> String:
+	return "SENTINEL" if ground else "WATCHER"
+
+func configure_difficulty(index: int) -> void:
+	var ratio:=float(health)/maximum_health
+	difficulty=index
+	maximum_health=roundi(base_health*DIFFICULTY.HEALTH[index])
+	health=roundi(maximum_health*ratio)
+	brain.alert_delay=.26/DIFFICULTY.REACTION[index]
+
 func create_effects() -> void:
 	var fan:=CylinderMesh.new()
 	fan.top_radius=.04
@@ -166,6 +195,18 @@ func create_effects() -> void:
 	impact.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(impact)
 	impact.hide()
+	var beam:=BoxMesh.new()
+	beam.size=Vector3(.026,1.,.026)
+	var line:=StandardMaterial3D.new()
+	line.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	line.albedo_color=Color("#ff9f70")
+	beam.material=line
+	aim_marker=MeshInstance3D.new()
+	aim_marker.mesh=beam
+	aim_marker.top_level=true
+	aim_marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(aim_marker)
+	aim_marker.hide()
 
 func receive_energy(amount:int,disable:float, source:=Vector3.INF) -> void:
 	if defeated: return
@@ -179,8 +220,16 @@ func receive_energy(amount:int,disable:float, source:=Vector3.INF) -> void:
 		scanner.visible=false
 		optic.visible=false
 		if scan_mesh!=null: scan_mesh.hide()
-		if impact!=null: impact.hide()
-		play_clip("Death" if animator.has_animation("Death") else "Dead")
+		if impact!=null:
+			impact.show()
+			var collapse:=create_tween()
+			collapse.tween_property(impact,"scale",Vector3.ONE*2.2,.15)
+			collapse.tween_callback(impact.hide)
+		if aim_marker!=null: aim_marker.hide()
+		destroyed.emit()
+		if not ground:
+			create_tween().tween_property(shell,"position:y",-.77,.48).set_trans(Tween.TRANS_QUAD)
+		play_clip("Death" if animator.has_animation("Death") else "BackFlip" if not ground else "Dead")
 	elif disable>0:
 		apply_pulse(disable)
 	elif source.is_finite():
@@ -193,6 +242,7 @@ func apply_pulse(duration:float) -> void:
 	brain.visible=false
 	brain.suspicion=0.
 	brain.transition(State.DISRUPTED)
+	if aim_marker!=null: aim_marker.hide()
 	animator.pause()
 	update_signal(Color("#52ecff"))
 	stunned.emit()
@@ -233,7 +283,7 @@ func perceive(target:Vector3,stealth:float) -> void:
 		vision_checks+=1
 		have_seen=clear_line(eye(),target)
 	var rate:float=lerpf(brain.profile.peripheral_rate,brain.profile.notice_rate,clampf((center-cone)/(1.-cone),0.,1.))
-	brain.observe(SENSOR_INTERVAL,target,have_seen,rate*lerpf(1.55,.72,stealth)*lerpf(1.35,.72,distance/maxf(.01,range_limit)))
+	brain.observe(SENSOR_INTERVAL,target,have_seen,rate*DIFFICULTY.REACTION[difficulty]*lerpf(1.55,.72,stealth)*lerpf(1.35,.72,distance/maxf(.01,range_limit)))
 	if brain.alarm:
 		brain.alarm=false
 		alarm.emit(brain.memory)
@@ -241,6 +291,7 @@ func perceive(target:Vector3,stealth:float) -> void:
 func step(dt:float,target:Vector3,stealth:=0.) -> void:
 	if defeated: return
 	hit_flash=maxf(0.,hit_flash-dt)
+	release_left=maxf(0.,release_left-dt)
 	patrol_time+=dt
 	cooldown=maxf(0.,cooldown-dt)
 	if disrupted>0.:
@@ -277,26 +328,38 @@ func step(dt:float,target:Vector3,stealth:=0.) -> void:
 		State.PURSUE:
 			facing=brain.memory
 			speed=chase
-			if horizontal_distance(brain.memory)>2.15: goal=brain.memory
-			if cooldown<=0. and have_seen and eye().distance_to(target)<brain.profile.attack_range:
-				charge_left=brain.profile.windup
+			var reach:=attack_reach()
+			if horizontal_distance(brain.memory)>minf(2.15,reach*.62): goal=brain.memory
+			if cooldown<=0. and have_seen and eye().distance_to(target)<reach:
+				shot_target=target
+				melee=ground and eye().distance_to(target)<1.64
+				charge_left=brain.profile.windup*DIFFICULTY.WINDUP[difficulty]
 				windup_fired=false
+				goal=global_position
 				brain.transition(State.CHARGE)
 				warning.emit()
 		State.CHARGE:
-			facing=brain.memory
+			facing=shot_target
 			charge_left=maxf(0.,charge_left-dt)
 			if charge_left==0. and not windup_fired:
 				windup_fired=true
-				cooldown=brain.profile.attack_cooldown
-				if includes(target) and eye().distance_to(target)<brain.profile.attack_range+.30 and clear_line(eye(),target):
+				cooldown=brain.profile.attack_cooldown*DIFFICULTY.RECOVERY[difficulty]
+				release_left=.44
+				var close_contact:=eye().distance_to(target)<1.8 and target.distance_to(shot_target)<1.05 and clear_line(eye(),target)
+				if (melee and close_contact) or (not melee and clear_line(eye(),shot_target)):
 					attack_count+=1
 					attack.emit()
+					var damage:=roundi((21. if melee else 17. if ground else 15.)*DIFFICULTY.DAMAGE[difficulty])
+					strike.emit(eye(),shot_target,damage,melee)
 				brain.transition(State.PURSUE if have_seen else State.SEARCH)
 		State.IDLE: facing=global_position+Vector3(sin(patrol_time),0,cos(patrol_time))
 	if state!=State.RECOVER: turn_toward(facing,dt)
-	var moved:=navigate_to(goal,speed,dt)
+	var moved:=false
+	if release_left<=0.: moved=navigate_to(goal,speed,dt)
 	animate(moved,dt)
+
+func attack_reach() -> float:
+	return maxf(brain.profile.attack_range,6.4 if ground else 5.8)
 
 func horizontal_distance(at:Vector3) -> float:
 	return Vector2(at.x-global_position.x,at.z-global_position.z).length()
@@ -308,13 +371,18 @@ func turn_toward(at:Vector3,dt:float) -> void:
 
 func safe_step(candidate:Vector3)->bool:
 	var offset:=candidate-global_position
+	if not ground:
+		var space:=get_world_3d().direct_space_state
+		clearance.transform=Transform3D(Basis.IDENTITY,global_position)
+		clearance.motion=offset
+		if space.cast_motion(clearance)[0]<.999: return false
 	var side:=Vector3(-offset.z,0,offset.x).normalized()*(.33 if ground else .40)
 	var from:=global_position+Vector3.UP*(.45 if ground else 0.)
 	var to:=from+offset
 	return clear_line(from,to) and clear_line(from+side,to+side) and clear_line(from-side,to-side)
 
 func navigate_to(goal:Vector3,speed:float,dt:float)->bool:
-	if horizontal_distance(goal)<.16: return false
+	if (horizontal_distance(goal) if ground else global_position.distance_to(goal))<.16: return false
 	var waypoint:=goal
 	if ground:
 		goal.y=origin.y
@@ -363,7 +431,17 @@ func animate(moved:bool,dt:float) -> void:
 	var charging:=state==State.CHARGE
 	var alert:=state in [State.PURSUE,State.ALERT]
 	var searching:=state in [State.SUSPICIOUS,State.INVESTIGATE,State.SEARCH]
-	if charging: play_clip("Attack")
+	if aim_marker!=null:
+		aim_marker.visible=charging and not melee
+		if aim_marker.visible:
+			var line:=shot_target-eye()
+			if line.length_squared()>.01:
+				aim_marker.global_position=eye()+line*.5
+				aim_marker.quaternion=Quaternion(Vector3.UP,line.normalized())
+				aim_marker.scale=Vector3(1.,line.length(),1.)
+	if release_left>0.: play_clip("Attack")
+	elif charging: play_clip("Charging" if not ground else "Charge")
+	elif hit_flash>.06: play_clip("Hit")
 	elif not ground: play_clip("Idle")
 	else: play_clip(("Run" if alert else "Walk") if moved else "Idle")
 	if not ground: shell.position.y=lerpf(shell.position.y,sin(patrol_time*3.3)*.11,dt*5.)

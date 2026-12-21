@@ -1,10 +1,14 @@
 extends CanvasLayer
 
+const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const CITY_MAP=preload("res://ui/city_map.gd")
 var city_map:Control
 
 signal action_requested(action: StringName)
 signal option_changed(option: StringName,value: float)
+var combat_line: HBoxContainer
+var combat_name: Label
+var combat_health: ProgressBar
 var objective: Label
 var briefing: Label
 var briefing_timer := 0.
@@ -49,6 +53,18 @@ func _ready() -> void:
 	rows.add_child(frame_label("ECHO CITY",19,Color("#6ceada")))
 	briefing=frame_label("",15,Color("#8ee8de"))
 	rows.add_child(with_map_margin(briefing))
+	combat_line=HBoxContainer.new()
+	combat_line.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	combat_name=frame_label("",15,Color("#ffca9c"))
+	combat_line.add_child(combat_name)
+	combat_health=ProgressBar.new()
+	combat_health.custom_minimum_size=Vector2(142,14)
+	combat_health.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	combat_health.show_percentage=false
+	combat_health.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	combat_line.add_child(combat_health)
+	rows.add_child(combat_line)
+	combat_line.hide()
 	briefing.hide()
 	objective=frame_label("",22,Color("#e5eff5"))
 	objective.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -197,7 +213,15 @@ func set_vehicle_mode(mounted:bool)->void:
 		foot_help.visible=not mounted
 		drive_help.visible=mounted
 
-func settings(values: Dictionary, main_menu := false, tutorial := false) -> void:
+func combat_target(caption:String, value:float, maximum:float, boss:bool) -> void:
+	combat_line.visible=maximum>0. and not panel.visible and not city_map.large
+	if not combat_line.visible: return
+	combat_name.text=caption+"   %d / %d" % [roundi(value),roundi(maximum)]
+	combat_health.max_value=maximum
+	combat_health.value=value
+	combat_health.custom_minimum_size.x=260 if boss else 142
+
+func settings(values: Dictionary, main_menu := false, tutorial := false, arena := false) -> void:
 	var rows:=VBoxContainer.new()
 	rows.add_theme_constant_override("separation",8)
 	panel.add_child(rows)
@@ -217,6 +241,19 @@ func settings(values: Dictionary, main_menu := false, tutorial := false) -> void
 	quality.select(int(values[&"Quality"]))
 	quality.item_selected.connect(func(index): option_changed.emit(&"Quality",float(index)))
 	rows.add_child(quality)
+	var challenge:=OptionButton.new()
+	for option in DIFFICULTY.NAMES: challenge.add_item("Combat · "+option)
+	challenge.select(int(values[&"Difficulty"]))
+	challenge.item_selected.connect(func(index): option_changed.emit(&"Difficulty",float(index)))
+	rows.add_child(challenge)
+	if arena:
+		var controls:=HBoxContainer.new()
+		rows.add_child(controls)
+		for item in [["Next Encounter",&"enemy"],["Reset Arena",&"arena_reset"]]:
+			var control:=Button.new()
+			control.text=item[0]
+			control.pressed.connect(func(): action_requested.emit(item[1]))
+			controls.add_child(control)
 	var resume:=Button.new()
 	resume.text="Resume"
 	resume.pressed.connect(func(): action_requested.emit(&"settings"))

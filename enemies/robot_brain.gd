@@ -9,6 +9,8 @@ var memory:=Vector3.ZERO
 var visible:=false
 var alarm:=false
 var profile:Resource
+var reacquire_left:=0.
+var alert_delay:=.26
 
 func transition(next:State) -> void:
 	if next==state: return
@@ -31,6 +33,7 @@ func receive_alert(at:Vector3) -> void:
 func observe(dt:float, target:Vector3, in_view:bool, strength:float) -> void:
 	visible=in_view
 	if in_view:
+		reacquire_left=.30
 		memory=target
 		suspicion=minf(1.,suspicion+dt*strength)
 		if suspicion>=.99 and state not in [State.CHARGE,State.ALERT,State.PURSUE]:
@@ -40,13 +43,14 @@ func observe(dt:float, target:Vector3, in_view:bool, strength:float) -> void:
 			transition(State.SUSPICIOUS)
 	else:
 		suspicion=maxf(0.,suspicion-dt*(.19 if state==State.SEARCH else .34))
-		if state in [State.PURSUE,State.ALERT]: transition(State.SEARCH)
+		reacquire_left=maxf(0.,reacquire_left-dt)
+		if reacquire_left<=0. and state in [State.PURSUE,State.ALERT]: transition(State.SEARCH)
 
 func tick(dt:float, arrived:bool) -> void:
 	time_in_state+=dt
 	match state:
 		State.ALERT:
-			if time_in_state>=.26: transition(State.PURSUE)
+			if time_in_state>=alert_delay: transition(State.PURSUE)
 		State.SUSPICIOUS:
 			if not visible and time_in_state>.44: transition(State.INVESTIGATE)
 		State.INVESTIGATE:

@@ -520,7 +520,7 @@ func guardian_goal() -> Vector3:
 func guardian_heading() -> String:
 	if stage==0: return "Use the keyed Guardian lift beside the Glassline Annex."
 	if stage==1 and is_instance_valid(boss):
-		return "GUARDIAN · %d%%    Q / PULSE exposes core    G / SHIELD absorbs a strike" % roundi(boss.health*100./boss.MAX_HEALTH)
+		return "GUARDIAN · %d%%    Q / PULSE exposes core    G / SHIELD absorbs a strike" % roundi(boss.health*100./boss.maximum_health)
 	return "Recover the command log and transmit it to Vale."
 
 func guardian_prompt(at:Vector3) -> String:

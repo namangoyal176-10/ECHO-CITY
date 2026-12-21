@@ -10,7 +10,9 @@ var menu
 var profile := SAVE.PATH
 
 func _ready() -> void:
-	if not OS.get_cmdline_user_args().is_empty():
+	var args:=OS.get_cmdline_user_args()
+	var arena:bool="--enemy-practice" in args
+	if not args.is_empty() and not arena:
 		world = WORLD.instantiate()
 		add_child(world)
 		return
@@ -18,6 +20,7 @@ func _ready() -> void:
 	menu = MENU.new()
 	add_child(menu)
 	menu.open(self)
+	if arena: play("enemy",0,true,false)
 
 func play(mode: String, level: int, start: bool, replay: bool) -> void:
 	launch.call_deferred(mode,level,start,replay)

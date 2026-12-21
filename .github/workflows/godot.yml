@@ -65,3 +65,6 @@ jobs:
           "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 3500 --script res://tools/art_regression.gd 2>&1 | tee "$RUNNER_TEMP/art.log"
           if grep -q 'ERROR:' "$RUNNER_TEMP/art.log"; then exit 1; fi
           grep -q 'PHASE6_ART completed=true' "$RUNNER_TEMP/art.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 4500 --script res://tools/live_combat_regression.gd 2>&1 | tee "$RUNNER_TEMP/live-combat.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/live-combat.log"; then exit 1; fi
+          grep -q 'PHASE7_COMBAT completed=true' "$RUNNER_TEMP/live-combat.log"

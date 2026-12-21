@@ -30,6 +30,7 @@ var tracer_finishes:Array[StandardMaterial3D]=[]
 signal shot
 signal loaded
 signal confirmed(target:Node3D)
+signal armored(target:Node3D)
 signal emptied
 
 func refill() -> void:
@@ -130,14 +131,17 @@ func tick(dt:float) -> void:
 		var finish:Vector3=start+bolt.forward*travel
 		var query:=PhysicsRayQueryParameters3D.create(start,finish,5)
 		query.collide_with_areas=true
+		query.hit_from_inside=true
 		var hit:=get_world_3d().direct_space_state.intersect_ray(query)
 		if not hit.is_empty():
 			finish=hit.position
 			var body:Node=hit.collider
 			if body.has_meta("energy_target"):
 				var target:Node3D=body.get_meta("energy_target")
+				var previous:int=target.health
 				target.receive_energy(roundi(DAMAGE[bolt.weapon]*(1.15 if amplified else 1.)),1.9 if bolt.weapon==2 else 0.,bolt.at)
-				confirmed.emit(target)
+				if target.health<previous: confirmed.emit(target)
+				else: armored.emit(target)
 		trace(start,finish,bolt.weapon)
 		if not hit.is_empty() or bolt.range<=travel:
 			pending.remove_at(i)
