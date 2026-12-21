@@ -55,3 +55,10 @@ jobs:
           if grep -q 'ERROR:' "$RUNNER_TEMP/open-world.log"; then exit 1; fi
           grep -q 'PHASE4B_WORLD completed=true' "$RUNNER_TEMP/open-world.log"
           grep -q 'PHASE4B_TRANSITIONS completed=true' "$RUNNER_TEMP/open-world.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 12000 --script res://tools/chapter_regression.gd 2>&1 | tee "$RUNNER_TEMP/chapter.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/chapter.log"; then exit 1; fi
+          for level in 6 7 8 9 10; do grep -q "PHASE5_LEVEL $level completed=true" "$RUNNER_TEMP/chapter.log"; done
+          grep -q 'PHASE5_CHAPTER completed=true' "$RUNNER_TEMP/chapter.log"
+          ECHO_CHAPTER_LEVEL=7 ECHO_CHAPTER_RIDE=suv "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 7800 --script res://tools/chapter_regression.gd 2>&1 | tee "$RUNNER_TEMP/chapter-suv.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/chapter-suv.log"; then exit 1; fi
+          grep -q 'PHASE5_LEVEL 7 completed=true' "$RUNNER_TEMP/chapter-suv.log"

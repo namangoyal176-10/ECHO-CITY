@@ -73,6 +73,7 @@ func install(world:Node3D,player:CharacterBody3D,isolated:bool,scripted:bool)->v
 		ride.condition=clampf(float(stored.get("condition",100.)),0.,100.)
 		ride.livery=bool(stored.get("livery",false))
 		ride.campaign_livery=city.campaign!=null and city.campaign.state.equipped_finish
+		ride.guardian_livery=city.campaign!=null and city.campaign.state.equipped_amber
 		add_child(ride)
 		ride.assemble(city,id)
 		ride.arm.add_excluded_object(runner.get_rid())
@@ -123,6 +124,13 @@ func save_state()->void:
 	city.config.set_value("Vehicles","CargoVehicle",str(cargo_vehicle))
 	city.config.set_value("Vehicles","RepairParts",parts)
 	if city.save_enabled and city.write_progress()!=OK: push_warning("Vehicle save failed.")
+
+func mission_service()->void:
+	for ride:CharacterBody3D in traffic.values():
+		ride.energy=100.
+		ride.condition=100.
+	parts=mini(3,parts+2)
+	save_state()
 
 func valid(at:Vector3)->bool:
 	return WIDE.valid(at) or CITY.valid(at)

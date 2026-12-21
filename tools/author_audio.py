@@ -66,3 +66,6 @@ render("vehicle_motor_suv", 2., lambda t,r,d: .20*tone(t,54)+.082*tone(t,108)+.0
 render("vehicle_suspension", .16, lambda t,r,d: (.15*tone(t,76-145*t)+.068*r.uniform(-1,1))*math.exp(-31*t)*min(1,t*185))
 
 render("vehicle_soft_hit", .19, lambda t,r,d: (.22*tone(t,102-150*t)+.08*r.uniform(-1,1))*math.exp(-32*t)*min(1,t*195))
+
+render("guardian_warning", .85, lambda t,r,d: (.20*tone(t,212+70*t)+.07*tone(t,430))*min(1,t*24,(d-t)*15)*(.4+.6*max(0,tone(t,7))))
+render("guardian_impact", .48, lambda t,r,d: (.26*tone(t,69-75*t)+.18*r.uniform(-1,1))*math.exp(-9*t)*min(1,t*100))

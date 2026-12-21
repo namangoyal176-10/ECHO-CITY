@@ -17,6 +17,7 @@ var toast: Label
 var panel: PanelContainer
 var touch_row: HBoxContainer
 var drive_row:HBoxContainer
+var abilities_row:HBoxContainer
 var foot_help:Label
 var drive_help:Label
 var vehicle_mode:=false
@@ -79,6 +80,10 @@ func _ready() -> void:
 		touch_row.alignment=BoxContainer.ALIGNMENT_END
 		touch_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		rows.add_child(touch_row)
+		abilities_row=HBoxContainer.new()
+		abilities_row.alignment=BoxContainer.ALIGNMENT_END
+		abilities_row.hide()
+		rows.add_child(abilities_row)
 		for item in [[&"settings","SET"],[&"map","MAP"],[&"log","TRACK"],[&"field_cell","CELL"],[&"jump","JUMP"],[&"crouch","CROUCH"],[&"interact","USE"],[&"pulse","PULSE"],[&"aim","AIM"],[&"shoot","FIRE"],[&"reload","LOAD"],[&"swap","SWAP"]]:
 			add_touch_action(item[0],item[1])
 		drive_row=HBoxContainer.new()
@@ -159,14 +164,22 @@ func add_touch_action(action: StringName, caption: String, row:HBoxContainer=nul
 		if not held: action_requested.emit(action))
 	press.released.connect(func(): style.bg_color=Color("#20384be6"))
 
+func set_advanced(parkour:bool,_slide:bool,shield:bool)->void:
+	if abilities_row!=null and parkour:
+		add_touch_action(&"scan","SCAN",abilities_row)
+		add_touch_action(&"dodge","DODGE",abilities_row)
+		if shield: add_touch_action(&"shield","SHIELD",abilities_row)
+		abilities_row.show()
+
 func blocks_touch(at: Vector2) -> bool:
-	var active_row:=drive_row if vehicle_mode else touch_row
-	if active_row==null or not active_row.visible: return false
-	for cell: Control in active_row.get_children():
-		if cell.get_global_rect().has_point(at): return true
+	for row in [drive_row if vehicle_mode else touch_row,abilities_row]:
+		if row==null or not row.visible: continue
+		for cell: Control in row.get_children():
+			if cell.get_global_rect().has_point(at): return true
 	return false
 
 func set_vehicle_mode(mounted:bool)->void:
+	if abilities_row!=null: abilities_row.visible=abilities_row.get_child_count()>0 and not mounted and not panel.visible and not city_map.large
 	vehicle_mode=mounted
 	health.get_parent().visible=not mounted
 	energy.get_parent().visible=not mounted

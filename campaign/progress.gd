@@ -4,8 +4,8 @@ const CATALOG = preload("res://campaign/catalog.gd")
 const SAVE = preload("res://save/phase_one_save.gd")
 const INDEX := "user://campaign-profiles.cfg"
 const SECTION := "Campaign"
-const RANKS := ["Recruit", "Runner", "Field Agent", "Vanguard"]
-const THRESHOLDS := [0, 200, 550, 1000]
+const RANKS := ["Recruit", "Runner", "Field Agent", "Vanguard", "Pathfinder", "City Warden"]
+const THRESHOLDS := [0, 200, 550, 1000, 2200, 3800]
 
 var data: ConfigFile
 var completed := 0
@@ -14,6 +14,7 @@ var salvage := 0
 var suit_tier := 0
 var finish := false
 var equipped_finish := false
+var equipped_amber := false
 var tutorial := 0
 var tutorial_checks := 0
 var routing := 0
@@ -39,9 +40,10 @@ func load_from(config: ConfigFile, legacy_profile := false) -> void:
 	completed = clampi(int(data.get_value(SECTION,"Completed",0)),0,CATALOG.PLAYABLE)
 	xp = maxi(0,int(data.get_value(SECTION,"XP",0)))
 	salvage = maxi(0,int(data.get_value(SECTION,"Salvage",0)))
-	suit_tier = clampi(int(data.get_value(SECTION,"Suit",0)),0,2)
+	suit_tier = clampi(int(data.get_value(SECTION,"Suit",0)),0,3)
 	finish = bool(data.get_value(SECTION,"Finish",false))
 	equipped_finish = finish and bool(data.get_value(SECTION,"EquippedFinish",false))
+	equipped_amber = completed>=10 and bool(data.get_value(SECTION,"EquippedAmber",false))
 	tutorial = clampi(int(data.get_value(SECTION,"Tutorial",0)),0,2)
 	tutorial_checks = int(data.get_value(SECTION,"TutorialChecks",5 if tutorial==2 else 1 if tutorial==1 else 0)) & 63
 	routing = clampi(int(data.get_value(SECTION,"Routing",0)),0,3)
@@ -52,7 +54,7 @@ func load_from(config: ConfigFile, legacy_profile := false) -> void:
 
 func store() -> void:
 	var values := {"Completed":completed,"XP":xp,"Salvage":salvage,"Suit":suit_tier,
-		"Finish":finish,"EquippedFinish":equipped_finish,"Tutorial":tutorial,"TutorialChecks":tutorial_checks,"Routing":routing,
+		"Finish":finish,"EquippedFinish":equipped_finish,"EquippedAmber":equipped_amber,"Tutorial":tutorial,"TutorialChecks":tutorial_checks,"Routing":routing,
 		"Rescue":rescue,"OriginalVehicleAccess":legacy_access,"Collected":collected}
 	for key: String in values: data.set_value(SECTION,key,values[key])
 
@@ -68,6 +70,7 @@ func award(id: int) -> bool:
 	if id == 5:
 		suit_tier = maxi(suit_tier,1)
 		finish = true
+	if id == 10: suit_tier = 3
 	store()
 	return true
 
@@ -85,7 +88,7 @@ func rank() -> String:
 	return RANKS[0]
 
 func maximum_integrity() -> int:
-	return [100,120,140][suit_tier]
+	return [100,120,140,160][suit_tier]
 
 func upgrade() -> bool:
 	if suit_tier >= 2 or salvage < 4: return false

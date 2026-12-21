@@ -9,6 +9,8 @@ var campaign
 var save_path := "user://phase-one.cfg"
 var launch_zone := &""
 var free_roam := false
+var chapter:Node3D
+var chapter_clearance:=0
 
 const RUNNER=preload("res://characters/raven.gd")
 const NAV=preload("res://enemies/patrol_navigation.gd")
@@ -188,12 +190,16 @@ func _ready() -> void:
 	if mode in ["story","free"]:
 		campaign=CAMPAIGN.new()
 		campaign.install(self,launch_options)
+		chapter=campaign.operation
+		chapter_clearance=campaign.state.completed
 		if free_roam:
 			# Carry suit capacity and the selected cosmetic into Roam without lending its rewards back.
 			var profile_state:=CAMPAIGN.PROGRESS.new()
 			profile_state.load_from(save.read(profile_path),profile_path==SAVE.PATH)
+			chapter_clearance=profile_state.completed
 			campaign.state.suit_tier=maxi(campaign.state.suit_tier,profile_state.suit_tier)
 			campaign.state.equipped_finish=profile_state.equipped_finish
+			campaign.state.equipped_amber=profile_state.equipped_amber
 		integrity=maximum_integrity()
 	choices={
 		&"Music":float(config.get_value("Audio","Music",.55)),
@@ -239,6 +245,8 @@ func _ready() -> void:
 	runner.automated=smoke or capture_mode
 	runner.sensitivity=clampf(choices[&"Sensitivity"],.25,2.25)
 	runner.hud_touch=hud
+	runner.parkour_enabled=chapter_clearance>=6 or (campaign!=null and campaign.id>=6)
+	runner.slide_enabled=chapter_clearance>=8 or (campaign!=null and campaign.id>=8)
 	add_child(runner)
 	fleet=FLEET.new()
 	add_child(fleet)
@@ -260,14 +268,15 @@ func _ready() -> void:
 	armory=ARMORY.new()
 	add_child(armory)
 	armory.attach(runner.weapon_socket)
+	armory.amplified=chapter_clearance>=9
 	armory.emptied.connect(func(): hud.flash("Cell empty · recharging" if armory.reserve[armory.slot]>0 else "Cell and reserve empty · refill at the safehouse"))
 	armory.shot.connect(func(slot):
 		audio.play_at([&"shot_echo",&"shot_plasma",&"shot_thunder"][slot],runner.global_position)
 		broadcast_noise(runner.position+Vector3.UP*.92,1.15))
 	armory.confirmed.connect(func(target):
 		confirmed_hits+=1
-		var label: String="Sentinel" if target.ground else "Watcher"
-		hud.flash(label+" offline" if target.defeated else "%s · %d%% integrity" % [label,target.health]))
+		var label: String="Guardian" if chapter!=null and target==chapter.boss else "Sentinel" if target.ground else "Watcher"
+		hud.flash(label+" offline" if target.defeated else "Guardian core takes damage only while exposed" if label=="Guardian" and target.disrupted<=0. else "%s · %d integrity" % [label,target.health]))
 	armory.loaded.connect(func():
 		loaded_count+=1
 		audio.play_at(&"reload",runner.global_position))
@@ -293,6 +302,14 @@ func _ready() -> void:
 		spawn_sentinel(true)
 		hud.flash("Enemy practice · T cycles Sentinel and Watcher · E at armory refills" if enemy_practice else "Practice mode · 1–3 select · E at safehouse refills all loads")
 	if blackout.phase==BLACKOUT.Phase.COMPLETE: armory.refill()
+	if chapter!=null:
+		add_child(chapter)
+		chapter.setup_suit_fx()
+		if campaign.id>=6:
+			chapter.setup()
+			unlock_armory(int(config.get_value("Progress","EquippedWeapon",0)))
+			inventory.reward()
+		hud.set_advanced(runner.parkour_enabled,runner.slide_enabled,chapter_clearance>=8 or campaign.id>=9)
 	if mission.phase>=MISSION.Phase.DISRUPT: cache_visual.visible=false
 	if campaign!=null and campaign.id==1:
 		hud.flash("VALE / 2087. NEXUS owns the grid. If you can hear this, find my beacon.")
@@ -342,6 +359,9 @@ func request_action(action: StringName) -> void:
 		return
 	if mounted() and action not in [&"settings",&"map",&"interact"]: return
 	match action:
+		&"scan": if chapter!=null: chapter.scan()
+		&"shield": if chapter!=null: chapter.shield()
+		&"dodge": runner.dodge_pending=true
 		&"jump": runner.request_jump()
 		&"crouch": runner.touch_crouch=not runner.touch_crouch
 		&"pulse": pulse_pending=true
@@ -381,6 +401,7 @@ func _input(event:InputEvent)->void:
 		fleet.ride_input(event,runner.sensitivity)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if chapter!=null and chapter.paused(): return
 	if event.is_action_pressed("settings"):
 		toggle_settings()
 	elif event.is_action_pressed("pause"):
@@ -408,6 +429,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_3: choose_weapon(2)
 		if event.is_action_pressed("interact"): interaction_pending=true
 		if event.is_action_pressed("pulse"): pulse_pending=true
+		if event.is_action_pressed("scan"): request_action(&"scan")
+		if event.is_action_pressed("shield"): request_action(&"shield")
 		if event.is_action_pressed("fire") and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
 			if not armory.equipped: hud.flash("Armory locked · follow the mission to collect ECHO-X1")
 
@@ -543,6 +566,7 @@ func create_roof_patrol(section:Node3D) -> void:
 	section.roof_guard=drone
 
 func is_interior(at:Vector3) -> bool:
+	if chapter!=null and chapter.contains(at): return true
 	if not CITY.AREAS.has(zone) and wide.is_inside(at): return true
 	if absf(at.x)<3.7 and at.z< -5.1 and at.z> -14.9 and at.y<3.3: return true
 	if not streamer.active.has(zone): return false
@@ -603,6 +627,7 @@ func unlock_armory(preferred := 0) -> void:
 
 func active_robot(robot:Node3D) -> bool:
 	if not is_instance_valid(robot) or robot.defeated or not robot.is_inside_tree() or robot.process_mode==Node.PROCESS_MODE_DISABLED: return false
+	if chapter!=null and robot==chapter.hunter: return true
 	if practice: return robot==sentinel
 	if not CITY.AREAS.has(zone): return robot in wide.bots.values()
 	if zone==&"relay": return robot==guard or robot==sentinel
@@ -673,9 +698,12 @@ func use_field_cell() -> void:
 	save_trace()
 	hud.flash("Emergency field cell used")
 
+func tracking_side_objective() -> bool:
+	return signal_trace.tracked and signal_trace.goal()!=Vector3.ZERO
+
 func map_goal() -> Vector3:
 	if practice: return Vector3.ZERO
-	if campaign!=null and campaign.id>0 and not signal_trace.tracked: return campaign.goal()
+	if campaign!=null and campaign.id>0 and not tracking_side_objective(): return campaign.goal()
 	if signal_trace.tracked and signal_trace.stage>0 and signal_trace.goal()!=Vector3.ZERO: return signal_trace.goal()
 	if is_instance_valid(fleet) and fleet.route_goal()!=Vector3.ZERO: return fleet.route_goal()
 	if free_roam and CITY.AREAS.has(zone): return Vector3.ZERO
@@ -778,6 +806,8 @@ func district_prompt(at: Vector3) -> String:
 func recover_player(message: String) -> void:
 	if not practice and wide_state.checkpoint!=&"": wide.build_hub(wide_state.checkpoint)
 	runner.position=spawn_position()
+	if chapter!=null: chapter.recovery()
+	runner.traverse_points.clear()
 	if not practice and (wide_state.checkpoint==&"" or launch_zone!=&""):
 		streamer.ready_at(launch_zone if launch_zone!=&"" else city_progress.checkpoint,runner.position)
 	runner.velocity=Vector3.ZERO
@@ -847,8 +877,8 @@ func interact() -> void:
 	if practice:
 		interact_district(at)
 		return
+	if not mounted() and campaign!=null and campaign.use(at): return
 	if fleet.interact(): return
-	if campaign!=null and campaign.use(at): return
 	var recovered:=signal_trace.use(at)
 	if not recovered.is_empty():
 		save_trace()
@@ -910,16 +940,18 @@ func interact() -> void:
 func fire() -> bool:
 	if campaign!=null and campaign.try_training_pulse(): return true
 	if pulse_cooldown>0. or inventory.pulse_cells<=0: return false
-	var receiver:=sentinel if sentinel!=null and not sentinel.defeated and (practice or blackout.phase==BLACKOUT.Phase.SENTINEL) else guard
+	var receiver:Node3D=sentinel if sentinel!=null and not sentinel.defeated and (practice or blackout.phase==BLACKOUT.Phase.SENTINEL) else guard
 	if not CITY.AREAS.has(zone):
 		receiver=wide.closest_robot(runner.position)
 	elif zone!=&"relay" and streamer.active.has(zone):
 		var section:Node3D=streamer.active[zone]
 		receiver=section.roof_guard if runner.position.y>2.90 and section.roof_guard!=null else section.local_guard
+	var guardian:Node3D=chapter.pulse_target() if chapter!=null else null
+	if guardian!=null: receiver=guardian
 	if receiver==null: return false
 	if receiver.disrupted>0 or receiver.defeated or (practice and receiver==guard): return false
 	var start: Vector3=runner.global_position+Vector3.UP*1.35
-	var target: Vector3=receiver.global_position+Vector3.UP*(.84 if receiver.ground else 0.)
+	var target: Vector3=guardian.weakpoint() if guardian!=null else receiver.global_position+Vector3.UP*(.84 if receiver.ground else 0.)
 	if start.distance_to(target)>PULSE.RANGE or not guard.clear_line(start,target):
 		hud.flash("Watcher out of pulse range or behind cover.")
 		return false
@@ -954,12 +986,20 @@ func encounter_state() -> int:
 	return WATCHER.State.PATROL
 
 func hit_player() -> void:
+	damage_player(15)
+
+func damage_player(damage:int) -> void:
 	if mounted():
 		fleet.current.take_damage(9.)
 		hud.flash("Vehicle hit · chassis %d%%" % roundi(fleet.current.condition))
 		audio.play_at(&"vehicle_impact",runner.position)
 		return
-	integrity=maxi(0,integrity-15)
+	if runner.parkour_enabled and runner.dodge_left>.075: return
+	if chapter!=null and chapter.shield_left>0.:
+		chapter.shield_left=maxf(0.,chapter.shield_left-.78)
+		city_shield_hit()
+		return
+	integrity=maxi(0,integrity-damage)
 	runner.reaction=.24
 	route_attack=true
 	hud.flash("Robot strike   /   integrity damaged")
@@ -968,6 +1008,10 @@ func hit_player() -> void:
 		recover_player("Recovered at the safehouse" if checkpoint_reached else "Recovered at the Exchange entrance")
 		integrity=maximum_integrity()
 		inventory.pulse_cells=pulse_reserve()
+
+func city_shield_hit() -> void:
+	audio.play_at(&"pulse",runner.position)
+	hud.flash("SHIELD / Impact absorbed")
 
 func step_door(door: AnimatableBody3D, dt: float, was_open: bool) -> bool:
 	var offset: Vector3=runner.global_position-door.global_position
@@ -980,7 +1024,7 @@ func _physics_process(dt: float) -> void:
 	entrance_open=step_door(bulkhead,dt,entrance_open)
 	exit_open=step_door(service_door,dt,exit_open)
 	supply_gate.position.y=move_toward(supply_gate.position.y,2.3 if found_dispatch else 0.,dt*2.65)
-	if not capture_mode and not hud.panel.visible and not hud.city_map.large:
+	if not capture_mode and not hud.panel.visible and not hud.city_map.large and (chapter==null or not chapter.paused()):
 		if fleet!=null: fleet.drive(dt)
 		update_city(dt)
 		if not practice and zone==&"relay" and (campaign==null or campaign.id!=1): guard.step(dt,runner.global_position+Vector3.UP,.78 if runner.crouching else 0.)
@@ -1004,7 +1048,7 @@ func _physics_process(dt: float) -> void:
 		if pulse_pending and not mounted(): fire()
 		if interaction_pending: interact()
 		if campaign!=null: campaign.tick(dt)
-		if not mounted() and not CITY.valid(runner.position) and not WIDE.valid(runner.position): recover_player("District perimeter · returned to checkpoint")
+		if not mounted() and not CITY.valid(runner.position) and not WIDE.valid(runner.position) and (chapter==null or not chapter.contains(runner.position)): recover_player("District perimeter · returned to checkpoint")
 	pulse_pending=false
 	shooting=false
 	interaction_pending=false
@@ -1036,11 +1080,11 @@ func _physics_process(dt: float) -> void:
 				var phrases:=["Read the local dispatch.","Recover the reserve.","Reserve secured."]
 				hud.objective.text=WIDE.HUBS[site].name+" · "+phrases[phase]
 		elif zone!=&"relay": hud.objective.text=city_progress.objective(zone)
-		if not practice and signal_trace.tracked:
+		if not practice and tracking_side_objective():
 			hud.objective.text=SIGNAL_TRACE.TEXT[signal_trace.stage]
-		if free_roam and CITY.AREAS.has(zone) and not signal_trace.tracked:
+		if free_roam and CITY.AREAS.has(zone) and not tracking_side_objective():
 			hud.objective.text="FREE ROAM  /  "+CITY.NAMES[zone]
-		if campaign!=null and campaign.id>0 and not signal_trace.tracked:
+		if campaign!=null and campaign.id>0 and not tracking_side_objective():
 			hud.objective.text="LEVEL %02d  /  %s" % [campaign.id,campaign.heading()]
 		if campaign!=null and campaign.id==1: campaign.draw_marker()
 		var destination:=map_goal()
@@ -1062,6 +1106,8 @@ func _physics_process(dt: float) -> void:
 		hud.energy.value=float(inventory.pulse_cells)
 		hud.weapon.text=("%s   %d / %d%s" % [ARMORY.NAMES[armory.slot],armory.cells[armory.slot],armory.reserve[armory.slot],"   RECHARGING" if armory.reload_left>0 else ""]) if armory.equipped else "SUIT PULSE"
 		if pulse_cooldown>0.: hud.weapon.text+="   ·   PULSE %.1fs" % pulse_cooldown
+		if chapter!=null and chapter.echo_left>0.: hud.weapon.text+="   ·   SCAN %.1fs" % chapter.echo_left
+		if chapter!=null and chapter.shield_left>0.: hud.weapon.text+="   ·   SHIELD %.1fs" % chapter.shield_left
 		if signal_trace.cells>0 and not practice: hud.weapon.text+="   ·   CELL ×%d" % signal_trace.cells
 		var at:Vector3=runner.global_position+Vector3.UP*.6
 		var text_now:=mission.prompt(at) if not practice and story_active(2) else ""

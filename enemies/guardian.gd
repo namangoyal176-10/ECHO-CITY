@@ -1,0 +1,199 @@
+extends Node3D
+
+signal defeated_core
+
+const SHELL=preload("res://assets/blackout/sentinel.glb")
+const MAX_HEALTH:=450
+const PHASE_MARKS:=[300,150]
+enum Attack { SWEEP, RUPTURE, RINGS }
+
+var city:Node3D
+var health:=MAX_HEALTH
+var defeated:=false
+var ground:=true
+var disrupted:=0.
+var phase:=0
+var attack:=Attack.SWEEP
+var warning_left:=0.
+var next_attack:=1.7
+var locked_at:=Vector3.ZERO
+var axis:=Vector3.FORWARD
+var attacks:=0
+var shell:Node3D
+var animator:AnimationPlayer
+var core:MeshInstance3D
+var warning_shapes:Array[MeshInstance3D]=[]
+var weak_material:StandardMaterial3D
+var target:Area3D
+
+func assemble(world:Node3D) -> void:
+	city=world
+	shell=SHELL.instantiate()
+	shell.scale=Vector3(2.65,2.95,2.75)
+	add_child(shell)
+	animator=shell.find_children("*","AnimationPlayer",true,false).front()
+	animator.play("Idle")
+	for mesh:MeshInstance3D in shell.find_children("*","MeshInstance3D",true,false):
+		for index in range(mesh.mesh.get_surface_count()):
+			var source:=mesh.get_active_material(index) as BaseMaterial3D
+			if source==null or source.emission_enabled: continue
+			var finish:=source.duplicate() as BaseMaterial3D
+			finish.albedo_color=Color("#8594a9")
+			finish.metallic=.77
+			finish.roughness=.35
+			mesh.set_surface_override_material(index,finish)
+	target=Area3D.new()
+	target.collision_layer=4
+	target.collision_mask=0
+	target.set_meta(&"energy_target",self)
+	target.position=Vector3(0,1.28,-.60)
+	add_child(target)
+	var hit:=CollisionShape3D.new()
+	var volume:=SphereShape3D.new()
+	volume.radius=.64
+	hit.shape=volume
+	target.add_child(hit)
+	weak_material=new_finish(Color("#ff995a"),false)
+	var socket:=TorusMesh.new()
+	socket.inner_radius=.39
+	socket.outer_radius=.58
+	socket.rings=20
+	socket.ring_segments=10
+	socket.material=weak_material
+	core=MeshInstance3D.new()
+	core.mesh=socket
+	core.rotation.x=PI*.5
+	target.add_child(core)
+	for index in range(3):
+		var projection:=MeshInstance3D.new()
+		projection.top_level=true
+		projection.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		projection.material_override=new_finish(Color("#ff4e4694"),true)
+		add_child(projection)
+		projection.hide()
+		warning_shapes.append(projection)
+
+func new_finish(color:Color,transparent:bool) -> StandardMaterial3D:
+	var finish:=StandardMaterial3D.new()
+	finish.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	finish.albedo_color=color
+	finish.emission_enabled=true
+	finish.emission=color
+	if transparent: finish.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	return finish
+
+func weakpoint() -> Vector3:
+	return target.global_position
+
+func apply_pulse(duration:float) -> void:
+	if defeated: return
+	disrupted=maxf(disrupted,maxf(3.4,duration))
+	warning_left=0.
+	next_attack=maxf(next_attack,1.1)
+	clear_warning()
+	city.hud.flash("GUARDIAN CORE EXPOSED / Fire into the cyan ring.")
+
+func receive_energy(amount:int,_disable:float,_source:=Vector3.INF) -> void:
+	if defeated or disrupted<=0.: return
+	health=maxi(0,health-amount)
+	var next_phase:=2 if health<=PHASE_MARKS[1] else 1 if health<=PHASE_MARKS[0] else 0
+	if next_phase!=phase and health>0:
+		phase=next_phase
+		disrupted=0.
+		next_attack=1.05
+		city.hud.flash("GUARDIAN / "+["Sweep protocols","Rupture protocol online","Containment ring protocol"][phase])
+	if health==0:
+		defeated=true
+		warning_left=0.
+		clear_warning()
+		target.set_deferred("collision_layer",0)
+		core.hide()
+		animator.play("Death" if animator.has_animation("Death") else "Idle",.16)
+		defeated_core.emit()
+
+func step(dt:float) -> void:
+	if defeated: return
+	disrupted=maxf(0.,disrupted-dt)
+	var visible_color:=Color("#79f9ff") if disrupted>0. else Color("#ffa14f")
+	weak_material.albedo_color=visible_color
+	weak_material.emission=visible_color
+	if disrupted>0.: return
+	if warning_left>0.:
+		warning_left=maxf(0.,warning_left-dt)
+		if warning_left==0.: resolve_attack()
+		return
+	next_attack-=dt
+	if next_attack<=0.: start_warning()
+	else:
+		var delta:Vector3=city.runner.position-global_position
+		if Vector2(delta.x,delta.z).length()>.25:
+			rotation.y=lerp_angle(rotation.y,atan2(-delta.x,-delta.z),clampf(dt*4.,0.,1.))
+
+func start_warning() -> void:
+	var destination:Vector3=city.runner.position
+	if destination.distance_to(position)>21.:
+		next_attack=.4
+		return
+	attack=Attack.SWEEP if phase==0 else Attack.RUPTURE if phase==1 else (Attack.SWEEP if attacks%2==0 else Attack.RINGS)
+	locked_at=Vector3(destination.x,position.y+.035,destination.z)
+	var ground_delta:Vector3=locked_at-position
+	ground_delta.y=0.
+	axis=ground_delta.normalized() if ground_delta.length()>.1 else Vector3.FORWARD
+	warning_left=[1.30,1.0,.86][phase]
+	city.hud.flash("GUARDIAN WARNING / "+["Leave the marked beam lane.","Clear the impact circle.","Move out of the three rupture circles."][attack])
+	city.audio.play_at(&"guardian_warning",position+Vector3.UP*1.4)
+	match attack:
+		Attack.SWEEP:
+			var line:=BoxMesh.new()
+			line.size=Vector3(2.4,.03,18.)
+			var shape:=warning_shapes[0]
+			shape.mesh=line
+			shape.position=position+axis*9.+Vector3.UP*.035
+			shape.rotation.y=atan2(axis.x,axis.z)
+			shape.show()
+		Attack.RUPTURE: circle(0,locked_at,3.25)
+		Attack.RINGS:
+			for index in range(3): circle(index,locked_at+axis*float(index-1)*2.9,2.10)
+
+func circle(index:int,at:Vector3,radius:float) -> void:
+	var disc:=CylinderMesh.new()
+	disc.top_radius=radius
+	disc.bottom_radius=radius
+	disc.height=.025
+	disc.radial_segments=32
+	var shape:=warning_shapes[index]
+	shape.mesh=disc
+	shape.position=at
+	shape.rotation.y=0.
+	shape.show()
+
+func threatens(at:Vector3) -> bool:
+	var flat:=Vector3(at.x,position.y+.035,at.z)
+	var offset:=flat-position
+	match attack:
+		Attack.SWEEP: return offset.dot(axis)>0. and offset.dot(axis)<18. and absf(axis.cross(offset).y)<1.24
+		Attack.RUPTURE: return flat.distance_to(locked_at)<3.25
+		Attack.RINGS:
+			for index in range(3):
+				if flat.distance_to(locked_at+axis*float(index-1)*2.9)<2.10: return true
+	return false
+
+func resolve_attack() -> void:
+	attacks+=1
+	clear_warning()
+	if animator.has_animation("Attack"): animator.play("Attack",.10)
+	city.audio.play_at(&"guardian_impact",locked_at)
+	if threatens(city.runner.position): city.damage_player([23,29,36][phase])
+	next_attack=[1.75,1.40,1.1][phase]
+
+func clear_warning() -> void:
+	for shape in warning_shapes: shape.hide()
+
+func reset_attempt() -> void:
+	if defeated: return
+	health=MAX_HEALTH
+	phase=0
+	disrupted=0.
+	warning_left=0.
+	next_attack=1.9
+	clear_warning()

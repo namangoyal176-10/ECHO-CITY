@@ -29,6 +29,13 @@ var support_hand:TwoBoneIK3D
 var support_target:Node3D
 var support_pole:Node3D
 var finish_ready := false
+var parkour_enabled:=false
+var slide_enabled:=false
+var slide_left:=0.
+var slide_heading:=Vector3.ZERO
+var dodge_pending:=false
+var traverse_points:Array[Vector3]=[]
+var traverse_clip:=""
 var jump_pending := false
 var touch_crouch := false
 var crouching := false
@@ -182,13 +189,71 @@ func look(delta: Vector2) -> void:
 	yaw = wrapf(yaw - delta.x * 0.0032 * sensitivity, -PI, PI)
 	pitch = clampf(pitch - delta.y * 0.0032 * sensitivity, -1.05, 0.70)
 
+func begin_traverse(destination:Vector3,vault:bool) -> bool:
+	if not parkour_enabled or not traverse_points.is_empty() or not is_on_floor(): return false
+	var apex:=maxf(position.y,destination.y)+(.94 if vault else .25)
+	traverse_points=[Vector3(position.x,apex,position.z),Vector3(destination.x,apex,destination.z),destination]
+	traverse_clip="stance/vault" if vault else "stance/climb"
+	var heading:=destination-position
+	suit.rotation.y=atan2(heading.x,heading.z)
+	if animator.has_animation(traverse_clip): animator.play(traverse_clip,.12)
+	return true
+
+func try_parkour() -> bool:
+	if not parkour_enabled or command.length_squared()<.40: return false
+	var forward:=Vector3(command.x,0.,command.y).rotated(Vector3.UP,yaw).normalized()
+	var space:=get_world_3d().direct_space_state
+	var base:=global_position
+	var front:=base+Vector3.UP*.42
+	var barrier:=space.intersect_ray(PhysicsRayQueryParameters3D.create(front,front+forward*.88,1,[get_rid()]))
+	if barrier.is_empty() or absf(barrier.normal.y)>.40: return false
+	# Sample beyond the near face. Tall walls and unsupported landings stay impassable.
+	var edge:Vector3=barrier.position
+	var landing:=edge+forward*.53
+	var upper:=Vector3(landing.x,base.y+1.62,landing.z)
+	var top:=space.intersect_ray(PhysicsRayQueryParameters3D.create(upper,upper-Vector3.UP*1.49,1,[get_rid()]))
+	if top.is_empty() or top.normal.y<.78: return false
+	var destination:Vector3=top.position+Vector3.UP*.045
+	var vault:=false
+	if destination.y-base.y<.95 and sprint:
+		var beyond:=Vector3(edge.x,base.y+1.26,edge.z)+forward*1.33
+		var landing_hit:=space.intersect_ray(PhysicsRayQueryParameters3D.create(beyond,beyond-Vector3.UP*1.53,1,[get_rid()]))
+		if not landing_hit.is_empty() and absf(landing_hit.position.y-base.y)<.24 and landing_hit.normal.y>.78:
+			destination=landing_hit.position+Vector3.UP*.045
+			vault=true
+	var clearance:=PhysicsShapeQueryParameters3D.new()
+	clearance.shape=capsule
+	clearance.transform=Transform3D(Basis.IDENTITY,destination+Vector3.UP*(capsule.height*.5+.035))
+	clearance.collision_mask=1
+	clearance.exclude=[get_rid()]
+	if not space.intersect_shape(clearance,1).is_empty(): return false
+	return begin_traverse(destination,vault)
+
+func advance_traverse(dt:float) -> void:
+	var target:=traverse_points[0]
+	var step:=(target-position).limit_length(dt*5.)
+	var contact:=move_and_collide(step)
+	if contact!=null or position.distance_to(target)<.014: traverse_points.pop_front()
+	velocity=Vector3.ZERO
+	pivot.rotation=Vector3(pitch,yaw,0.)
+
 func _physics_process(dt: float) -> void:
+	if not traverse_points.is_empty():
+		advance_traverse(dt)
+		return
 	if not automated:
 		var keyboard := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 		command = (keyboard + touch_vector).limit_length()
 		sprint = Input.is_action_pressed("sprint") or touch_vector.length() > 0.92
 		walk_only=Input.is_action_pressed("walk")
 	var wants_crouch := touch_crouch or (not automated and Input.is_action_pressed("crouch"))
+	slide_left=maxf(0.,slide_left-dt)
+	if slide_enabled and wants_crouch and not crouching and sprint and is_on_floor():
+		var planar:=Vector3(velocity.x,0.,velocity.z)
+		if planar.length()>4.2:
+			slide_heading=planar.normalized()
+			slide_left=.64
+	wants_crouch=wants_crouch or slide_left>0.
 	if wants_crouch or (crouching and can_stand()):
 		crouching=wants_crouch
 	capsule.height=1.20 if crouching else 1.84
@@ -197,6 +262,9 @@ func _physics_process(dt: float) -> void:
 	if was_on_floor:
 		velocity.y=0.0
 		if not crouching and (jump_pending or (not automated and Input.is_action_just_pressed("jump"))):
+			if try_parkour():
+				jump_pending=false
+				return
 			velocity.y=6.25
 	jump_pending=false
 	var direction := Vector3(command.x, 0.0, command.y).rotated(Vector3.UP, yaw)
@@ -204,10 +272,15 @@ func _physics_process(dt: float) -> void:
 	var speed := 1.65 if crouching else 6.65 if fast else 4.05 if command.length()>.66 and not walk_only else 2.35
 	if aiming: speed=minf(speed,2.65)
 	dodge_recovery=maxf(0.,dodge_recovery-dt)
-	if not automated and Input.is_action_just_pressed("dodge") and is_on_floor() and dodge_recovery==0.:
+	if (dodge_pending or (not automated and Input.is_action_just_pressed("dodge"))) and is_on_floor() and dodge_recovery==0.:
 		dodge_heading=direction.normalized() if direction.length_squared()>.05 else Vector3.FORWARD.rotated(Vector3.UP,yaw)
 		dodge_left=.22
 		dodge_recovery=.75
+		slide_left=0.
+	dodge_pending=false
+	if slide_left>0.:
+		direction=slide_heading
+		speed=lerpf(3.2,9.5,slide_left/.64)
 	if dodge_left>0:
 		dodge_left=maxf(0.,dodge_left-dt)
 		direction=dodge_heading
@@ -235,7 +308,8 @@ func _physics_process(dt: float) -> void:
 	elif horizontal>.16: clip="stance/sprint" if fast and horizontal>4.9 else "run" if horizontal>3.5 else "walk"
 	elif absf(angle_difference(last_yaw,yaw))>.022: clip="stance/turn"
 	last_yaw=yaw
-	if dodge_left>0: clip="stance/dodge"
+	if slide_left>0.: clip="stance/slide"
+	elif dodge_left>0: clip="stance/dodge"
 	elif reaction>0: clip="stance/hit"
 	elif landing_pose>0 and is_on_floor(): clip="stance/land"
 	elif pickup_pose>0. and is_on_floor():
@@ -269,6 +343,6 @@ func _physics_process(dt: float) -> void:
 	update_weapon_mount()
 	support_target.global_position=weapon_socket.to_global(SUPPORT_GRIPS[weapon_slot])
 	support_pole.global_position=suit.to_global(Vector3(.75,.82,.28))
-	var brace:=armed and aiming and not reloading and pickup_pose<=0. and dodge_left<=0. and reaction<=0.
+	var brace:=armed and aiming and not reloading and pickup_pose<=0. and dodge_left<=0. and slide_left<=0. and reaction<=0.
 	support_hand.influence=move_toward(support_hand.influence,1. if brace else 0.,dt*8.)
 	suit.rotation.z=lerpf(suit.rotation.z,-.16 if dodge_left>0 else 0.,1.-exp(-14.*dt))

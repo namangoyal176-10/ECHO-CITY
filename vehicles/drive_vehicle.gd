@@ -14,6 +14,7 @@ var energy:=100.
 var condition:=100.
 var livery:=false
 var campaign_livery:=false
+var guardian_livery:=false
 var livery_mark:MeshInstance3D
 var model:Node3D
 var sprung:Node3D
@@ -77,9 +78,9 @@ func assemble(city:Node3D,id:StringName)->void:
 
 func make_livery(dims:Vector3)->void:
 	var material:=StandardMaterial3D.new()
-	material.albedo_color=Color("#3bd5d8")
+	material.albedo_color=Color("#ffb05a") if guardian_livery else Color("#3bd5d8")
 	material.emission_enabled=true
-	material.emission=Color("#48e3e9")
+	material.emission=Color("#f8994b") if guardian_livery else Color("#48e3e9")
 	material.emission_energy_multiplier=.85
 	var mark:=BoxMesh.new()
 	mark.size=Vector3(dims.x*.42,.032,dims.z*.135)
@@ -87,12 +88,12 @@ func make_livery(dims:Vector3)->void:
 	livery_mark=MeshInstance3D.new()
 	livery_mark.mesh=mark
 	livery_mark.position=Vector3(0,dims.y*.83,dims.z*.25)
-	livery_mark.visible=livery or campaign_livery
+	livery_mark.visible=livery or campaign_livery or guardian_livery
 	sprung.add_child(livery_mark)
 
 func apply_livery(enabled:bool)->void:
 	livery=enabled
-	if livery_mark!=null: livery_mark.visible=enabled or campaign_livery
+	if livery_mark!=null: livery_mark.visible=enabled or campaign_livery or guardian_livery
 
 func assemble_visual(dims:Vector3)->void:
 	var bike:=variant==&"bike"

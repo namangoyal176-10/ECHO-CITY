@@ -85,7 +85,7 @@ func run() -> void:
 	migrated.load_from(legacy,true)
 	expect(migrated.completed==4 and migrated.vehicle_available(&"bike") and migrated.vehicle_available(&"suv"),"legacy migration")
 	expect(legacy.get_value("Progress","EquippedWeapon")==2 and legacy.get_value("Vehicles","Delivery")==2,"legacy sections retained")
-	expect(CATALOG.level(50).chapter==4 and not CATALOG.level(6).playable and CATALOG.level(51).is_empty(),"five chapters and 50 catalog slots")
+	expect(CATALOG.level(50).chapter==4 and not CATALOG.level(11).playable and CATALOG.level(51).is_empty(),"five chapters and 50 catalog slots")
 	var fresh:=PROGRESS.new()
 	fresh.load_from(ConfigFile.new())
 	expect(not fresh.award(5) and not fresh.vehicle_available(&"bike") and not fresh.upgrade(),"no skipped unlock or free upgrade")

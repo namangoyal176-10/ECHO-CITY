@@ -70,7 +70,7 @@ static func land_at(point:Vector2)->bool:
 	return BOUNDS.has_point(point) and (point.y<RIVER_SOUTH-2. or point.y>RIVER_NORTH+2.)
 
 static func reserve(point:Vector2)->bool:
-	if UNDERPASS.grow(11.).has_point(point): return true
+	if UNDERPASS.grow(11.).has_point(point) or Rect2(39.,135.,18.,21.).has_point(point): return true
 	for hub in HUBS.values():
 		var at:Vector3=hub.door
 		if point.distance_to(Vector2(at.x,at.z+3))<22.: return true

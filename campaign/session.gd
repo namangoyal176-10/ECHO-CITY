@@ -29,6 +29,8 @@ var sprint_time := 0.
 var initial_look := Vector2.ZERO
 var training_marker: Label3D
 var world: Node3D
+var operation:Node3D
+const CHAPTER=preload("res://campaign/chapter_one.gd")
 
 func install(city: Node3D, options: Dictionary) -> void:
 	world = city
@@ -37,6 +39,8 @@ func install(city: Node3D, options: Dictionary) -> void:
 	start_here = bool(options.get("start",false)) or replay
 	id = int(options.get("level",0))
 	if id > 0 and not state.available(id): id = 0
+	operation=CHAPTER.new()
+	operation.prepare(world,self)
 	if id == 4 and not replay and int(city.config.get_value("City","Market",0)) >= 2: state.routing=3
 	if replay:
 		match id:
@@ -53,6 +57,7 @@ func install(city: Node3D, options: Dictionary) -> void:
 				state.rescue=0
 
 func spawn_override() -> Vector3:
+	if id>=6: return operation.spawn()
 	if id == 1 and state.tutorial_checks & WALK == 0: return TRAINING_START
 	if id == 1: return Vector3(0.,.05,7.4)
 	if not start_here: return Vector3.INF
@@ -68,6 +73,7 @@ func persist() -> void:
 		world.write_progress()
 
 func tick(dt: float) -> void:
+	if not done: operation.tick(dt)
 	if id == 0 or done: return
 	if id == 1 and not world.mounted():
 		var actual: Vector3 = world.runner.get_real_velocity()
@@ -88,10 +94,12 @@ func finish() -> void:
 	if done or id < 1: return
 	if not replay and not state.award(id): return
 	done = true
+	if not replay and id==7: world.fleet.mission_service()
 	persist()
 	world.mission_finished.emit(id,replay)
 
 func goal() -> Vector3:
+	if id>=6: return operation.goal()
 	match id:
 		1: return SAFEHOUSE
 		2:
@@ -107,6 +115,7 @@ func goal() -> Vector3:
 	return Vector3.ZERO
 
 func heading() -> String:
+	if id>=6: return operation.heading()
 	match id:
 		1: return training_instruction(OS.has_feature("mobile"))
 		2: return world.mission.objective()
@@ -134,6 +143,7 @@ func switch_at(at: Vector3) -> int:
 	return result
 
 func prompt(at: Vector3) -> String:
+	if id>=6: return operation.prompt(at)
 	if id == 1 and at.distance_to(SAFEHOUSE) < 1.35:
 		return "Answer Vale's transmission" if state.tutorial_checks==ALL_CHECKS else "Check the tutorial instructions"
 	if puzzle_active():
@@ -146,6 +156,7 @@ func prompt(at: Vector3) -> String:
 	return ""
 
 func use(at: Vector3) -> bool:
+	if id>=6: return operation.interact(at)
 	if prompt(at).is_empty(): return false
 	match id:
 		1:

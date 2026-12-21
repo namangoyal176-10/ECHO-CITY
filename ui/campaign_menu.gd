@@ -120,7 +120,6 @@ func show_page(page: String) -> void:
 			begin("Level Selection","CAMPAIGN ARCHIVE")
 			for i in range(1, CATALOG.PLAYABLE+1): level_card(i)
 			line(content,"Scheduled for future development",18,MUTED)
-			for i in range(6,11): line(content,"%02d   %s  ·  Planned" % [i,CATALOG.level(i).name],17,MUTED)
 			line(content,"Five chapters · 50 planned levels",16,MUTED)
 		"armory": show_armory()
 		"garage": show_garage()
@@ -138,7 +137,7 @@ func show_page(page: String) -> void:
 		_:
 			begin("The city went silent.","2087  /  RELAY EXCHANGE")
 			line(content,"NEXUS locked the gates. A single emergency transmission made it through. Follow it into the city.",26)
-			line(content,"Chapter 1 · The Blackout   /   %d of 5 missions completed" % progress.completed,19,MUTED)
+			line(content,"Chapter 1 · The Blackout   /   %d of 10 missions completed" % progress.completed,19,MUTED)
 			if next_playable()>0:
 				action(content,"Continue  /  "+str(CATALOG.level(next_playable()).name),shell.play.bind("story",next_playable(),false,false))
 			else:
@@ -176,8 +175,9 @@ func show_armory() -> void:
 	var owned: bool = progress.completed>=3 or int(config.get_value("Progress","Blackout",0))>=1
 	for i in range(ARMORY.NAMES.size()):
 		var equipped: bool = int(config.get_value("Progress","EquippedWeapon",0))==i
-		line(content,"%s  ·  %d damage  ·  %d m range" % [ARMORY.NAMES[i],ARMORY.DAMAGE[i],ARMORY.RANGE[i]],20)
+		line(content,"%s  ·  %d damage  ·  %d m range" % [ARMORY.NAMES[i],roundi(ARMORY.DAMAGE[i]*(1.15 if progress.completed>=9 else 1.)),ARMORY.RANGE[i]],20)
 		action(content,"Equipped" if equipped and owned else ("Equip "+ARMORY.NAMES[i] if owned else "Unlocked during Operation Blackout"),pick_weapon.bind(i)).disabled = not owned or equipped
+	if progress.completed>=9: line(content,"Glassline capacitors · +15% weapon damage",18,MINT)
 	line(content,"Suit integrity %d · %d salvage available" % [progress.maximum_integrity(),progress.salvage],20,MINT)
 	action(content,"Reinforce Suit  /  4 Salvage",upgrade_suit).disabled = progress.suit_tier>=2 or progress.salvage<4
 
@@ -201,11 +201,19 @@ func show_garage() -> void:
 		else:
 			line(content,"Locked until level %d" % (3 if id==&"bike" else 4),18,MUTED)
 	action(content,"Remove Signal Blue Finish" if progress.equipped_finish else "Equip Signal Blue Finish",toggle_finish).disabled = not progress.finish
+	if progress.completed>=10: action(content,"Remove Guardian Amber" if progress.equipped_amber else "Equip Guardian Amber",toggle_amber)
 	line(content,"Relief run · Collect cargo at Bastion Freightworks and bring it to Glassline in the same vehicle to earn salvage, repairs and fleet livery.",18,MUTED)
 	action(content,"Drive Both in Vehicle Practice",shell.play.bind("vehicle",0,false,false))
 
 func toggle_finish() -> void:
 	progress.equipped_finish = not progress.equipped_finish
+	if progress.equipped_finish: progress.equipped_amber=false
+	progress.store()
+	write_then_refresh("garage")
+
+func toggle_amber() -> void:
+	progress.equipped_amber=not progress.equipped_amber
+	if progress.equipped_amber: progress.equipped_finish=false
 	progress.store()
 	write_then_refresh("garage")
 
@@ -253,7 +261,7 @@ func show_notices() -> void:
 
 func results(id: int, replay: bool, state) -> void:
 	var entry := CATALOG.level(id)
-	begin(str(entry.name),"MISSION COMPLETE  /  LEVEL %02d" % id,false)
+	begin("Chapter One Complete" if id==10 else str(entry.name),"THE BLACKOUT  /  GUARDIAN SIGNAL RECOVERED" if id==10 else "MISSION COMPLETE  /  LEVEL %02d" % id,false)
 	for item: String in entry.objectives: line(content,"✓  "+item,21)
 	line(content,entry.discovery,20,MUTED)
 	line(content,"Replay complete" if replay else "+%d XP   ·   %s" % [entry.xp,entry.reward],22,MINT)

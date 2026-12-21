@@ -1,6 +1,6 @@
 # ECHO CITY — The Silent Apocalypse
 
-ECHO CITY is a native Godot 4.7 action-exploration game. In 2087, municipal AI NEXUS takes control of the city. Raven restores communications, traces the takeover to a classified archive and helps Imani Vale send a survivor beacon. Chapter 1 opens with five playable missions.
+ECHO CITY is a native Godot 4.7 action-exploration game. In 2087, municipal AI NEXUS takes control of the city. Raven restores communications, traces the takeover to a classified archive and helps Imani Vale send a survivor beacon. Chapter One contains ten playable missions and closes with the Guardian encounter.
 
 ## Launch on macOS
 
@@ -10,6 +10,22 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 ```
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
+
+## Phase 5 · Chapter One complete
+
+Pick **Story Campaign** or **Level Selection**. Finishing Shelter Signal unlocks **The Machine Hunt**, followed by **Escape Protocol**, **The Underground**, **Project NEXUS**, and **The Guardian**. An existing Phase 4B save with five clears can start Level 6 immediately.
+
+| Control | Ability |
+| --- | --- |
+| **X** or **SCAN** | Echo Vision reveals nearby signals for five seconds |
+| **E** or **USE** at marked grips | Climb to observation decks or vault maintenance rails |
+| **Space** while moving toward low cover | Mantle or vault when the landing is clear |
+| **C** while sprinting, or **CROUCH** while running at full touch input | Slide under low clearance |
+| **V** or **DODGE** | Evade a strike |
+| **G** or **SHIELD** | Raise the timed energy shield after recovering the vault sample |
+| **Q** or **PULSE** | Expose the Guardian's core, then fire into the cyan ring |
+
+Use the lit approach to Glassline and the marked lifts for the underground missions. Replays start the selected mission in an isolated session. See the [Phase 5 report](docs/PHASE_5.md) for level objectives, the upgrade path, verification and limits.
 
 ## Phase 4B · Seamless open world
 

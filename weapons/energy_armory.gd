@@ -10,6 +10,7 @@ const MODELS = preload("res://weapons/weapon_models.gd")
 const RELOAD := [1.05,.87,1.28]
 
 var owned := 0
+var amplified:=false
 var equipped: bool:
 	get: return owns(slot)
 var slot:=0
@@ -135,7 +136,7 @@ func tick(dt:float) -> void:
 			var body:Node=hit.collider
 			if body.has_meta("energy_target"):
 				var target:Node3D=body.get_meta("energy_target")
-				target.receive_energy(DAMAGE[bolt.weapon],1.9 if bolt.weapon==2 else 0.,bolt.at)
+				target.receive_energy(roundi(DAMAGE[bolt.weapon]*(1.15 if amplified else 1.)),1.9 if bolt.weapon==2 else 0.,bolt.at)
 				confirmed.emit(target)
 		trace(start,finish,bolt.weapon)
 		if not hit.is_empty() or bolt.range<=travel:

@@ -4,7 +4,7 @@ extends RefCounted
 static func install(player: AnimationPlayer) -> void:
 	var clips := AnimationLibrary.new()
 	var walk := player.get_animation("walk")
-	for name in ["idle","crouch","airborne","land","dodge","hit","aim","hold","fire","reload","turn","pickup"]:
+	for name in ["idle","crouch","airborne","land","dodge","hit","aim","hold","fire","reload","turn","pickup","slide","climb","vault"]:
 		var pose := Animation.new()
 		pose.length=2.5 if name=="idle" else 1.0
 		pose.loop_mode=Animation.LOOP_LINEAR
@@ -13,7 +13,7 @@ static func install(player: AnimationPlayer) -> void:
 			if type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_POSITION_3D: continue
 			var dst := pose.add_track(type)
 			pose.track_set_path(dst,walk.track_get_path(source))
-			var samples:Dictionary={"idle":.14,"crouch":.08,"airborne":.34,"land":.29,"dodge":.41,"hit":.20,"aim":.14,"hold":.14,"fire":.14,"reload":.14,"turn":.05,"pickup":.14}
+			var samples:Dictionary={"idle":.14,"crouch":.08,"airborne":.34,"land":.29,"dodge":.41,"hit":.20,"aim":.14,"hold":.14,"fire":.14,"reload":.14,"turn":.05,"pickup":.14,"slide":.41,"climb":.34,"vault":.29}
 			var time:float=samples[name]
 			if type == Animation.TYPE_ROTATION_3D:
 				var rotation := walk.rotation_track_interpolate(source,time)
@@ -38,6 +38,12 @@ static func install(player: AnimationPlayer) -> void:
 					var lean:float={"land":.22,"dodge":.28,"hit":-.20}[name]
 					pose.rotation_track_insert_key(dst,.14,rotation*Quaternion(Vector3.RIGHT,lean))
 					pose.rotation_track_insert_key(dst,.33,rotation)
+				if name in ["slide","climb","vault"]:
+					if bone=="Spine02":
+						var lean:float={"slide":-.34,"climb":.30,"vault":.48}[name]
+						pose.rotation_track_insert_key(dst,.29,rotation*Quaternion(Vector3.RIGHT,lean))
+					if name!="slide" and bone in ["LeftArm","RightArm"]:
+						pose.rotation_track_insert_key(dst,.28,rotation*Quaternion(Vector3.RIGHT,-.57))
 				if name=="idle" and String(walk.track_get_path(source)).get_slice(":",1).contains("Spine"):
 					pose.rotation_track_insert_key(dst,1.25,rotation*Quaternion(Vector3.RIGHT,.018))
 				pose.rotation_track_insert_key(dst,pose.length,rotation)

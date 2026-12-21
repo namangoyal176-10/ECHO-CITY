@@ -135,3 +135,12 @@ Phase 4 additions
 The Vale shelter scene reuses the credited Marine asset. Ashwood ground rocks
 are procedural and reuse the existing terrain finish. The soft vehicle impact
 WAV is original synthesis from tools/author_audio.py.
+
+Phase 5 additions
+
+Hunter and Guardian reuse the previously credited rigged Sentinel asset, with
+project-authored finish changes, presentation and encounter behavior. The
+pursuit drone and Imani Vale reuse the existing Watcher and Marine assets.
+Facility geometry combines original layout and lighting with the existing
+licensed Quaternius and Mint kit. Guardian warnings and impact audio are
+original synthesized WAVs from tools/author_audio.py.
