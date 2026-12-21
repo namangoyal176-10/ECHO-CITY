@@ -11,6 +11,14 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 4B · Seamless open world
+
+From the main menu, select **Free Roam**. From gameplay, use **F2 → Return to Main Menu → Free Roam**. On Android, use **SET** to open the same menu. Follow the illuminated north crossing through Meridian Market. The Kestrel and Bastion are at the Meridian Motor Pool beyond the market’s north gate. Press **E** on Mac or **USE** on Android to board.
+
+The same road is open during **The Awakening**. Follow the tutorial prompts for movement, look, jump, sprint, map, and Suit Pulse. Press **E** at the marked safehouse beacon to finish. Experienced players can choose **F2 → Skip Movement Tutorial → Skip Tutorial** and start Dead Channel.
+
+Use **M** or **MAP** for the city map. Drag to pan, scroll or press **+ / −** to zoom, click or tap to pin, and press **×** to clear the pin. The map distinguishes public buildings, safehouses, vehicles, story locks, and unfinished sites. See the [Phase 4B report](docs/PHASE_4B.md).
+
 ## Phase 4 · Story campaign
 
 | Level | Mission | Gameplay |
@@ -21,7 +29,7 @@ You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the
 | 4 | Last Dispatch | Recover a fuse, route the depot breakers and climb to the archive |
 | 5 | Shelter Signal | Open the shelter, find Vale and power the rescue transmitter |
 
-**Level Selection** shows briefings, rewards and unlocks. **Free Roam** uses the same open world and active profile. **Practice Mode** offers weapons, robots and both vehicles. The Armory equips unlocked weapons and spends salvage on suit integrity. The Garage shows vehicle unlocks and equips the campaign fleet finish.
+**Level Selection** shows briefings, rewards and unlocks. **Free Roam** opens all public districts, provides both vehicles and the three weapons, and keeps its own exploration and vehicle save for the selected profile. **Practice Mode** offers weapons, robots and both vehicles. The Armory equips unlocked weapons and spends salvage on suit integrity. The Garage shows vehicle unlocks and equips the campaign fleet finish.
 
 **New Game** creates a separate profile. Switch saves in **Settings → Campaign profile**. The Original progress profile reads the prior save and retains equipment, exploration, vehicles and checkpoints. Replays and practice leave campaign progress untouched. Use **F2 → Return to Main Menu** from the world.
 

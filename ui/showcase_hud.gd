@@ -177,7 +177,7 @@ func set_vehicle_mode(mounted:bool)->void:
 		foot_help.visible=not mounted
 		drive_help.visible=mounted
 
-func settings(values: Dictionary, main_menu := false) -> void:
+func settings(values: Dictionary, main_menu := false, tutorial := false) -> void:
 	var rows:=VBoxContainer.new()
 	rows.add_theme_constant_override("separation",8)
 	panel.add_child(rows)
@@ -201,6 +201,17 @@ func settings(values: Dictionary, main_menu := false) -> void:
 	resume.text="Resume"
 	resume.pressed.connect(func(): action_requested.emit(&"settings"))
 	rows.add_child(resume)
+	if tutorial:
+		var skip:=Button.new()
+		skip.text="Skip Movement Tutorial"
+		var confirm:=ConfirmationDialog.new()
+		confirm.title="Skip The Awakening?"
+		confirm.dialog_text="Finish the tutorial and unlock Dead Channel. You can replay The Awakening later."
+		confirm.ok_button_text="Skip Tutorial"
+		confirm.confirmed.connect(func(): action_requested.emit(&"skip_tutorial"))
+		add_child(confirm)
+		skip.pressed.connect(func(): confirm.popup_centered(Vector2i(425,160)))
+		rows.add_child(skip)
 	if main_menu:
 		var menu:=Button.new()
 		menu.text="Return to Main Menu"

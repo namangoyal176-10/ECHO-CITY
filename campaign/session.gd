@@ -10,6 +10,14 @@ const SURVIVOR := Vector3(-44.4,-2.62,8.35)
 const TRANSMITTER := Vector3(-48.,-2.00,7.91)
 const BREAKERS := [Vector3(17.,.66,41.3),Vector3(18.,.66,41.3),Vector3(19.,.66,41.3)]
 const SEQUENCE := [1,2,0]
+const WALK := 1
+const LOOK := 2
+const JUMP := 4
+const SPRINT := 8
+const MAP := 16
+const PULSE := 32
+const ALL_CHECKS := WALK | LOOK | JUMP | SPRINT | MAP | PULSE
+const CALIBRATOR := Vector3(.65,1.02,5.45)
 
 var state := PROGRESS.new()
 var id := 0
@@ -17,6 +25,9 @@ var replay := false
 var done := false
 var start_here := false
 var tutorial_distance := 0.
+var sprint_time := 0.
+var initial_look := Vector2.ZERO
+var training_marker: Label3D
 var world: Node3D
 
 func install(city: Node3D, options: Dictionary) -> void:
@@ -29,7 +40,7 @@ func install(city: Node3D, options: Dictionary) -> void:
 	if id == 4 and not replay and int(city.config.get_value("City","Market",0)) >= 2: state.routing=3
 	if replay:
 		match id:
-			1: state.tutorial = 0
+			1: state.tutorial_checks = 0
 			2: city.config.set_value("Progress","DeadChannel",0)
 			3:
 				city.config.set_value("Progress","Blackout",0)
@@ -42,7 +53,7 @@ func install(city: Node3D, options: Dictionary) -> void:
 				state.rescue=0
 
 func spawn_override() -> Vector3:
-	if id == 1 and state.tutorial < 2: return TRAINING_START
+	if id == 1 and state.tutorial_checks & WALK == 0: return TRAINING_START
 	if id == 1: return Vector3(0.,.05,7.4)
 	if not start_here: return Vector3.INF
 	match id:
@@ -59,17 +70,16 @@ func persist() -> void:
 func tick(dt: float) -> void:
 	if id == 0 or done: return
 	if id == 1 and not world.mounted():
-		var v: Vector3 = world.runner.get_real_velocity()
-		if state.tutorial == 0:
-			tutorial_distance += Vector2(v.x,v.z).length()*dt
-			if tutorial_distance >= 2.4:
-				state.tutorial = 1
-				world.hud.flash("VALE / Give the suit a jump test before you come inside.")
-				persist()
-		elif state.tutorial == 1 and world.runner.velocity.y > 3.:
-			state.tutorial = 2
-			world.hud.flash("VALE / Suit telemetry received. That teal beacon is yours.")
-			persist()
+		var actual: Vector3 = world.runner.get_real_velocity()
+		var pace := Vector2(actual.x,actual.z).length()
+		tutorial_distance += pace*dt
+		if tutorial_distance > 1.9: mark_check(WALK)
+		var yaw: float = world.runner.yaw
+		if absf(angle_difference(initial_look.x,yaw)) > .19 or absf(initial_look.y-world.runner.pitch) > .16: mark_check(LOOK)
+		if world.runner.velocity.y > 3.: mark_check(JUMP)
+		if world.runner.sprint and pace>4.35:
+			sprint_time+=dt
+			if sprint_time>.28: mark_check(SPRINT)
 	if id == 2 and world.mission.phase == RELAY.Phase.COMPLETE: finish()
 	if id == 3 and world.blackout.phase == BLACKOUT.Phase.COMPLETE: finish()
 	if id == 4 and world.city_progress.market == 3 and state.routing == 3: finish()
@@ -98,7 +108,7 @@ func goal() -> Vector3:
 
 func heading() -> String:
 	match id:
-		1: return ["Walk or run along the access lane.", "Jump to test the suit actuators.", "Answer Vale at the cyan safehouse beacon."][state.tutorial]
+		1: return training_instruction(OS.has_feature("mobile"))
 		2: return world.mission.objective()
 		3: return world.blackout.objective()
 		4:
@@ -125,7 +135,7 @@ func switch_at(at: Vector3) -> int:
 
 func prompt(at: Vector3) -> String:
 	if id == 1 and at.distance_to(SAFEHOUSE) < 1.35:
-		return "Answer Vale's transmission" if state.tutorial >= 2 else "Complete suit checks first"
+		return "Answer Vale's transmission" if state.tutorial_checks==ALL_CHECKS else "Check the tutorial instructions"
 	if puzzle_active():
 		var index := switch_at(at)
 		if index >= 0: return "Toggle "+["UPLINK","COOLANT","DATA"][index]
@@ -139,8 +149,8 @@ func use(at: Vector3) -> bool:
 	if prompt(at).is_empty(): return false
 	match id:
 		1:
-			if state.tutorial < 2:
-				world.hud.flash("VALE / Keep moving. I need a read on those actuators.")
+			if state.tutorial_checks!=ALL_CHECKS:
+				world.hud.flash(training_instruction(OS.has_feature("mobile")))
 				return true
 			world.checkpoint_reached = true
 			world.save_exploration()
@@ -173,6 +183,55 @@ func use(at: Vector3) -> bool:
 				finish()
 	world.audio.play_at(&"reward",at)
 	return true
+
+func setup_training() -> void:
+	initial_look=Vector2(world.runner.yaw,world.runner.pitch)
+	world.block(CALIBRATOR-Vector3.UP*.55,Vector3(.21,.94,.20),"steel")
+	world.block(CALIBRATOR,Vector3(.23,.17,.21),"cyan")
+	training_marker=Label3D.new()
+	training_marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	training_marker.font_size=34
+	training_marker.pixel_size=.006
+	training_marker.outline_size=7
+	training_marker.modulate=Color("#91ffdf")
+	training_marker.position=SAFEHOUSE+Vector3.UP*1.35
+	world.add_child(training_marker)
+	draw_marker()
+
+func draw_marker() -> void:
+	if not is_instance_valid(training_marker): return
+	training_marker.text="◆  RELAY SAFEHOUSE  ·  %d m" % roundi(world.runner.position.distance_to(SAFEHOUSE))
+
+func mark_check(step: int) -> void:
+	if id!=1 or done or (state.tutorial_checks & step)!=0: return
+	state.tutorial_checks|=step
+	persist()
+
+func note_map() -> void:
+	mark_check(MAP)
+
+func try_training_pulse() -> bool:
+	if id!=1 or (state.tutorial_checks & PULSE)!=0 or world.runner.position.distance_to(CALIBRATOR)>4.15: return false
+	var from: Vector3=world.runner.global_position+Vector3.UP*1.35
+	if not world.guard.clear_line(from,CALIBRATOR): return false
+	mark_check(PULSE)
+	world.emitter.flash(from,CALIBRATOR)
+	world.audio.play_at(&"pulse",from)
+	world.hud.flash("VALE / Pulse calibration received.")
+	return true
+
+func training_instruction(mobile: bool) -> String:
+	var controls: Array = [
+		[WALK,"WASD · Move along the street","Left stick · Move along the street"],
+		[LOOK,"Mouse · Look around","Drag right side · Look around"],
+		[JUMP,"Space · Jump","JUMP · Jump"],
+		[SPRINT,"Shift + move · Sprint","Push the move stick fully · Sprint"],
+		[MAP,"M · Open the map. Click to place a pin.","MAP · Open the map. Tap to place a pin."],
+		[PULSE,"Q near the cyan safehouse · Calibrate Suit Pulse","PULSE near the cyan safehouse · Calibrate Suit Pulse"],
+	]
+	for step in controls:
+		if state.tutorial_checks & int(step[0])==0: return "%s   /   %s" % [step[2] if mobile else step[1],"SET to skip" if mobile else "F2 to skip"]
+	return "USE · Answer Vale at the safehouse" if mobile else "E · Answer Vale at the safehouse"
 
 func decorate(section: Node3D, zone: StringName) -> void:
 	if zone == &"market" and id == 4:

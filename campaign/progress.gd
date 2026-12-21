@@ -15,6 +15,7 @@ var suit_tier := 0
 var finish := false
 var equipped_finish := false
 var tutorial := 0
+var tutorial_checks := 0
 var routing := 0
 var rescue := 0
 var legacy_access := false
@@ -42,6 +43,7 @@ func load_from(config: ConfigFile, legacy_profile := false) -> void:
 	finish = bool(data.get_value(SECTION,"Finish",false))
 	equipped_finish = finish and bool(data.get_value(SECTION,"EquippedFinish",false))
 	tutorial = clampi(int(data.get_value(SECTION,"Tutorial",0)),0,2)
+	tutorial_checks = int(data.get_value(SECTION,"TutorialChecks",5 if tutorial==2 else 1 if tutorial==1 else 0)) & 63
 	routing = clampi(int(data.get_value(SECTION,"Routing",0)),0,3)
 	rescue = clampi(int(data.get_value(SECTION,"Rescue",0)),0,2)
 	legacy_access = bool(data.get_value(SECTION,"OriginalVehicleAccess",false))
@@ -50,7 +52,7 @@ func load_from(config: ConfigFile, legacy_profile := false) -> void:
 
 func store() -> void:
 	var values := {"Completed":completed,"XP":xp,"Salvage":salvage,"Suit":suit_tier,
-		"Finish":finish,"EquippedFinish":equipped_finish,"Tutorial":tutorial,"Routing":routing,
+		"Finish":finish,"EquippedFinish":equipped_finish,"Tutorial":tutorial,"TutorialChecks":tutorial_checks,"Routing":routing,
 		"Rescue":rescue,"OriginalVehicleAccess":legacy_access,"Collected":collected}
 	for key: String in values: data.set_value(SECTION,key,values[key])
 

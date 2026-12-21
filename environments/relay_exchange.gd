@@ -307,7 +307,7 @@ func build_street_details() -> void:
 	block(Vector3(11.54,.43,-.37),Vector3(1.1,.85,.76),"steel",true)
 	kit("windturbine_low",Vector3(11.42,9.88,-10.91),Vector3(2.25,3.84,2.2),.45)
 	marker("SERVICE ALLEY",Vector3(8.31,3.0,-.82),Color("#6ef0db"),25,PI*.5)
-	solid_kit("electric-delivery-van",Vector3(3.72,1.13,12.4),Vector3(2.20,2.26,4.55),.13,self,&"vehicle")
+	solid_kit("electric-delivery-van",Vector3(5.31,1.13,12.4),Vector3(2.20,2.26,4.55),.05,self,&"vehicle")
 	solid_kit("Column_Pipes",Vector3(-6.99,1.58,-6.0),Vector3(.51,3.12,.89),PI*.5)
 	for offset in range(3):
 		kit("WallBand_Straight_Broken",Vector3(-5.6+float(offset)*.32,.14,-5.3-float(offset)*.37),Vector3(.48,.26,.65),float(offset)*1.91)

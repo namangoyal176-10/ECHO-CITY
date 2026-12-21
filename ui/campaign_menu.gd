@@ -99,7 +99,7 @@ func show_page(page: String) -> void:
 		"continue":
 			shell.play.call_deferred("story",next_playable(),false,false)
 		"free":
-			shell.play.call_deferred("free",0,false,false)
+			shell.play("free",0,false,false)
 		"quit":
 			begin("Quit ECHO CITY","SYSTEM")
 			line(content,"Your autosaves will be available from Continue Game.")

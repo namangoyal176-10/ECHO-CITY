@@ -48,6 +48,25 @@ func has_button(root_node: Node, caption: String) -> bool:
 		if node.text==caption and not node.disabled: return true
 	return false
 
+func complete_training(world: Node) -> void:
+	world.runner.position=SESSION.TRAINING_START
+	world.runner.command=Vector2(0.,-1.)
+	world.runner.sprint=true
+	world.runner.look(Vector2(-91.,0.))
+	await ticks(52)
+	world.runner.request_jump()
+	await ticks(22)
+	world.runner.command=Vector2.ZERO
+	world.runner.sprint=false
+	world.toggle_city_map()
+	world.toggle_city_map()
+	world.runner.automated=true
+	world.runner.position=Vector3(.52,.05,7.1)
+	world.runner.velocity=Vector3.ZERO
+	await ticks(4)
+	expect(world.fire(),"Suit Pulse reaches the training calibrator")
+	expect(world.campaign.state.tutorial_checks==SESSION.ALL_CHECKS,"movement, look, sprint, jump, map and pulse recorded")
+
 func check_results(id: int) -> void:
 	await ticks(4)
 	expect(shell.world==null and shell.menu.visible, "completion returns controls to results")
@@ -86,14 +105,7 @@ func run() -> void:
 	var world:=await start(1)
 	await use(world,SESSION.SAFEHOUSE)
 	expect(not world.campaign.done,"safehouse requires movement and jump")
-	world.runner.position=SESSION.TRAINING_START
-	world.runner.command=Vector2(0.,-1.)
-	await ticks(46)
-	expect(world.campaign.state.tutorial==1,"actual movement completes suit walk check")
-	world.runner.request_jump()
-	await ticks(28)
-	expect(world.campaign.state.tutorial==2,"actual jump completes suit check")
-	world.runner.command=Vector2.ZERO
+	await complete_training(world)
 	await use(world,SESSION.SAFEHOUSE)
 	await check_results(1)
 
@@ -163,12 +175,8 @@ func run() -> void:
 	expect(loaded.collect(&"fixture") and not loaded.collect(&"fixture") and loaded.upgrade() and loaded.maximum_integrity()==140,"unique exploration claim and resource spend")
 	var original:=FileAccess.get_file_as_bytes(path)
 	world=await start(1,true)
-	expect(not world.save_enabled and world.campaign.state.tutorial==0,"replay isolated and mission reset")
-	world.runner.command=Vector2(0.,-1.)
-	await ticks(46)
-	world.runner.request_jump()
-	await ticks(27)
-	world.runner.command=Vector2.ZERO
+	expect(not world.save_enabled and world.campaign.state.tutorial_checks==0,"replay isolated and mission reset")
+	await complete_training(world)
 	await use(world,SESSION.SAFEHOUSE)
 	await ticks(4)
 	expect(shell.world==null and original==FileAccess.get_file_as_bytes(path),"full replay writes no save or XP")

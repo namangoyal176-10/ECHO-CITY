@@ -204,7 +204,7 @@ func interact()->bool:
 	return true
 
 func licensed(id:StringName)->bool:
-	return practice or city.campaign==null or city.campaign.state.vehicle_available(id)
+	return practice or city.free_roam or city.campaign==null or city.campaign.state.vehicle_available(id)
 
 func enter(ride:CharacterBody3D)->void:
 	current=ride

@@ -113,6 +113,7 @@ func install_support_hand(skeleton: Skeleton3D) -> void:
 	support_hand.set_pole_node(0,support_hand.get_path_to(support_pole))
 
 func update_weapon_mount() -> void:
+	if not is_inside_tree() or not hand.is_inside_tree(): return
 	var heading:=suit.global_basis.orthonormalized().z
 	if aiming: heading=Vector3.FORWARD.rotated(Vector3.RIGHT,pitch).rotated(Vector3.UP,yaw)
 	var hold:=Basis.looking_at(heading)

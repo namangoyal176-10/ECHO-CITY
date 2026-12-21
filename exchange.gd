@@ -8,6 +8,7 @@ var launch_options: Dictionary = {}
 var campaign
 var save_path := "user://phase-one.cfg"
 var launch_zone := &""
+var free_roam := false
 
 const RUNNER=preload("res://characters/raven.gd")
 const NAV=preload("res://enemies/patrol_navigation.gd")
@@ -173,12 +174,26 @@ func _ready() -> void:
 	capture_city="--city-review" in args
 	capture_expanse="--expanse-review" in args
 	capture_mode="--review-capture" in args or capture_city or capture_expanse
-	save_path=str(launch_options.get("path",SAVE.PATH))
+	var profile_path:=str(launch_options.get("path",SAVE.PATH))
+	free_roam=mode=="free"
+	save_path=roaming_path(profile_path) if free_roam else profile_path
 	save_enabled=not (smoke or capture_mode or practice or vehicle_practice or launch_options.get("replay",false))
 	config=save.read(save_path) if save_enabled or not launch_options.is_empty() else ConfigFile.new()
+	if free_roam:
+		var source:=save.read(profile_path)
+		for section in ["Player","Audio"]:
+			if not source.has_section(section): continue
+			for key in source.get_section_keys(section):
+				if not config.has_section_key(section,key): config.set_value(section,key,source.get_value(section,key))
 	if mode in ["story","free"]:
 		campaign=CAMPAIGN.new()
 		campaign.install(self,launch_options)
+		if free_roam:
+			# Carry suit capacity and the selected cosmetic into Roam without lending its rewards back.
+			var profile_state:=CAMPAIGN.PROGRESS.new()
+			profile_state.load_from(save.read(profile_path),profile_path==SAVE.PATH)
+			campaign.state.suit_tier=maxi(campaign.state.suit_tier,profile_state.suit_tier)
+			campaign.state.equipped_finish=profile_state.equipped_finish
 		integrity=maximum_integrity()
 	choices={
 		&"Music":float(config.get_value("Audio","Music",.55)),
@@ -210,7 +225,7 @@ func _ready() -> void:
 	for bus in [&"Music",&"Ambience",&"Effects"]: audio.volume(bus,choices[bus])
 	hud=HUD.new()
 	add_child(hud)
-	hud.settings(choices,not launch_options.is_empty())
+	hud.settings(choices,not launch_options.is_empty(),campaign!=null and campaign.id==1)
 	hud.health.max_value=maximum_integrity()
 	hud.action_requested.connect(request_action)
 	hud.option_changed.connect(set_option)
@@ -267,7 +282,11 @@ func _ready() -> void:
 	checkpoint_reached=bool(config.get_value("Exploration","UplinkCheckpoint",false))
 	if blackout.phase>=BLACKOUT.Phase.SENTINEL:
 		unlock_armory(int(config.get_value("Progress","EquippedWeapon",0)))
-	pickup.visible=not practice and blackout.phase==BLACKOUT.Phase.ARMORY
+	pickup.visible=not practice and not free_roam and blackout.phase==BLACKOUT.Phase.ARMORY
+	if free_roam:
+		unlock_armory()
+		armory.practice_refill()
+		inventory.reward()
 	if practice:
 		unlock_armory()
 		armory.practice_refill()
@@ -277,12 +296,19 @@ func _ready() -> void:
 	if mission.phase>=MISSION.Phase.DISRUPT: cache_visual.visible=false
 	if campaign!=null and campaign.id==1:
 		hud.flash("VALE / 2087. NEXUS owns the grid. If you can hear this, find my beacon.")
-		if campaign.state.tutorial<2:
-			block(Vector3(0.,.16,8.35),Vector3(2.,.32,.34),"conduit",true)
-			block(Vector3(0.,.328,8.35),Vector3(1.96,.027,.31),"cyan")
+		campaign.setup_training()
 	if not runner.automated and DisplayServer.get_name()!="headless" and not OS.has_feature("mobile"):
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	if capture_mode: capture_review.call_deferred()
+
+static func roaming_path(profile: String) -> String:
+	return profile.get_base_dir().path_join("roam-"+profile.get_file())
+
+func story_active(level: int) -> bool:
+	return not free_roam and (campaign==null or campaign.id==level)
+
+func pulse_reserve() -> int:
+	return INVENTORY.MAX_CELLS if free_roam or mission.phase==MISSION.Phase.COMPLETE else 3
 
 func write_progress() -> Error:
 	return save.write(config,save_path) if save_enabled else OK
@@ -305,6 +331,9 @@ func set_option(option: StringName,value: float) -> void:
 	if save_enabled: write_progress()
 
 func request_action(action: StringName) -> void:
+	if action==&"skip_tutorial":
+		if campaign!=null and campaign.id==1: campaign.finish()
+		return
 	if action==&"menu":
 		menu_requested.emit()
 		return
@@ -386,6 +415,7 @@ func toggle_city_map() -> void:
 	if hud.panel.visible: return
 	var opened:bool=not hud.city_map.large
 	hud.city_map.set_mode(opened)
+	if opened and campaign!=null: campaign.note_map()
 	if opened: audio.update_motor(0.,0.,false)
 	runner.command=Vector2.ZERO
 	runner.touch_move=-1
@@ -444,7 +474,7 @@ func interact_wide(at:Vector3)->void:
 		&"reward":
 			armory.refill()
 			integrity=maximum_integrity()
-			inventory.pulse_cells=INVENTORY.MAX_CELLS if mission.phase==MISSION.Phase.COMPLETE else 3
+			inventory.pulse_cells=pulse_reserve()
 			hud.flash("Reserve recovered · integrity, ammunition and suit energy restored")
 	audio.play_at(&"reward",at)
 	save_wide()
@@ -483,7 +513,7 @@ func update_city(dt:float) -> void:
 	for id in streamer.active:
 		var section:Node3D=streamer.active[id]
 		if id==&"residential" and section.barrier!=null:
-			var unlocked:=city_progress.home>=2
+			var unlocked:=free_roam or city_progress.home>=2
 			section.barrier.visible=not unlocked
 			section.barrier.collision_layer=0 if unlocked else 1
 		if zone!=id: continue
@@ -540,6 +570,7 @@ func interact_city(at:Vector3) -> bool:
 		var checkpoint: Vector3=CITY_PROGRESS.CHECKPOINTS[zone]+Vector3.UP*.60
 		if ((zone==&"market" and campaign.id!=4) or (zone==&"residential" and campaign.id!=5)) and at.distance_to(checkpoint)>=1.28:
 			return false
+	if free_roam and at.distance_to(CITY_PROGRESS.CHECKPOINTS[zone]+Vector3.UP*.60)>=1.28: return false
 	var result:=city_progress.use(zone,at)
 	if result==&"": return false
 	match result:
@@ -553,7 +584,7 @@ func interact_city(at:Vector3) -> bool:
 		&"reward":
 			armory.refill()
 			integrity=maximum_integrity()
-			inventory.pulse_cells=INVENTORY.MAX_CELLS if mission.phase==MISSION.Phase.COMPLETE else 3
+			inventory.pulse_cells=pulse_reserve()
 			hud.flash("A voice answers from inside the shelter. Take the reserve cell to Vale." if campaign!=null and campaign.id==5 else "Supplies replenished · upgrade part secured (%d)" % city_progress.tech)
 	audio.play_at(&"reward",runner.position)
 	save_city()
@@ -568,7 +599,7 @@ func unlock_armory(preferred := 0) -> void:
 	# milestone continue to own them, and an invalid slot falls back to ECHO-X1.
 	armory.issue(7,preferred)
 	runner.armed=true
-	if blackout.phase==BLACKOUT.Phase.SENTINEL and not practice: spawn_sentinel()
+	if blackout.phase==BLACKOUT.Phase.SENTINEL and not practice and story_active(3): spawn_sentinel()
 
 func active_robot(robot:Node3D) -> bool:
 	if not is_instance_valid(robot) or robot.defeated or not robot.is_inside_tree() or robot.process_mode==Node.PROCESS_MODE_DISABLED: return false
@@ -645,8 +676,9 @@ func use_field_cell() -> void:
 func map_goal() -> Vector3:
 	if practice: return Vector3.ZERO
 	if campaign!=null and campaign.id>0 and not signal_trace.tracked: return campaign.goal()
-	if signal_trace.tracked and signal_trace.goal()!=Vector3.ZERO: return signal_trace.goal()
+	if signal_trace.tracked and signal_trace.stage>0 and signal_trace.goal()!=Vector3.ZERO: return signal_trace.goal()
 	if is_instance_valid(fleet) and fleet.route_goal()!=Vector3.ZERO: return fleet.route_goal()
+	if free_roam and CITY.AREAS.has(zone): return Vector3.ZERO
 	if not CITY.AREAS.has(zone):
 		var hub:=wide_state.hub_at(runner.position)
 		if hub==&"": return Vector3.ZERO
@@ -721,7 +753,7 @@ func interact_district(at: Vector3) -> bool:
 		found_supply=true
 		if campaign!=null and campaign.state.collect(&"exchange_supply"): campaign.persist()
 		armory.refill()
-		inventory.pulse_cells=INVENTORY.MAX_CELLS if mission.phase==MISSION.Phase.COMPLETE else 3
+		inventory.pulse_cells=pulse_reserve()
 		hud.flash("Maintenance cache recovered · pulse cells and energy reserves refilled")
 	elif at.distance_to(DISTRICT.UPLINK)<1.45 and (not checkpoint_reached or city_progress.checkpoint!=&"relay" or wide_state.checkpoint!=&""):
 		checkpoint_reached=true
@@ -817,9 +849,6 @@ func interact() -> void:
 		return
 	if fleet.interact(): return
 	if campaign!=null and campaign.use(at): return
-	if campaign!=null and campaign.id==1:
-		interact_district(at)
-		return
 	var recovered:=signal_trace.use(at)
 	if not recovered.is_empty():
 		save_trace()
@@ -832,7 +861,7 @@ func interact() -> void:
 	if zone!=&"relay":
 		interact_city(at)
 		return
-	if mission.phase==MISSION.Phase.COMPLETE and (campaign==null or campaign.id in [0,3]):
+	if mission.phase==MISSION.Phase.COMPLETE and story_active(3):
 		var before:=blackout.phase
 		if blackout.use(runner.global_position+Vector3.UP*.60):
 			if before==BLACKOUT.Phase.ARMORY:
@@ -853,12 +882,13 @@ func interact() -> void:
 			inventory.reward()
 			hud.flash("Safe uplink  /  energy supplies replenished")
 			return
-	if inventory.pulse_cells==0 and runner.global_position.distance_to(MISSION.OUTSIDE)<1.75:
-		inventory.pulse_cells=INVENTORY.MAX_CELLS if mission.phase==MISSION.Phase.COMPLETE else 3
+	if (inventory.pulse_cells==0 or free_roam) and runner.global_position.distance_to(MISSION.OUTSIDE)<1.75:
+		inventory.pulse_cells=pulse_reserve()
 		hud.flash("Uplink reserve restored your pulse cells.")
 		audio.play_at(&"reward",runner.global_position)
 		return
-	if mission.prompt(at).is_empty() and interact_district(at): return
+	if (not story_active(2) or mission.prompt(at).is_empty()) and interact_district(at): return
+	if not story_active(2): return
 	match mission.use(at):
 		&"dispatch":
 			record_progress()
@@ -878,6 +908,7 @@ func interact() -> void:
 			audio.play_at(&"reward",runner.global_position)
 
 func fire() -> bool:
+	if campaign!=null and campaign.try_training_pulse(): return true
 	if pulse_cooldown>0. or inventory.pulse_cells<=0: return false
 	var receiver:=sentinel if sentinel!=null and not sentinel.defeated and (practice or blackout.phase==BLACKOUT.Phase.SENTINEL) else guard
 	if not CITY.AREAS.has(zone):
@@ -902,7 +933,7 @@ func fire() -> bool:
 	emitter.flash(start,target)
 	audio.play_at(&"pulse",start)
 	var before:=mission.phase
-	if not practice and zone==&"relay": mission.pulse_confirmed()
+	if not practice and story_active(2) and zone==&"relay": mission.pulse_confirmed()
 	if before!=mission.phase: record_progress()
 	return true
 
@@ -936,7 +967,7 @@ func hit_player() -> void:
 	if integrity==0:
 		recover_player("Recovered at the safehouse" if checkpoint_reached else "Recovered at the Exchange entrance")
 		integrity=maximum_integrity()
-		inventory.pulse_cells=INVENTORY.MAX_CELLS if mission.phase==MISSION.Phase.COMPLETE else 3
+		inventory.pulse_cells=pulse_reserve()
 
 func step_door(door: AnimatableBody3D, dt: float, was_open: bool) -> bool:
 	var offset: Vector3=runner.global_position-door.global_position
@@ -990,6 +1021,11 @@ func _physics_process(dt: float) -> void:
 		map_overlay.waypoint=wide_state.waypoint
 		map_overlay.visits=wide_state.visited
 		map_overlay.chunk_side=wide.chunk_size
+		map_overlay.unavailable={"Lantern Shelter":not free_roam and city_progress.home<2, "Maintenance Store":not found_dispatch}
+		if not practice:
+			for key in fleet.traffic:
+				var ride:CharacterBody3D=fleet.traffic[key]
+				map_overlay.vehicles[key]={"position":ride.position,"available":fleet.licensed(key),"name":ride.tuning.name}
 		map_overlay.visible=not hud.panel.visible
 		map_overlay.queue_redraw()
 		if not CITY.AREAS.has(zone):
@@ -1002,8 +1038,11 @@ func _physics_process(dt: float) -> void:
 		elif zone!=&"relay": hud.objective.text=city_progress.objective(zone)
 		if not practice and signal_trace.tracked:
 			hud.objective.text=SIGNAL_TRACE.TEXT[signal_trace.stage]
+		if free_roam and CITY.AREAS.has(zone) and not signal_trace.tracked:
+			hud.objective.text="FREE ROAM  /  "+CITY.NAMES[zone]
 		if campaign!=null and campaign.id>0 and not signal_trace.tracked:
 			hud.objective.text="LEVEL %02d  /  %s" % [campaign.id,campaign.heading()]
+		if campaign!=null and campaign.id==1: campaign.draw_marker()
 		var destination:=map_goal()
 		if destination!=Vector3.ZERO and not practice:
 			hud.objective.text+="  [%d m]" % roundi(runner.position.distance_to(destination))
@@ -1025,8 +1064,8 @@ func _physics_process(dt: float) -> void:
 		if pulse_cooldown>0.: hud.weapon.text+="   ·   PULSE %.1fs" % pulse_cooldown
 		if signal_trace.cells>0 and not practice: hud.weapon.text+="   ·   CELL ×%d" % signal_trace.cells
 		var at:Vector3=runner.global_position+Vector3.UP*.6
-		var text_now:=mission.prompt(at) if not practice else ""
-		if mission.phase==MISSION.Phase.COMPLETE:
+		var text_now:=mission.prompt(at) if not practice and story_active(2) else ""
+		if story_active(3) and mission.phase==MISSION.Phase.COMPLETE:
 			text_now=blackout.prompt(runner.global_position+Vector3.UP*.60)
 		if text_now.is_empty(): text_now=district_prompt(at)
 		if text_now.is_empty() and inventory.pulse_cells==0 and runner.global_position.distance_to(MISSION.OUTSIDE)<1.75:
@@ -1034,10 +1073,13 @@ func _physics_process(dt: float) -> void:
 		if not CITY.AREAS.has(zone):
 			text_now=wide_state.prompt(at)
 			if text_now.is_empty() and wide.field_near(at)!=&"": text_now="Recover field supplies"
-		elif zone!=&"relay": text_now=city_progress.prompt(zone,at)
+		elif zone!=&"relay":
+			var checkpoint: Vector3=CITY_PROGRESS.CHECKPOINTS[zone]+Vector3.UP*.60
+			var relevant:=story_active(4) if zone==&"market" else story_active(5)
+			text_now=city_progress.prompt(zone,at) if relevant or at.distance_to(checkpoint)<1.28 else ""
 		if campaign!=null and campaign.id>0:
 			var story_prompt: String=campaign.prompt(at)
-			if campaign.id==1 or campaign.puzzle_active() or not story_prompt.is_empty(): text_now=story_prompt
+			if not story_prompt.is_empty(): text_now=story_prompt
 		var discovery:=signal_trace.prompt(at)
 		if not practice and not discovery.is_empty(): text_now=discovery
 		if not practice:
@@ -1170,7 +1212,7 @@ func test_district() -> void:
 			var space:=get_world_3d().direct_space_state
 			var blocked:=0
 			for lane in [
-				[Vector3(0,1,17),Vector3(0,1,21)],
+				[Vector3(-2.75,1,17),Vector3(-2.75,1,21)],
 				[Vector3(0,1,-17),Vector3(0,1,-21)],
 				[Vector3(-7,1,9),Vector3(-10,1,9)],
 				[Vector3(7.9,1,9),Vector3(10,1,9)],
@@ -1178,7 +1220,8 @@ func test_district() -> void:
 				[Vector3(11,1,-1.),Vector3(11,1,1.)],
 			]:
 				if not space.intersect_ray(PhysicsRayQueryParameters3D.create(lane[0],lane[1],1)).is_empty(): blocked+=1
-			if blocked!=6 or DISTRICT.outside(inside) or not pickup.visible or choose_weapon(1) or armory.equipped:
+			var crossing:=PhysicsRayQueryParameters3D.create(Vector3(2.85,1,17),Vector3(2.85,1,21),1)
+			if blocked!=6 or not space.intersect_ray(crossing).is_empty() or DISTRICT.outside(inside) or not pickup.visible or choose_weapon(1) or armory.equipped:
 				district_failure("perimeter or locked loadout")
 				return
 			runner.position=Vector3(0,.05,5.58)

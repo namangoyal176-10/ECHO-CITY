@@ -18,7 +18,7 @@ var use_threads:=true
 func install(world: Node3D) -> void:
 	city=world
 	use_threads=DisplayServer.get_name()!="headless"
-	city.block(Vector3(3.25,-.13,19.25),Vector3(4.05,.26,2.5),"road",true,self)
+	city.block(Vector3(2.85,-.13,19.25),Vector3(6.40,.26,2.5),"road",true,self)
 	city.block(Vector3(-12.0,-.13,6.11),Vector3(8.4,.26,4.05),"pave",true,self)
 	for z in [4.1,8.1]:
 		city.block(Vector3(-12.,1.55,z),Vector3(8.25,3.1,.19),"plaster",true,self)

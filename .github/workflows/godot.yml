@@ -51,3 +51,7 @@ jobs:
           done
           grep -q 'PHASE4_CAMPAIGN completed=true' "$RUNNER_TEMP/campaign.log"
           grep -q 'PHASE4_COLLISIONS completed=true' "$RUNNER_TEMP/collision.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 36000 --script res://tools/open_world_regression.gd 2>&1 | tee "$RUNNER_TEMP/open-world.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/open-world.log"; then exit 1; fi
+          grep -q 'PHASE4B_WORLD completed=true' "$RUNNER_TEMP/open-world.log"
+          grep -q 'PHASE4B_TRANSITIONS completed=true' "$RUNNER_TEMP/open-world.log"

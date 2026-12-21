@@ -34,6 +34,7 @@ func launch(mode: String, level: int, start: bool, replay: bool) -> void:
 func drop_world() -> void:
 	if not is_instance_valid(world): return
 	world.audio.update_motor(0.,0.,false)
+	if world.save_enabled and world.mounted(): world.fleet.save_state()
 	remove_child(world)
 	world.queue_free()
 	world = null

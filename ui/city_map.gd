@@ -19,11 +19,20 @@ var dragging:=false
 var travel:=0.
 var zoom_in:Button
 var zoom_out:Button
+var clear_pin:Button
+var vehicles:Dictionary={}
+var unavailable:Dictionary={}
+var captions:Array[Dictionary]=[]
+const SAFEHOUSES := {"Relay Safehouse":Vector2(0.,5.6),"Market Station":Vector2(3.1,37.2),"Lantern Station":Vector2(-35.,14.)}
+const BUILDINGS := {"Relay Exchange":Vector2(0.,-5.),"Dispatch Depot":Vector2(16.,40.),"Lantern Apartment":Vector2(-49.65,19.2),"Lantern Shelter":Vector2(-46.6,14.4),"Maintenance Store":Vector2(12.55,-3.1)}
+const ACCESS := {"Meridian crossing":Vector2(2.85,19.),"Floodline culvert":Vector2(-40.,345.),"Lantern foot link":Vector2(-34.,73.)}
 
 func _ready()->void:
 	clip_contents=true
 	zoom_in=make_zoom_button("+",1.28,-49.)
 	zoom_out=make_zoom_button("−",1./1.28,-87.)
+	clear_pin=make_zoom_button("×",0.,-125.)
+	clear_pin.tooltip_text="Clear custom pin"
 	set_mode(false)
 
 func make_zoom_button(caption:String,factor:float,x:float)->Button:
@@ -36,7 +45,9 @@ func make_zoom_button(caption:String,factor:float,x:float)->Button:
 	button.offset_bottom=31.
 	button.anchor_bottom=0.
 	button.focus_mode=Control.FOCUS_NONE
-	button.pressed.connect(func(): magnify(factor,size*.5))
+	button.pressed.connect(func():
+		if factor>0.: magnify(factor,size*.5)
+		else: waypoint_changed.emit(Vector2.INF))
 	add_child(button)
 	return button
 
@@ -60,10 +71,11 @@ func set_mode(expanded:bool)->void:
 	if zoom_in!=null:
 		zoom_in.visible=large
 		zoom_out.visible=large
+		clear_pin.visible=large
 	queue_redraw()
 
 func viewport_region()->Rect2:
-	return Rect2(Vector2(6,34),size-Vector2(12,60))
+	return Rect2(Vector2(6,34),size-Vector2(12,79 if large else 46))
 
 func units()->float:
 	return minf(viewport_region().size.x/1065.,viewport_region().size.y/1100.)*zoom if large else 1.34
@@ -143,14 +155,31 @@ func road(from:Vector2,to:Vector2,tint:Color,width:float)->void:
 		if hit is Vector2 and not points.has(hit): points.append(hit)
 	if points.size()>=2: draw_line(points[0],points[1],tint,width,true)
 
-func marker(point:Vector2,caption:String,tint:Color,radius:float)->void:
+func marker(point:Vector2,caption:String,tint:Color,radius:float,priority:=0)->void:
 	var at:=project_point(point)
 	if not viewport_region().grow(-2.).has_point(at): return
 	draw_circle(at,radius,tint)
-	if large and not caption.is_empty() and at.x<size.x-110.:
-		draw_string(ThemeDB.fallback_font,at+Vector2(5,-5),caption,HORIZONTAL_ALIGNMENT_LEFT,-1.,12,tint)
+	if large and not caption.is_empty(): captions.append({"at":at,"text":caption,"tint":tint,"priority":priority})
+
+func draw_captions()->void:
+	captions.sort_custom(func(a:Dictionary,b:Dictionary): return a.priority>b.priority)
+	var occupied:Array[Rect2]=[]
+	var area:=viewport_region()
+	var font:=ThemeDB.fallback_font
+	for item in captions:
+		var length:=font.get_string_size(item.text,HORIZONTAL_ALIGNMENT_LEFT,-1.,12).x
+		var at:Vector2=item.at
+		for delta in [Vector2(6.,-5.), Vector2(-length-6.,-5.), Vector2(6.,15.), Vector2(-length-6.,15.)]:
+			var origin:Vector2=at+delta
+			var box:=Rect2(origin-Vector2(3,12),Vector2(length+6.,15.))
+			if not area.encloses(box) or occupied.any(func(other:Rect2): return other.intersects(box)): continue
+			draw_rect(box,Color("#12202bea"))
+			draw_string(font,origin,item.text,HORIZONTAL_ALIGNMENT_LEFT,-1.,12,item.tint)
+			occupied.append(box)
+			break
 
 func _draw()->void:
+	captions.clear()
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#101b29f4"))
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#40868e"),false,1.3)
 	var title: String="CITY MAP" if large else MAP.NAMES.get(zone,WIDE.DISTRICTS.get(zone,"Transit Link"))
@@ -166,8 +195,7 @@ func _draw()->void:
 		var known:bool=(discovered & flags[id])!=0
 		map_rect(MAP.AREAS[id],Color("#304652") if known else Color("#22343e"))
 		map_rect(MAP.AREAS[id],Color("#54848b"),true)
-		if zoom>=2. or not large:
-			marker(MAP.AREAS[id].get_center(),MAP.NAMES[id],Color("#d4bda4"),1.2)
+		marker(MAP.AREAS[id].get_center(),MAP.NAMES[id],Color("#d4bda4"),1.2,3)
 	for line in MAP.ROADS:
 		for index in range(line.size()-1):
 			road(line[index],line[index+1],Color("#65818b"),2.)
@@ -177,8 +205,22 @@ func _draw()->void:
 	for z in [137.,329.,521.]:
 		road(Vector2(WIDE.BOUNDS.position.x,z),Vector2(WIDE.BOUNDS.end.x,z),Color("#638088"),2.)
 	road(Vector2(-34.,38.),Vector2(-34.,137.),Color("#668b8e"),1.95)
-	for point in MAP.POINTS:
-		if zoom>=2. or not large: marker(MAP.POINTS[point],point,Color("#ffce91"),2.)
+	var local_detail:=zoom>=2. or not large
+	for point in SAFEHOUSES:
+		marker(SAFEHOUSES[point],point if local_detail else "",Color("#8ee9b6"),2.8,3)
+	for point in BUILDINGS:
+		var locked: bool=unavailable.get(point,false)
+		marker(BUILDINGS[point],(point+" · Story lock" if locked else point) if local_detail else "",Color("#f18b9a") if locked else Color("#ffce91"),2.5,2)
+	for point in ACCESS:
+		marker(ACCESS[point],point if local_detail or point=="Floodline culvert" else "",Color("#9bd9e8"),2.,2)
+	road(Vector2(-40.,346.),Vector2(-40.,382.),Color("#6ab8be"),2.)
+	for vehicle in vehicles:
+		var entry: Dictionary=vehicles[vehicle]
+		var at: Vector3=entry.position
+		marker(Vector2(at.x,at.z),entry.name if local_detail else "",Color("#deb1ff") if entry.available else Color("#f18b9a"),3.1,4)
+	if large and zoom>=2.8:
+		for name in MAP.FUTURE:
+			marker(MAP.FUTURE[name],name+" · Closed",Color("#a299a4"),2.,1)
 	for id in WIDE.HUBS:
 		var site:Dictionary=WIDE.HUBS[id]
 		var at:Vector3=site.door
@@ -191,12 +233,21 @@ func _draw()->void:
 		marker(Vector2(-220,426),"FLOODLINE",Color("#a8c5ce"),1.4)
 		marker(Vector2(70,632),"GLASSLINE CORRIDOR",Color("#a8c5ce"),1.4)
 		marker(Vector2(-91,859),"ASHWOOD OUTSKIRTS",Color("#a8c5ce"),1.4)
-	if goal!=Vector3.ZERO: marker(Vector2(goal.x,goal.z),"Objective",Color("#f2bf76"),4.)
+	if goal!=Vector3.ZERO: marker(Vector2(goal.x,goal.z),"Objective",Color("#f2bf76"),4.,6)
 	if waypoint.is_finite():
 		var pin_distance:=roundi(Vector2(player.x,player.z).distance_to(waypoint))
-		marker(waypoint,"Pin · %d m" % pin_distance,Color("#b8a7fa"),4.8)
+		marker(waypoint,"Pin · %d m" % pin_distance,Color("#b8a7fa"),4.8,7)
+	draw_captions()
 	var here:=project_point(Vector2(player.x,player.z))
 	if viewport_region().has_point(here):
 		var forward:=Vector2(-sin(heading),cos(heading))
 		draw_colored_polygon(PackedVector2Array([here+forward*8.,here+forward.rotated(2.4)*5.5,here+forward.rotated(-2.4)*5.5]),Color("#5bf8de"))
-	if large: draw_string(ThemeDB.fallback_font,Vector2(12,size.y-8.),"Drag to pan · Scroll or +/− to zoom · Click to pin · Right-click to clear",HORIZONTAL_ALIGNMENT_LEFT,-1.,13,Color("#cee4ef"))
+	if large:
+		var font:=ThemeDB.fallback_font
+		var legend:=[["Safehouse","#8ee9b6"],["Building","#ffce91"],["Vehicle","#deb1ff"],["Story lock","#f18b9a"],["Closed / unfinished","#a299a4"]]
+		var x:=13.
+		for entry in legend:
+			draw_circle(Vector2(x+3.,size.y-28.),3.,Color(entry[1]))
+			draw_string(font,Vector2(x+11.,size.y-24.),entry[0],HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#cee4ef"))
+			x+=font.get_string_size(entry[0],HORIZONTAL_ALIGNMENT_LEFT,-1.,12).x+25.
+		draw_string(font,Vector2(12,size.y-8.),"Drag to pan · Scroll or +/− to zoom · Click or tap to pin · × clears",HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#cee4ef"))

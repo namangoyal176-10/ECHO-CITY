@@ -16,7 +16,7 @@ const FUTURE := {
 	"NEXUS HQ":Vector2(0,-19), "Dead Zone":Vector2(-47,0),
 }
 const ROADS := [
-	[Vector2(0,-18),Vector2(0,15),Vector2(3.25,19),Vector2(3.25,71)],
+	[Vector2(0,-18),Vector2(0,15),Vector2(2.85,19),Vector2(3.25,71)],
 	[Vector2(24,32),Vector2(-34,32),Vector2(-34,6),Vector2(-8,6)],
 	[Vector2(-14,51),Vector2(23,51)],
 	[Vector2(-57,16),Vector2(-18,16)],
