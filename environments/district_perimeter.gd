@@ -1,5 +1,6 @@
 extends RefCounted
 
+const TRAINING=preload("res://environments/training_perimeter.gd")
 const UPLINK := Vector3(0.0, .05, 5.6)
 const ROOF_RELAY := Vector3(-1.55, 4.38, -10.8)
 const SUPPLY_GATE := Vector3(12.55, .65, -3.1)
@@ -14,12 +15,15 @@ const PORTALS := {
 static func outside(at: Vector3) -> bool:
 	return at.y < -1.20 or not MAP_AREA.has_point(Vector2(at.x, at.z))
 
-static func build(city) -> AnimatableBody3D:
+static func build(city, arena: bool) -> AnimatableBody3D:
 	# Continuous visible façade backs close the gaps behind the modular street buildings.
 	city.block(Vector3(-8.48,2.0,-7.38),Vector3(.38,4.,22.78),"plaster",true)
 	city.block(Vector3(-8.48,2.0,13.44),Vector3(.38,4.,10.70),"plaster",true)
-	city.marker("LANTERN COURT",Vector3(-8.20,2.90,6.12),Color("#f5b180"),25,PI*.5)
-	build_meridian_crossing(city)
+	if arena:
+		TRAINING.build(city)
+	else:
+		city.marker("LANTERN COURT",Vector3(-8.20,2.90,6.12),Color("#f5b180"),25,PI*.5)
+		build_meridian_crossing(city)
 	city.block(Vector3(8.52,2.0,9.66),Vector3(.38,4.,18.55),"plaster",true)
 	city.block(Vector3(8.52,2.0,-11.96),Vector3(.38,4.,13.18),"plaster",true)
 	for z in [-5.55,.42]:

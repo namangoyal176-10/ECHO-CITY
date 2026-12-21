@@ -5,7 +5,6 @@ const MAP=preload("res://world/city_layout.gd")
 
 func prepare(owner_city:Node3D) -> void:
 	setup(owner_city,Rect2(10,40,12,11))
-	deck(MAP.MARKET)
 	road_overlay(Rect2(-.55,19,7.8,53.),.014)
 	road_overlay(Rect2(-16,29.6,40.,4.80),.019)
 	road_overlay(Rect2(-14,49.1,37.9,4.55),.017)

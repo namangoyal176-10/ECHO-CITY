@@ -65,6 +65,10 @@ func build_hub(id:StringName)->void:
 
 func update(at:Vector3,dt:float,travel:=Vector3.ZERO)->void:
 	var tick_started:=Time.get_ticks_usec()
+	tick_left-=dt
+	if tick_left<=0.:
+		tick_left=.11
+		refresh(at,travel)
 	if staged!=null:
 		var begin:=Time.get_ticks_usec()
 		if staged.step_build():
@@ -76,10 +80,6 @@ func update(at:Vector3,dt:float,travel:=Vector3.ZERO)->void:
 			first_requested.erase(key)
 			staged=null
 		build_peak_ms=maxf(build_peak_ms,(Time.get_ticks_usec()-begin)/1000.)
-	tick_left-=dt
-	if tick_left<=0.:
-		tick_left=.11
-		refresh(at,travel)
 	if staged==null and not desired.is_empty() and current.size()<ACTIVE_LIMIT and prepare_palette():
 		for key in desired:
 			if current.has(key): continue
@@ -118,8 +118,12 @@ func refresh(at:Vector3,travel:Vector3)->void:
 			if not progress.visited.has(visit):
 				progress.visited[visit]=true
 				visits_dirty=true
+	if staged!=null and staged.cell not in desired:
+		remove_child(staged)
+		staged.queue_free()
+		staged=null
 	for key in first_requested.keys():
-		if key not in desired and (staged==null or staged.cell!=key): first_requested.erase(key)
+		if key not in desired: first_requested.erase(key)
 	for key in desired:
 		if not current.has(key) and not first_requested.has(key): first_requested[key]=Time.get_ticks_usec()
 	for key in current.keys():

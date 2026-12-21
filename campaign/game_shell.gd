@@ -11,8 +11,9 @@ var profile := SAVE.PATH
 
 func _ready() -> void:
 	var args:=OS.get_cmdline_user_args()
-	var arena:bool="--enemy-practice" in args
-	if not args.is_empty() and not arena:
+	var practice_modes:={"--enemy-practice":"enemy","--practice":"combat","--vehicle-practice":"vehicle"}
+	var training: String=practice_modes.get(args[0],"") if args.size()==1 else ""
+	if not args.is_empty() and training.is_empty():
 		world = WORLD.instantiate()
 		add_child(world)
 		return
@@ -20,7 +21,7 @@ func _ready() -> void:
 	menu = MENU.new()
 	add_child(menu)
 	menu.open(self)
-	if arena: play("enemy",0,true,false)
+	if not training.is_empty(): play(training,0,true,false)
 
 func play(mode: String, level: int, start: bool, replay: bool) -> void:
 	launch.call_deferred(mode,level,start,replay)
@@ -31,6 +32,7 @@ func launch(mode: String, level: int, start: bool, replay: bool) -> void:
 	world.launch_options = {"mode":mode,"path":profile,"level":level,"start":start,"replay":replay}
 	world.mission_finished.connect(finish,CONNECT_DEFERRED)
 	world.menu_requested.connect(return_to_menu)
+	world.roam_requested.connect(play.bind("free",0,false,false))
 	add_child(world)
 	menu.hide()
 

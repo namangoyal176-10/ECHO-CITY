@@ -11,6 +11,10 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 7B · Practice boundaries and world streaming
+
+Enemy and Weapons Practice use an enclosed Relay range. **F2 → Return to Free Roam** opens the full city from any practice mode. Story, Free Roam and Vehicle Practice use the same public roads and bridges. See the [Phase 7B report](docs/PHASE_7B.md) for the root cause, traversal results and signed upgrade details.
+
 ## Phase 7 · Live robot combat
 
 Open **Practice Mode → Robot Encounters**. **T** cycles Sentinel, Watcher, Mixed Patrol and Guardian. **F2** opens the encounter selector, difficulty and reset controls. The arena includes live enemy damage, all three weapons, Suit Pulse, Shield, Dodge and Echo Vision, with an isolated session. Normal campaign difficulty is saved through **Settings → Combat difficulty**. See the [Phase 7 report](docs/PHASE_7.md) for the reproduced defects, launch command and verification.

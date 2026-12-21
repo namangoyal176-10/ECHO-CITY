@@ -132,7 +132,7 @@ func show_page(page: String) -> void:
 		"suit": show_suit()
 		"practice":
 			begin("Practice Mode","ISOLATED TRAINING")
-			line(content,"Training sessions use a fresh copy of the range. Campaign saves and unlocks are kept separate.")
+			line(content,"Weapons Range and Robot Encounters use the enclosed Relay training grounds. Vehicle Practice opens the city roads. Each session uses isolated progress.")
 			for mode in ["combat","enemy","vehicle"]:
 				action(content,{"combat":"Weapons Range","enemy":"Robot Encounters","vehicle":"Vehicle Practice"}[mode],shell.play.bind(mode,0,false,false))
 		"settings": show_settings()

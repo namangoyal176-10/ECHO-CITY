@@ -23,11 +23,18 @@ func install(world: Node3D) -> void:
 	for z in [4.1,8.1]:
 		city.block(Vector3(-12.,1.55,z),Vector3(8.25,3.1,.19),"plaster",true,self)
 
+	# Traversal decks belong to the world and survive a district scene load or unload.
+	for patch: Rect2 in [LAYOUT.MARKET,Rect2(-60,0,10,40),Rect2(-43,0,27,40),
+			Rect2(-50,0,7,7.4),Rect2(-50,14.4,7,25.6)]:
+		var center:=patch.get_center()
+		city.block(Vector3(center.x,-.15,center.y),Vector3(patch.size.x,.30,patch.size.y),"pave",true,self)
+
 func ready_at(id: StringName, position_on_ground: Vector3) -> void:
 	if not LAYOUT.SCENES.has(id) or active.has(id): return
 	if not assembling.has(id):
 		var path:String=LAYOUT.SCENES[id]
 		var packed:PackedScene=ResourceLoader.load_threaded_get(path) if pending.has(id) else request_sync(path)
+		if packed==null: packed=request_sync(path)
 		pending.erase(id)
 		begin_build(id,packed)
 	while assembling.has(id):

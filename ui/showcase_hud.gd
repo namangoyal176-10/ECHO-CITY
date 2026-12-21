@@ -27,6 +27,7 @@ var abilities_row:HBoxContainer
 var foot_help:Label
 var drive_help:Label
 var vehicle_mode:=false
+var confined:=false
 var toast_timer := 0.0
 
 func frame_label(text: String, size: int, tint: Color) -> Label:
@@ -170,6 +171,7 @@ func add_touch_action(action: StringName, caption: String, row:HBoxContainer=nul
 	cell.add_theme_stylebox_override("panel",style)
 	var target:=touch_row if row==null else row
 	target.add_child(cell)
+	cell.set_meta(&"action",action)
 	var label:=frame_label(caption,15,Color("#ebf8ff"))
 	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -221,7 +223,14 @@ func combat_target(caption:String, value:float, maximum:float, boss:bool) -> voi
 	combat_health.value=value
 	combat_health.custom_minimum_size.x=260 if boss else 142
 
-func settings(values: Dictionary, main_menu := false, tutorial := false, arena := false) -> void:
+func settings(values: Dictionary, main_menu := false, tutorial := false, arena := false,
+		arena_map_disabled := false, roam_available := false) -> void:
+	confined=arena_map_disabled
+	if confined:
+		if foot_help!=null: foot_help.text=foot_help.text.replace("  ·  M MAP","").replace("  ·  J TRACK","").replace("  ·  H CELL","")
+		if touch_row!=null:
+			for cell in touch_row.get_children():
+				if cell.get_meta(&"action",&"") in [&"map",&"log",&"field_cell"]: cell.hide()
 	var rows:=VBoxContainer.new()
 	rows.add_theme_constant_override("separation",8)
 	panel.add_child(rows)
@@ -269,6 +278,11 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 		add_child(confirm)
 		skip.pressed.connect(func(): confirm.popup_centered(Vector2i(425,160)))
 		rows.add_child(skip)
+	if roam_available:
+		var roam:=Button.new()
+		roam.text="Return to Free Roam"
+		roam.pressed.connect(func(): action_requested.emit(&"free_roam"))
+		rows.add_child(roam)
 	if main_menu:
 		var menu:=Button.new()
 		menu.text="Return to Main Menu"

@@ -2,6 +2,7 @@ extends "res://environments/relay_exchange.gd"
 
 signal mission_finished(id: int, replay: bool)
 signal menu_requested
+signal roam_requested
 
 const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const ENEMY_BOLTS=preload("res://weapons/hostile_energy.gd")
@@ -172,7 +173,7 @@ func _ready() -> void:
 	vehicle_smoke="--vehicle-smoke" in args
 	vehicle_range_smoke="--vehicle-range-smoke" in args
 	vehicle_profile="--vehicle-profile" in args
-	vehicle_practice="--vehicle-practice" in args or vehicle_range_smoke
+	vehicle_practice=("--vehicle-practice" in args and launch_options.is_empty()) or vehicle_range_smoke
 	wide_smoke="--wide-smoke" in args
 	west_smoke="--west-link-smoke" in args
 	wide_profile="--wide-profile" in args
@@ -183,7 +184,7 @@ func _ready() -> void:
 	var mode := str(launch_options.get("mode",""))
 	enemy_practice = enemy_practice or mode=="enemy"
 	vehicle_practice = vehicle_practice or mode=="vehicle"
-	practice="--practice" in args or practice_smoke or enemy_practice or mode=="combat"
+	practice=("--practice" in args and launch_options.is_empty()) or practice_smoke or enemy_practice or mode=="combat"
 	smoke="--smoke" in args or "--benchmark" in args or combat_smoke or district_smoke or practice_smoke or city_smoke or trace_smoke or enemy_practice_smoke or wide_smoke or west_smoke or vehicle_smoke or vehicle_range_smoke
 	benchmark="--benchmark" in args
 	capture_city="--city-review" in args
@@ -224,17 +225,18 @@ func _ready() -> void:
 		&"Quality":int(config.get_value("Player","Quality",1)),
 	}
 	build_exchange()
-	supply_gate=DISTRICT.build(self)
+	supply_gate=DISTRICT.build(self,practice)
 	city_progress.load_progress(config)
 	wide_state.restore(config)
 	signal_trace.restore(config)
 	streamer=STREAM.new()
 	add_child(streamer)
-	streamer.install(self)
-	if "--threaded-city" in args: streamer.use_threads=true
 	wide=WIDE_STREAM.new()
 	add_child(wide)
-	if not practice: wide.install(self,wide_state,"--threaded-city" in args)
+	if not practice:
+		streamer.install(self)
+		if "--threaded-city" in args: streamer.use_threads=true
+		wide.install(self,wide_state,"--threaded-city" in args)
 	weather=WEATHER.new()
 	add_child(weather)
 	weather.bind(environment,sun,materials.road)
@@ -246,7 +248,8 @@ func _ready() -> void:
 	for bus in [&"Music",&"Ambience",&"Effects"]: audio.volume(bus,choices[bus])
 	hud=HUD.new()
 	add_child(hud)
-	hud.settings(choices,not launch_options.is_empty() or enemy_practice,campaign!=null and campaign.id==1,enemy_practice)
+	hud.settings(choices,not launch_options.is_empty(),campaign!=null and campaign.id==1,enemy_practice,
+		practice,not launch_options.is_empty() and (practice or vehicle_practice))
 	hud.health.max_value=maximum_integrity()
 	hud.action_requested.connect(request_action)
 	hud.option_changed.connect(set_option)
@@ -393,6 +396,9 @@ func request_action(action: StringName) -> void:
 	if action==&"menu":
 		menu_requested.emit()
 		return
+	if action==&"free_roam":
+		roam_requested.emit()
+		return
 	if action==&"vehicle_recover":
 		if mounted(): fleet.recover()
 		return
@@ -475,7 +481,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not armory.equipped: hud.flash("Armory locked · follow the mission to collect ECHO-X1")
 
 func toggle_city_map() -> void:
-	if hud.panel.visible: return
+	if practice or hud.panel.visible: return
 	var opened:bool=not hud.city_map.large
 	hud.city_map.set_mode(opened)
 	if opened and campaign!=null: campaign.note_map()
@@ -562,7 +568,7 @@ func save_city() -> void:
 
 func update_city(dt:float) -> void:
 	if practice: return
-	var velocity_at:Vector3=fleet.current.velocity if mounted() else Vector3.ZERO
+	var velocity_at:Vector3=fleet.current.velocity if mounted() else runner.velocity
 	streamer.update(runner.position,dt,velocity_at.length())
 	wide.update(runner.position,dt,velocity_at)
 	if wide.visits_dirty:
@@ -1153,6 +1159,10 @@ func step_door(door: AnimatableBody3D, dt: float, was_open: bool) -> bool:
 	door.position.y=move_toward(door.position.y,-2.95 if open_now else 0.0,dt*4.5)
 	return open_now
 
+func playable_at(at: Vector3) -> bool:
+	if practice: return DISTRICT.TRAINING.contains(at)
+	return CITY.valid(at) or WIDE.valid(at) or (chapter!=null and chapter.contains(at))
+
 func _physics_process(dt: float) -> void:
 	entrance_open=step_door(bulkhead,dt,entrance_open)
 	exit_open=step_door(service_door,dt,exit_open)
@@ -1186,7 +1196,8 @@ func _physics_process(dt: float) -> void:
 		if pulse_pending and not mounted(): fire()
 		if interaction_pending: interact()
 		if campaign!=null: campaign.tick(dt)
-		if not mounted() and not CITY.valid(runner.position) and not WIDE.valid(runner.position) and (chapter==null or not chapter.contains(runner.position)): recover_player("District perimeter · returned to checkpoint")
+		if not mounted() and not playable_at(runner.position):
+			recover_player("Training perimeter · returned to the range" if practice else "District perimeter · returned to checkpoint")
 	pulse_pending=false
 	shooting=false
 	interaction_pending=false
@@ -1209,8 +1220,8 @@ func _physics_process(dt: float) -> void:
 			for key in fleet.traffic:
 				var ride:CharacterBody3D=fleet.traffic[key]
 				map_overlay.vehicles[key]={"position":ride.position,"available":fleet.licensed(key),"name":ride.tuning.name}
-		map_overlay.visible=not hud.panel.visible
-		map_overlay.queue_redraw()
+		map_overlay.visible=not practice and not hud.panel.visible
+		if map_overlay.visible: map_overlay.queue_redraw()
 		if not CITY.AREAS.has(zone):
 			var site:=wide_state.hub_at(runner.position)
 			if site==&"": hud.objective.text=WIDE.DISTRICTS[zone]+" · Follow signed roads to the next service station."
