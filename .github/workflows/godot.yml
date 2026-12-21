@@ -71,3 +71,6 @@ jobs:
           "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 24000 --script res://tools/world_modes_regression.gd 2>&1 | tee "$RUNNER_TEMP/world-modes.log"
           if grep -q 'ERROR:' "$RUNNER_TEMP/world-modes.log"; then exit 1; fi
           grep -q 'PHASE7B_MODES completed=true' "$RUNNER_TEMP/world-modes.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 4800 --script res://tools/cabin_combat_regression.gd 2>&1 | tee "$RUNNER_TEMP/cabin-combat.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/cabin-combat.log"; then exit 1; fi
+          grep -q 'PHASE7C_CABIN_COMBAT completed=true' "$RUNNER_TEMP/cabin-combat.log"

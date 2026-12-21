@@ -1,5 +1,9 @@
 extends CharacterBody3D
 
+const CABIN=preload("res://vehicles/bastion_cabin.gd")
+enum View { CHASE, CLOSE, COCKPIT }
+const VIEWS := ["Chase", "Close", "Cockpit"]
+const WHEEL_TILT := PI*.40
 const TYPES := {
 	&"bike": {"name":"Kestrel Motorcycle","asset":"cyberpunk-motorcycle","size":Vector3(.86,1.24,2.28),"power":14.8,"limit":29.,"reverse":5.8,"steer":2.24,"camera":4.25,"energy":.15,"axle":.79},
 	&"suv": {"name":"Bastion Armored SUV","asset":"armored_suv","size":Vector3(2.12,2.06,4.72),"power":10.4,"limit":25.,"reverse":7.2,"steer":1.47,"camera":6.25,"energy":.20,"axle":1.47},
@@ -36,6 +40,12 @@ var axle_points:Array[Vector3]=[]
 var pivot:Node3D
 var arm:SpringArm3D
 var view:Camera3D
+var cabin:Node3D
+var cockpit_anchor:Node3D
+var cockpit:Camera3D
+var view_mode:=View.CHASE
+var cabin_yaw:=0.
+var cabin_pitch:=-.08
 var pitch:=-.22
 var orbit:=0.
 var manual_look:=0.
@@ -75,6 +85,17 @@ func assemble(city:Node3D,id:StringName)->void:
 	view.fov=65.
 	view.near=.10
 	arm.add_child(view)
+	if variant==&"suv":
+		cabin=CABIN.new()
+		cabin.assemble(city,self)
+		cockpit_anchor=Node3D.new()
+		cockpit_anchor.position=Vector3(-.43,1.68,-.19)
+		add_child(cockpit_anchor)
+		cockpit=Camera3D.new()
+		cockpit.near=.042
+		cockpit.fov=72.
+		cockpit.rotation.x=cabin_pitch
+		cockpit_anchor.add_child(cockpit)
 
 func make_livery(dims:Vector3)->void:
 	var material:=StandardMaterial3D.new()
@@ -178,8 +199,18 @@ func make_controls(lane:float,bike:bool)->void:
 		rim.material=finish
 		var steering_rim:=MeshInstance3D.new()
 		steering_rim.mesh=rim
-		steering_rim.rotation.x=PI*.40
+		steering_rim.rotation.x=WHEEL_TILT
 		controls.add_child(steering_rim)
+		for angle: float in [0.,PI*.66,-PI*.66]:
+			var spoke:=BoxMesh.new()
+			spoke.size=Vector3(.029,.022,.165)
+			spoke.material=finish
+			var beam_mesh:=MeshInstance3D.new()
+			beam_mesh.mesh=spoke
+			var ray:=Vector3.FORWARD.rotated(Vector3.UP,angle)
+			beam_mesh.position=ray*.085
+			beam_mesh.rotation.y=angle
+			steering_rim.add_child(beam_mesh)
 
 func contact(label:StringName,at:Vector3)->void:
 	var marker:=Marker3D.new()
@@ -231,6 +262,10 @@ func make_lamps(dims:Vector3)->void:
 
 func set_driver(enabled:bool)->void:
 	beam.visible=enabled
+	if enabled:
+		view_mode=View.CHASE
+		cabin_yaw=0.
+		cabin_pitch=-.08
 	if not enabled:
 		stop_material.emission_energy_multiplier=.55
 		sprung.rotation=Vector3.ZERO
@@ -317,7 +352,7 @@ func tick(dt:float,inputs:Vector2,handbrake:bool)->void:
 	braking=handbrake or (signf(drive)!=signf(speed) and absf(drive)>.1 and absf(speed)>1.)
 	visual_steer=lerpf(visual_steer,inputs.x*clampf(absf(speed)/1.2+.36,.36,1.),1.-exp(-dt*11.))
 	if variant==&"bike": controls.rotation.y=-visual_steer*.38
-	else: controls.rotation.z=-visual_steer*.48
+	else: controls.quaternion=Quaternion(Vector3.UP.rotated(Vector3.RIGHT,WHEEL_TILT),-visual_steer*.48)
 	sprung.position.y=lerpf(sprung.position.y,spring*.48,1.-exp(-dt*12.))
 	var roll:=-steering*(.58 if variant==&"bike" else .103)
 	sprung.rotation.z=lerpf(sprung.rotation.z,roll,1.-exp(-dt*6.5))
@@ -330,18 +365,37 @@ func tick(dt:float,inputs:Vector2,handbrake:bool)->void:
 		axle.position.y=lerpf(axle.position.y,wheel_radii[i]+travel*.30,1.-exp(-dt*14.))
 		wheel.rotation.x=fposmod(wheel.rotation.x+traveled/wheel_radii[i],TAU)
 	stop_material.emission_energy_multiplier=2.5 if braking else .55
+	if cabin!=null: cabin.update_speed(speed)
 	update_camera(dt)
 	physics_peak_us=maxi(physics_peak_us,Time.get_ticks_usec()-started)
+
+func cycle_view() -> Camera3D:
+	view_mode=(view_mode+1) % (3 if cockpit!=null else 2) as View
+	if view_mode==View.CLOSE:
+		orbit=-1.97 if variant==&"suv" else -1.62
+		manual_look=5.
+	elif view_mode==View.CHASE:
+		orbit=0.
+	return cockpit if view_mode==View.COCKPIT else view
 
 func update_camera(dt:float)->void:
 	manual_look=maxf(0.,manual_look-dt)
 	if manual_look<=0. and absf(speed)>4.: orbit=lerp_angle(orbit,0.,dt*2.2)
+	if cockpit!=null:
+		cockpit.rotation.y=lerp_angle(cockpit.rotation.y,cabin_yaw,1.-exp(-dt*13.))
+		cockpit.rotation.x=lerp_angle(cockpit.rotation.x,cabin_pitch,1.-exp(-dt*13.))
 	pivot.rotation.x=lerp_angle(pivot.rotation.x,pitch,1.-exp(-dt*12.))
 	pivot.rotation.y=lerp_angle(pivot.rotation.y,orbit,1.-exp(-dt*14.))
-	arm.spring_length=lerpf(arm.spring_length,float(tuning.camera)+absf(speed)*.075,1.-exp(-dt*4.4))
-	view.fov=lerpf(view.fov,64.+absf(speed)*.26,1.-exp(-dt*4.))
+	var close:=view_mode==View.CLOSE
+	var boom_length:=float(tuning.camera)*.60 if close else float(tuning.camera)+absf(speed)*.075
+	arm.spring_length=lerpf(arm.spring_length,boom_length,1.-exp(-dt*4.4))
+	view.fov=lerpf(view.fov,62. if close else 64.+absf(speed)*.26,1.-exp(-dt*4.))
 
 func look(relative:Vector2,sensitivity:float)->void:
+	if view_mode==View.COCKPIT:
+		cabin_yaw=clampf(cabin_yaw-relative.x*.004*sensitivity,-.60,.60)
+		cabin_pitch=clampf(cabin_pitch-relative.y*.0036*sensitivity,-.42,.18)
+		return
 	orbit=wrapf(orbit-relative.x*.0040*sensitivity,-PI,PI)
 	pitch=clampf(pitch-relative.y*.0036*sensitivity,-.73,-.055)
 	manual_look=2.45

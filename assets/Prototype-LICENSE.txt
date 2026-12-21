@@ -181,3 +181,11 @@ Guardian Score, Robot Fire, Robot Hit and Robot Offline are original
 synthesized sounds authored in tools/author_audio.py. The enemy meshes
 and source animation clips reuse the previously credited CC0 Quaternius
 Sci-Fi Essentials Kit Standard.
+
+Phase 7C additions
+
+Bastion glazing is a material-separated derivative of the existing Mint
+Armored Black SUV CC0 model. The original exterior textures and wheel
+geometry are reused. The cabin fittings and steering wheel details were
+authored for ECHO CITY. Sentinel, Watcher and Guardian continue to use the
+previously credited CC0 Quaternius rigs.

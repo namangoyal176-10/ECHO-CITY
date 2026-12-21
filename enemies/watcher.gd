@@ -31,8 +31,11 @@ var base_health:=100
 var maximum_health:=100
 var shot_target:=Vector3.ZERO
 var melee:=false
+var flank_side:=1.
+var tracking:=false
 var release_left:=0.
 var aim_marker:MeshInstance3D
+var aim_finish:StandardMaterial3D
 var collision_probe:SphereShape3D
 var clearance:PhysicsShapeQueryParameters3D
 var route:PackedVector3Array
@@ -102,9 +105,9 @@ func _ready() -> void:
 			var original: Material=mesh.get_active_material(index)
 			if not original is StandardMaterial3D or original.emission_enabled: continue
 			var metal: StandardMaterial3D=original.duplicate()
-			metal.albedo_color=metal.albedo_color.lerp(Color("#414c62"),.47)
+			metal.albedo_color=metal.albedo_color.lerp(Color("#414c62") if ground else Color("#729097"),.38)
 			metal.metallic=.58
-			metal.roughness=.43
+			metal.roughness=.46 if ground else .36
 			mesh.set_surface_override_material(index,metal)
 	scanner=OmniLight3D.new()
 	scanner.omni_range=2.5
@@ -121,7 +124,7 @@ func _ready() -> void:
 	optic.position=Vector3(0,.90,-.39) if ground else Vector3(0,-.035,-.50)
 	optic_finish=StandardMaterial3D.new()
 	optic_finish.emission_enabled=true
-	optic_finish.emission_energy_multiplier=2.0
+	optic_finish.emission_energy_multiplier=1.6 if ground else 2.2
 	optic.material_override=optic_finish
 	add_child(optic)
 	update_signal(Color("#83d7de"))
@@ -180,27 +183,31 @@ func create_effects() -> void:
 	scan_mesh.rotation.x=PI*.40
 	scan_mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(scan_mesh)
-	var spark:=SphereMesh.new()
-	spark.radius=.23
-	spark.height=.46
-	spark.radial_segments=8
-	spark.rings=4
+	var spark:=ImmediateMesh.new()
+	spark.surface_begin(Mesh.PRIMITIVE_LINES)
+	for axis: Vector3 in [Vector3(.27,.26,-.13),Vector3(-.25,.20,.16),Vector3(.11,-.22,-.15),
+			Vector3(-.12,-.21,-.21),Vector3(.06,.32,.22),Vector3(-.34,.04,-.16)]:
+		spark.surface_add_vertex(axis*.24)
+		spark.surface_add_vertex(axis)
+	spark.surface_end()
 	var spark_finish:=StandardMaterial3D.new()
 	spark_finish.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	spark_finish.albedo_color=Color("#a1f3ff")
-	spark.material=spark_finish
+	spark_finish.emission_enabled=true
+	spark_finish.emission=Color("#b8f8ff")
 	impact=MeshInstance3D.new()
 	impact.mesh=spark
+	impact.material_override=spark_finish
 	impact.position=Vector3(0,.52 if ground else .10,-.27)
 	impact.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(impact)
 	impact.hide()
 	var beam:=BoxMesh.new()
 	beam.size=Vector3(.026,1.,.026)
-	var line:=StandardMaterial3D.new()
-	line.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	line.albedo_color=Color("#ff9f70")
-	beam.material=line
+	aim_finish=StandardMaterial3D.new()
+	aim_finish.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	aim_finish.albedo_color=Color("#ffbf79")
+	beam.material=aim_finish
 	aim_marker=MeshInstance3D.new()
 	aim_marker.mesh=beam
 	aim_marker.top_level=true
@@ -211,7 +218,8 @@ func create_effects() -> void:
 func receive_energy(amount:int,disable:float, source:=Vector3.INF) -> void:
 	if defeated: return
 	health=maxi(1 if protected_hull else 0,health-amount)
-	hit_flash=.17
+	hit_flash=.20
+	if impact!=null: impact.rotation.z=patrol_time*1.8
 	if health==0:
 		defeated=true
 		brain.transition(State.DEFEATED)
@@ -239,6 +247,7 @@ func apply_pulse(duration:float) -> void:
 	if defeated: return
 	disrupted=maxf(disrupted,duration)
 	charge_left=0.
+	tracking=false
 	brain.visible=false
 	brain.suspicion=0.
 	brain.transition(State.DISRUPTED)
@@ -329,20 +338,32 @@ func step(dt:float,target:Vector3,stealth:=0.) -> void:
 			facing=brain.memory
 			speed=chase
 			var reach:=attack_reach()
-			if horizontal_distance(brain.memory)>minf(2.15,reach*.62): goal=brain.memory
+			var distance:=horizontal_distance(brain.memory)
+			if ground:
+				if distance>(1.29 if cooldown>.25 and distance<3.1 else 2.15): goal=brain.memory
+			elif have_seen and cooldown>.50 and distance<reach and distance>1.6:
+				var lateral:=global_position.direction_to(brain.memory).cross(Vector3.UP)*flank_side
+				var step_goal:=global_position+lateral*1.45
+				if pursuit_limits.has_point(Vector2(step_goal.x,step_goal.z)): goal=step_goal
+				else: flank_side=-flank_side
+			elif distance>2.25: goal=brain.memory
 			if cooldown<=0. and have_seen and eye().distance_to(target)<reach:
 				shot_target=target
 				melee=ground and eye().distance_to(target)<1.64
+				tracking=not melee
 				charge_left=brain.profile.windup*DIFFICULTY.WINDUP[difficulty]
 				windup_fired=false
 				goal=global_position
 				brain.transition(State.CHARGE)
 				warning.emit()
 		State.CHARGE:
-			facing=shot_target
 			charge_left=maxf(0.,charge_left-dt)
+			if tracking and charge_left>.34 and have_seen: shot_target=target
+			elif charge_left<=.34: tracking=false
+			facing=shot_target
 			if charge_left==0. and not windup_fired:
 				windup_fired=true
+				flank_side=-flank_side
 				cooldown=brain.profile.attack_cooldown*DIFFICULTY.RECOVERY[difficulty]
 				release_left=.44
 				var close_contact:=eye().distance_to(target)<1.8 and target.distance_to(shot_target)<1.05 and clear_line(eye(),target)
@@ -434,6 +455,7 @@ func animate(moved:bool,dt:float) -> void:
 	if aim_marker!=null:
 		aim_marker.visible=charging and not melee
 		if aim_marker.visible:
+			aim_finish.albedo_color=Color("#ffbf79") if tracking else Color("#ff7357")
 			var line:=shot_target-eye()
 			if line.length_squared()>.01:
 				aim_marker.global_position=eye()+line*.5
@@ -455,7 +477,7 @@ func animate(moved:bool,dt:float) -> void:
 		if noise_time<=0.:
 			noise_time=.35 if alert else .83
 			motor.emit(global_position)
-	var status_color:=Color("#ffe193") if charging else Color("#ff7659") if alert else Color("#ffc074") if searching else Color("#6ce7ec")
+	var status_color:=(Color("#ffe193") if tracking or melee else Color("#ff8865")) if charging else Color("#ff7659") if alert else Color("#ffc074") if searching else Color("#6ce7ec")
 	update_signal(Color("#e4ffff") if hit_flash>0. else status_color)
 
 func update_signal(color: Color) -> void:

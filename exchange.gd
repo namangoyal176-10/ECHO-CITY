@@ -402,8 +402,9 @@ func request_action(action: StringName) -> void:
 	if action==&"vehicle_recover":
 		if mounted(): fleet.recover()
 		return
-	if mounted() and action not in [&"settings",&"map",&"interact"]: return
+	if mounted() and action not in [&"settings",&"map",&"interact",&"vehicle_camera"]: return
 	match action:
+		&"vehicle_camera": fleet.cycle_vehicle_camera()
 		&"scan": if chapter!=null: chapter.scan()
 		&"shield": if chapter!=null: chapter.shield()
 		&"dodge": runner.dodge_pending=true
@@ -454,6 +455,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if hud.panel.visible: toggle_settings()
 		elif hud.city_map.large: toggle_city_map()
 		else: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("dodge") and mounted() and not hud.panel.visible and not hud.city_map.large:
+		fleet.cycle_vehicle_camera()
 	elif event.is_action_pressed("map"):
 		toggle_city_map()
 	elif event.is_action_pressed("weather"):
@@ -566,6 +569,9 @@ func save_city() -> void:
 	city_progress.store(config)
 	if save_enabled and write_progress()!=OK: push_warning("Could not write the district save.")
 
+func city_combat_enabled() -> bool:
+	return not practice and (campaign==null or campaign.id!=1)
+
 func update_city(dt:float) -> void:
 	if practice: return
 	var velocity_at:Vector3=fleet.current.velocity if mounted() else runner.velocity
@@ -593,7 +599,7 @@ func update_city(dt:float) -> void:
 			var unlocked:=free_roam or city_progress.home>=2
 			section.barrier.visible=not unlocked
 			section.barrier.collision_layer=0 if unlocked else 1
-		if zone!=id: continue
+		if zone!=id or not city_combat_enabled(): continue
 		var mask:=1 if id==&"market" else 2
 		if (city_progress.cleared & mask)==0:
 			if section.local_guard==null: create_patrol(section,id)
@@ -636,9 +642,10 @@ func create_patrol(section:Node3D,id:StringName) -> void:
 	] if market else [
 		Vector3(-41,1.35,24.2),Vector3(-40.8,1.35,28.9),Vector3(-37.8,1.35,29.0),Vector3(-37.8,1.35,24.)
 	])
-	robot.pursuit_limits=Rect2(5.7,40,4.25,10.1) if market else Rect2(-43,22.,7.6,8.)
+	# These are engagement areas. The smaller waypoint loops remain inside them.
+	robot.pursuit_limits=Rect2(.80,38.4,8.95,13.0) if market else Rect2(-48.,17.5,18.4,14.2)
 	robot.position=robot.route[0]
-	if market: NAV.install(section,[Rect2(6.21,40.2,3.58,10.15)])
+	if market: NAV.install(section,[Rect2(2.15,40.2,7.64,10.15)])
 	section.add_child(robot)
 	bind_robot(robot)
 	section.local_guard=robot
@@ -1170,7 +1177,7 @@ func _physics_process(dt: float) -> void:
 	if not capture_mode and not hud.panel.visible and not hud.city_map.large and (chapter==null or not chapter.paused()):
 		if fleet!=null: fleet.drive(dt)
 		update_city(dt)
-		if not practice and zone==&"relay" and (campaign==null or campaign.id!=1): guard.step(dt,combat_point(),.78 if runner.crouching else 0.)
+		if zone==&"relay" and city_combat_enabled(): guard.step(dt,combat_point(),.78 if runner.crouching else 0.)
 		if sentinel!=null and zone==&"relay":
 			sentinel.step(dt,Vector3(0,1.,25.) if practice and not enemy_practice else combat_point(),.78 if runner.crouching else 0.)
 			if sentinel.defeated and blackout.phase==BLACKOUT.Phase.SENTINEL and blackout.disabled:
@@ -1291,7 +1298,7 @@ func _physics_process(dt: float) -> void:
 			if destination_for_ride!=Vector3.ZERO and not pin.is_finite():
 				pin=Vector2(destination_for_ride.x,destination_for_ride.z)
 			var pin_text: String="   ·   PIN %d m" % roundi(Vector2(runner.position.x,runner.position.z).distance_to(pin)) if pin.is_finite() else ""
-			hud.weapon.text="%s   ·   %d km/h   ·   CHASSIS %d%%   ·   ENERGY %d%%%s" % [ride.tuning.name,roundi(absf(ride.speed)*3.6),roundi(ride.condition),roundi(ride.energy),pin_text]
+			hud.weapon.text="%s   ·   %d km/h   ·   CHASSIS %d%%   ·   ENERGY %d%%%s" % [ride.tuning.name,roundi(absf(ride.speed)*3.6),roundi(ride.condition),roundi(ride.energy),pin_text]+ "   ·   "+FLEET.DRIVE.VIEWS[ride.view_mode]
 			hud.objective.text="Deliver relief supplies to Glassline's service bay" if fleet.dispatch_phase==1 else "Vehicle practice · explore the north road" if vehicle_practice else hud.objective.text
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
 	if smoke:

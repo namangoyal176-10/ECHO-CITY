@@ -43,9 +43,9 @@ func assemble(world:Node3D) -> void:
 			var source:=mesh.get_active_material(index) as BaseMaterial3D
 			if source==null or source.emission_enabled: continue
 			var finish:=source.duplicate() as BaseMaterial3D
-			finish.albedo_color=Color("#8594a9")
+			finish.albedo_color=Color("#71838e")
 			finish.metallic=.77
-			finish.roughness=.35
+			finish.roughness=.40
 			mesh.set_surface_override_material(index,finish)
 	target=Area3D.new()
 	target.collision_layer=4

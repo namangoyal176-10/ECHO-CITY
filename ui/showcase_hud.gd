@@ -116,12 +116,12 @@ func _ready() -> void:
 		rows.add_child(drive_row)
 		for control in [[&"move_left","LEFT"],[&"move_right","RIGHT"],[&"move_up","GO"],[&"move_down","REV"],[&"jump","BRAKE"]]:
 			add_touch_action(control[0],control[1],drive_row,true)
-		for control in [[&"interact","EXIT"],[&"vehicle_recover","RESET"],[&"map","MAP"],[&"settings","SET"]]:
+		for control in [[&"interact","EXIT"],[&"vehicle_recover","RESET"],[&"vehicle_camera","CAM"],[&"map","MAP"],[&"settings","SET"]]:
 			add_touch_action(control[0],control[1],drive_row)
 		drive_row.hide()
 	else:
 		foot_help=frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  M MAP  ·  J TRACK  ·  H CELL  ·  F2 SETTINGS",13,Color("#cad7e2"))
-		drive_help=frame_label("W ACCELERATE   ·   S BRAKE / REVERSE   ·   A/D STEER   ·   SPACE HANDBRAKE   ·   E EXIT   ·   R RECOVER   ·   M MAP",13,Color("#cad7e2"))
+		drive_help=frame_label("W ACCELERATE   ·   S BRAKE / REVERSE   ·   A/D STEER   ·   SPACE HANDBRAKE   ·   E EXIT   ·   V VIEW   ·   R RECOVER   ·   M MAP",13,Color("#cad7e2"))
 		rows.add_child(foot_help)
 		rows.add_child(drive_help)
 		drive_help.hide()

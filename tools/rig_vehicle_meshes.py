@@ -22,6 +22,74 @@ SUV = [
 ]
 
 
+# Half-spaces in the Mint SUV's source coordinates. Leave the pillars, beltline
+# and roof in the original opaque PBR surface.
+WINDOW_BAND = [(1, 1, .128), (1, -1, -.306)]
+SUV_WINDOWS = [
+    WINDOW_BAND + [(0, side, .270), (2, 1, low), (2, -1, -high)]
+    for side in [-1, 1]
+    for low, high in [(-.765, -.481), (-.445, -.181), (-.143, .174)]
+]
+SUV_WINDOWS += [
+    WINDOW_BAND + [(2, 1, .184), (0, 1, -.265), (0, -1, -.265)],
+    WINDOW_BAND + [(2, -1, .782), (0, 1, -.297), (0, -1, -.297)],
+]
+
+
+def divide_polygon(polygon, plane, channels):
+    axis, sign, limit = plane
+    inside, outside = [], []
+    previous = polygon[-1]
+    previous_distance = channels["POSITION"][previous][axis] * sign - limit
+    for vertex in polygon:
+        distance = channels["POSITION"][vertex][axis] * sign - limit
+        if (distance >= 0.) != (previous_distance >= 0.):
+            factor = previous_distance / (previous_distance - distance)
+            cut = len(channels["POSITION"])
+            for values in channels.values():
+                values.append(tuple(a + (b - a) * factor for a, b in zip(values[previous], values[vertex])))
+            inside.append(cut)
+            outside.append(cut)
+        (inside if distance >= 0. else outside).append(vertex)
+        previous, previous_distance = vertex, distance
+    return inside, outside
+
+
+def remove_window(polygon, planes, channels):
+    positions = channels["POSITION"]
+    if any(all(positions[v][axis] * sign < limit for v in polygon) for axis, sign, limit in planes):
+        return [polygon], []
+    remainder = polygon
+    body = []
+    for plane in planes:
+        remainder, outside = divide_polygon(remainder, plane, channels)
+        if len(outside) >= 3:
+            body.append(outside)
+        if len(remainder) < 3:
+            return [polygon], []
+    return body, remainder
+
+
+def triangulate(polygon):
+    return [vertex for i in range(1, len(polygon)-1) for vertex in (polygon[0], polygon[i], polygon[i+1])]
+
+
+def split_glazing(chassis, channels):
+    body, glass = [], []
+    for start in range(0, len(chassis), 3):
+        opaque = [chassis[start:start+3]]
+        for planes in SUV_WINDOWS:
+            remaining = []
+            for polygon in opaque:
+                pieces, pane = remove_window(polygon, planes, channels)
+                remaining.extend(pieces)
+                glass.extend(triangulate(pane))
+            opaque = remaining
+        for polygon in opaque:
+            body.extend(triangulate(polygon))
+    return body, glass
+
+
 def build(source, output, wheels):
     data = source.read_bytes()
     json_size = struct.unpack_from("<I", data, 12)[0]
@@ -62,6 +130,17 @@ def build(source, output, wheels):
                 break
         parts[part].extend(face)
 
+    glazing = len(parts)
+    if wheels is SUV:
+        parts[0], windows = split_glazing(parts[0], channels)
+        parts.append(windows)
+        document["materials"].append({
+            "name": "Bastion Safety Glass",
+            "pbrMetallicRoughness": {"baseColorFactor": [.32, .52, .60, .23],
+                                      "metallicFactor": .25, "roughnessFactor": .24},
+            "alphaMode": "BLEND", "doubleSided": False,
+        })
+
     def append_accessor(payload, count, kind, component, target, **bounds):
         view = append_view(payload, target)
         document["accessors"].append(dict(bufferView=view, count=count, type=kind,
@@ -69,7 +148,10 @@ def build(source, output, wheels):
         return len(document["accessors"]) - 1
 
     for index, part in enumerate(parts):
-        name, center = ("Chassis", (0., 0., 0.)) if index == 0 else wheels[index - 1][:2]
+        if index == glazing:
+            name, center = "Glazing", (0., 0., 0.)
+        else:
+            name, center = ("Chassis", (0., 0., 0.)) if index == 0 else wheels[index - 1][:2]
         assert len(part) >= 150, name
         selected = sorted(set(part))
         mapping = {old: new for new, old in enumerate(selected)}
@@ -86,7 +168,8 @@ def build(source, output, wheels):
                 "VEC2" if channel == "TEXCOORD_0" else "VEC3", 5126, 34962, **extrema)
         indexed = append_accessor(struct.pack(f"<{len(part)}H", *(mapping[i] for i in part)),
                                   len(part), "SCALAR", 5123, 34963)
-        document["meshes"].append({"primitives": [dict(primitive, attributes=attributes, indices=indexed)]})
+        material = len(document["materials"])-1 if index == glazing else primitive["material"]
+        document["meshes"].append({"primitives": [dict(primitive, attributes=attributes, indices=indexed, material=material)]})
         document["scenes"][0]["nodes"].append(index)
         document["nodes"].append({"name": name, "translation": center, "mesh": index})
         print(output.name, name, len(part) // 3, "triangles")

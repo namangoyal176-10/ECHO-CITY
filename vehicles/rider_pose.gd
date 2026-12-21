@@ -104,9 +104,10 @@ func tick(raven: CharacterBody3D, vehicle: CharacterBody3D, dt: float) -> void:
 
 	# Skeleton global poses are in skeleton space, and the imported rig is in centimetres.
 	for index in animated_bones: skeleton.reset_bone_pose(index)
-	bend(spine, Vector3.RIGHT, (.60 + response) if bike else .05 + response * .20)
+	bend(spine, Vector3.RIGHT, (.60 + response) if bike else .055 + response * .34)
 	bend(chest, Vector3.FORWARD, float(vehicle.visual_steer) * (.10 if bike else .035))
-	bend(head, Vector3.RIGHT, (-.52 - response * .70) if bike else -.05)
+	bend(head, Vector3.RIGHT, (-.52 - response * .70) if bike else -.055 - response*.22)
+	if not bike: bend(head,Vector3.UP,-float(vehicle.visual_steer)*.10)
 	var seat: Marker3D = vehicle.contacts[&"Seat"]
 	suit.position += vehicle.sprung.to_local(seat.global_position) - vehicle.sprung.to_local(joint(hips))
 	suit.position = entry.lerp(suit.position, blend)

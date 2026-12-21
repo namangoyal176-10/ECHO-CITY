@@ -11,6 +11,10 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 7C · Bastion cabin and combat repairs
+
+Open **Practice Mode → Vehicle Practice**, board the Bastion with **E**, and press **V** to cycle Chase, Close and Cockpit. Android uses **CAM**. In **Robot Encounters**, **T** still cycles Sentinel, Watcher, Mixed Patrol and Guardian. The patrols now engage across the main approaches and mark their shot lock before firing. See the [Phase 7C report](docs/PHASE_7C.md) for the root causes, test evidence and controls.
+
 ## Phase 7B · Practice boundaries and world streaming
 
 Enemy and Weapons Practice use an enclosed Relay range. **F2 → Return to Free Roam** opens the full city from any practice mode. Story, Free Roam and Vehicle Practice use the same public roads and bridges. See the [Phase 7B report](docs/PHASE_7B.md) for the root cause, traversal results and signed upgrade details.

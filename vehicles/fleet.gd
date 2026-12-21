@@ -235,6 +235,14 @@ func enter(ride:CharacterBody3D)->void:
 	city.audio.play_at(&"vehicle_latch",ride.position)
 	save_state()
 
+func cycle_vehicle_camera() -> void:
+	if current==null: return
+	var selected: Camera3D=current.cycle_view()
+	# The cockpit cuts directly to its seated camera, so the transition cannot fly through the roof.
+	blend_target=null
+	selected.make_current()
+	city.hud.flash("Vehicle camera · "+DRIVE.VIEWS[current.view_mode])
+
 func sync_player()->void:
 	if current==null: return
 	runner.position=current.position

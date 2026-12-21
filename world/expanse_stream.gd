@@ -149,7 +149,7 @@ func refresh(at:Vector3,travel:Vector3)->void:
 	update_encounters(at,entering)
 
 func update_encounters(at:Vector3,entering:bool)->void:
-	if city.vehicle_practice: return
+	if city.vehicle_practice or not city.city_combat_enabled(): return
 	for id in bots.keys():
 		var old:Node3D=bots[id]
 		if not entering or old.origin.distance_to(at)>89. or old.defeated:
