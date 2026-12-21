@@ -38,7 +38,7 @@ func refill() -> void:
 func _ready() -> void:
 	if DisplayServer.get_name()=="headless": return
 	var segment:=BoxMesh.new()
-	segment.size=Vector3(.021,1.,.021)
+	segment.size=Vector3(.012,1.,.012)
 	for color in COLORS:
 		var finish:=StandardMaterial3D.new()
 		finish.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -156,4 +156,4 @@ func trace(start:Vector3,finish:Vector3,index:int) -> void:
 	tracer.quaternion=Quaternion(Vector3.UP,line.normalized())
 	tracer.scale.y=line.length()
 	tracer.visible=true
-	entry.left=.07
+	entry.left=.045

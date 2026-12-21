@@ -1,6 +1,7 @@
 extends Node3D
 
-const SHELL = preload("res://assets/watcher.glb")
+const SHELL = preload("res://assets/art6/essentials/Enemy_EyeDrone.glb")
+const SENTINEL_SHELL = preload("res://assets/art6/essentials/Enemy_QuadShell.glb")
 const BRAIN=preload("res://enemies/robot_brain.gd")
 const State=BRAIN.State
 const WATCHER_PROFILE=preload("res://enemies/watcher_profile.tres")
@@ -68,9 +69,9 @@ func _ready() -> void:
 		if ground:
 			for index in route.size(): route[index].y=origin.y
 	clear_spot=global_position
-	var scene:PackedScene=load("res://assets/blackout/sentinel.glb") if ground else SHELL
+	var scene:PackedScene=SENTINEL_SHELL if ground else SHELL
 	shell=scene.instantiate()
-	shell.scale=Vector3.ONE*(1.55 if ground else 1.38)
+	shell.scale=Vector3.ONE*(.79 if ground else 1.02)
 	add_child(shell)
 	animator=shell.find_children("*","AnimationPlayer",true,false).front()
 	for clip in ["Idle","Walk","Run"]:
@@ -98,7 +99,7 @@ func _ready() -> void:
 	sphere.rings=6
 	optic=MeshInstance3D.new()
 	optic.mesh=sphere
-	optic.position=Vector3(0,-.03,-.34)
+	optic.position=Vector3(0,.90,-.39) if ground else Vector3(0,-.035,-.50)
 	optic_finish=StandardMaterial3D.new()
 	optic_finish.emission_enabled=true
 	optic_finish.emission_energy_multiplier=2.0
@@ -354,6 +355,7 @@ func navigate_to(goal:Vector3,speed:float,dt:float)->bool:
 	return false
 
 func play_clip(clip:String) -> void:
+	if clip in ["Death","Dead"] and animator.has_animation("TurnOff"): clip="TurnOff"
 	if not animator.has_animation(clip): clip="Idle"
 	if animator.current_animation!=clip or not animator.is_playing(): animator.play(clip,.12)
 

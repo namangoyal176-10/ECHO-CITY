@@ -6,6 +6,8 @@ var city_map:Control
 signal action_requested(action: StringName)
 signal option_changed(option: StringName,value: float)
 var objective: Label
+var briefing: Label
+var briefing_timer := 0.
 var health:ProgressBar
 var energy:ProgressBar
 var weapon:Label
@@ -44,12 +46,15 @@ func _ready() -> void:
 	rows.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	rows.add_theme_constant_override("separation",7)
 	margin.add_child(rows)
-	rows.add_child(frame_label("ECHO CITY     /     RELAY EXCHANGE",19,Color("#6ceada")))
+	rows.add_child(frame_label("ECHO CITY",19,Color("#6ceada")))
+	briefing=frame_label("",15,Color("#8ee8de"))
+	rows.add_child(with_map_margin(briefing))
+	briefing.hide()
 	objective=frame_label("",22,Color("#e5eff5"))
 	objective.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(with_map_margin(objective))
 	status=frame_label("",16,Color("#a9b8c9"))
-	rows.add_child(status)
+	rows.add_child(with_map_margin(status))
 	var meters:=HBoxContainer.new()
 	rows.add_child(meters)
 	health=add_meter(meters,"INTEGRITY",100.,Color("#ff9870"))
@@ -57,7 +62,8 @@ func _ready() -> void:
 	weapon=frame_label("",18,Color("#d9f7fa"))
 	rows.add_child(weapon)
 	armory_stats=frame_label("",16,Color("#99dbe3"))
-	rows.add_child(armory_stats)
+	armory_stats.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	rows.add_child(with_map_margin(armory_stats))
 	armory_stats.hide()
 	crosshair=frame_label("+",27,Color("#dafcfc"))
 	crosshair.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -74,6 +80,7 @@ func _ready() -> void:
 	rows.add_child(gap)
 	prompt=frame_label("",19,Color("#91f6e8"))
 	prompt.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	prompt.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(prompt)
 	if OS.has_feature("mobile"):
 		touch_row=HBoxContainer.new()
@@ -240,11 +247,24 @@ func settings(values: Dictionary, main_menu := false, tutorial := false) -> void
 		full.pressed.connect(func(): action_requested.emit(&"fullscreen"))
 		rows.add_child(full)
 
+func start_briefing(id: int, name: String) -> void:
+	announce("LEVEL %02d   /   %s" % [id,name.to_upper()])
+
+func announce(caption: String) -> void:
+	briefing.text=caption
+	briefing.modulate.a=1.
+	briefing.show()
+	briefing_timer=6.
+
 func flash(message: String) -> void:
 	toast.text=message
 	toast_timer=3.6
 
 func _process(delta: float) -> void:
+	if briefing_timer>0.:
+		briefing_timer=maxf(0.,briefing_timer-delta)
+		briefing.modulate.a=minf(briefing_timer,1.)
+		if briefing_timer==0.: briefing.hide()
 	if toast_timer>0:
 		toast_timer-=delta
 		if toast_timer<=0.: toast.text=""

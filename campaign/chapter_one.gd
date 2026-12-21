@@ -534,6 +534,7 @@ func use_guardian() -> void:
 		move_player(BOSS_ENTRY)
 		city.armory.practice_refill()
 		city.inventory.reward()
+		city.hud.announce("GUARDIAN   /   CONTAINMENT BREACH")
 		checkpoint(1,"VALE / Pulse at close range, then shoot the cyan core. Recharge by the entrance.")
 	elif stage==1:
 		city.armory.refill()

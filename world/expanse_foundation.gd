@@ -12,7 +12,7 @@ static func build(city,parent:Node3D)->void:
 	var north:=MAP.RIVER_NORTH
 	city.finish("basin_south",Color("#606571"),.88,.03,"worn_concrete_floor",Vector2.ONE*70.)
 	city.finish("basin_north",Color("#556358"),.92,.01,"worn_concrete_floor",Vector2.ONE*76.)
-	city.finish("arterial",Color("#8996a6"),.52,.01,"asphalt_floor",Vector2(4,90))
+	city.materials.arterial=city.RELAY_ART.road_finish(Color("#8996a6"),2.8)
 	city.finish("canal",Color("#203e56"),.28,.26)
 	var cut:Rect2=MAP.UNDERPASS
 	for patch in [

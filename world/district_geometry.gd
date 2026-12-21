@@ -68,6 +68,9 @@ func tower(at:Vector3, width:float, height:float, depth:float, warm:bool) -> voi
 			block(at+Vector3(0,y-.89,-depth*.5-.38),Vector3(width*.87,.21,.94),"steel",false)
 			block(at+Vector3(width*.20,y-.62,-depth*.5-.85),Vector3(width*.3,.08,.12),"amber",false)
 	block(at+Vector3(0,2.60,-depth*.50-.62),Vector3(width*.79,.19,1.37),"steel",false)
+	if warm:
+		prop("Prop_Locker",at+Vector3(-width*.27,1.02,-depth*.49),Vector3(.82,2.04,.49),PI)
+		block(at+Vector3(0,2.52,-depth*.50-1.25),Vector3(width*.58,.06,.12),"amber",false)
 
 func crash_vehicle(name:String, at:Vector3, size:Vector3, yaw:float) -> void:
 	var collision:=StaticBody3D.new()

@@ -1,6 +1,7 @@
 extends Node3D
 
 const DRESSING=preload("res://world/showcase_dressing.gd")
+const RELAY_ART=preload("res://environments/relay_art_pass.gd")
 const ASSETS := "res://assets/"
 var bulkhead: AnimatableBody3D
 var service_door: AnimatableBody3D
@@ -14,6 +15,8 @@ var source_bounds := {}
 var block_meshes:Dictionary={}
 var environment: Environment
 var sun: DirectionalLight3D
+var procedural_sky:Sky
+var panorama_sky:Sky
 
 func load_map(name: String) -> Texture2D:
 	return load(ASSETS + name + ".jpg")
@@ -83,6 +86,7 @@ func kit(name: String, at: Vector3, size: Vector3, yaw := 0.0, parent: Node3D = 
 		var path:=ASSETS+"kit/"+name+".gltf"
 		if name=="spacetruck": path=ASSETS+"spacetruck.glb"
 		elif ResourceLoader.exists(ASSETS+"vehicles/"+name+".glb"): path=ASSETS+"vehicles/"+name+".glb"
+		elif name in ["Prop_Locker","Prop_Crate_Tarp"]: path=ASSETS+"art6/essentials/"+name+".glb"
 		elif ResourceLoader.exists(ASSETS+"showcase/"+name+".glb"): path=ASSETS+"showcase/"+name+".glb"
 		elif ResourceLoader.exists(ASSETS+"districts/"+name+".glb"): path=ASSETS+"districts/"+name+".glb"
 		elif name in ["district_facade","interceptor","basemodule_garage","containers_C","structure_low"]: path=ASSETS+"blackout/"+name+".glb"
@@ -113,7 +117,12 @@ func kit(name: String, at: Vector3, size: Vector3, yaw := 0.0, parent: Node3D = 
 	part.position = -bounds.get_center()
 	return pivot
 
-func marker(caption: String, at: Vector3, tint: Color, size: int, yaw := 0.0, parent: Node3D = self, front_only := false) -> void:
+func marker(caption: String, at: Vector3, tint: Color, size: int, yaw := 0.0, parent: Node3D = self, front_only := false, reach := 0.) -> void:
+	if reach>0.:
+		var close_label=preload("res://world/art_label.gd").new()
+		parent.add_child(close_label)
+		close_label.configure(caption,at,tint,size,yaw,reach)
+		return
 	var label := Label3D.new()
 	label.text = caption
 	label.font_size = size
@@ -147,33 +156,40 @@ func build_exchange() -> void:
 	sky_material.ground_horizon_color = Color("#546579")
 	sky_material.ground_bottom_color = Color("#222932")
 	sky.sky_material = sky_material
-	environment.sky = sky
+	procedural_sky=sky
+	panorama_sky=Sky.new()
+	var panorama:=PanoramaSkyMaterial.new()
+	panorama.panorama=load(RELAY_ART.NIGHT)
+	panorama.energy_multiplier=1.35
+	panorama_sky.sky_material=panorama
+	panorama_sky.radiance_size=Sky.RADIANCE_SIZE_128
+	environment.sky=procedural_sky
 	environment.background_mode = Environment.BG_SKY
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#a7bdd6")
-	environment.ambient_light_energy = 0.47
+	environment.ambient_light_color = Color("#a4c0d7")
+	environment.ambient_light_energy = 0.59
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("#576980")
 	environment.fog_density = 0.018
 	environment.fog_light_energy=.42
 	environment.adjustment_enabled=true
-	environment.adjustment_contrast=1.10
-	environment.adjustment_saturation=1.12
+	environment.adjustment_contrast=1.065
+	environment.adjustment_saturation=.99
 	environment.glow_intensity=.38
 	environment.glow_bloom=.05
 	world.environment = environment
 	add_child(world)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-34, -35, 0)
-	sun.light_color = Color("#e7c6b8")
+	sun.light_color = Color("#c4dafa")
 	sun.light_energy = 1.08
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 44
 	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	add_child(sun)
 
-	finish("road", Color("#8798ad"), 0.38, 0.03, "asphalt_floor", Vector2(5, 14))
+	materials.road=RELAY_ART.road_finish(Color("#828e9b"))
 	finish("pave", Color("#acb0b4"), 0.80, 0.0, "worn_concrete_floor", Vector2(2, 5))
 	finish("plaster", Color("#657885"), 0.83, 0.0, "plastered_wall", Vector2(3, 3))
 	finish("steel", Color("#75889d"), 0.47, 0.64, "metal_plate", Vector2(2, 2))
@@ -237,6 +253,7 @@ func build_exchange() -> void:
 	for x in [2.52,5.43]:
 		block(Vector3(x,1.56,-2.25),Vector3(.12,3.12,.18),"conduit",true)
 
+	RELAY_ART.install(self)
 	build_street_details()
 	build_blackout_details()
 	DRESSING.relay(self)
@@ -319,12 +336,18 @@ func build_street_details() -> void:
 func apply_quality(level: int) -> void:
 	lighting_quality=level
 	var compatible:=RenderingServer.get_current_rendering_method()=="gl_compatibility"
+	environment.sky=panorama_sky if level>=1 and not compatible else procedural_sky
 	environment.glow_enabled=level>=1 and not compatible
+	environment.glow_intensity=.25 if level==1 else .36
+	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if level==2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance=53. if level==2 else 37.
 	sun.shadow_enabled=level>=1
 	for light in local_lamps: light.shadow_enabled=level==2
 	probe.visible=level==2 and not compatible
 	var viewport:=get_viewport()
 	viewport.msaa_3d=Viewport.MSAA_DISABLED if level==0 else Viewport.MSAA_2X
+	if not compatible:
+		viewport.screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA if level>=1 else Viewport.SCREEN_SPACE_AA_DISABLED
 
 
 func build_blackout_details() -> void:

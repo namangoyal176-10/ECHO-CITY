@@ -144,3 +144,33 @@ pursuit drone and Imani Vale reuse the existing Watcher and Marine assets.
 Facility geometry combines original layout and lighting with the existing
 licensed Quaternius and Mint kit. Guardian warnings and impact audio are
 original synthesized WAVs from tools/author_audio.py.
+
+Phase 6 additions
+
+Quaternius Sci-Fi Essentials Kit, free Standard edition, CC0 1.0.
+Gun_Rifle (ECHO-X1), Gun_Pistol (INFERNO), Gun_Sniper (THUNDER),
+Enemy_EyeDrone (Watcher), Enemy_QuadShell (Sentinel and Hunter),
+Enemy_Trilobite (Guardian), Prop_Crate_Tarp and Prop_Locker.
+https://quaternius.com/packs/scifiessentialskit
+The GLBs retain source geometry, rigs, UVs, and animation where present.
+Shared maps were resized to 1024 pixels. The weapon albedos were graded.
+Original license: art6/essentials/Quaternius-Standard-LICENSE.txt
+
+Quaternius Stylized Nature MegaKit, free Standard edition, CC0 1.0.
+Pine_1, Pine_3 and Fern_1 retain their source geometry and cutout textures.
+https://quaternius.com/packs/stylizednaturemegakit.html
+Original license: art6/nature/Quaternius-Nature-Standard-LICENSE.txt
+Kenney's previously credited CC0 pine is also used for distant groves and Low.
+
+Asphalt 03 by Charlotte Baglioni and Dario Barresi, Poly Haven, CC0 1.0.
+1K diffuse, OpenGL normal and ambient-occlusion/roughness/metallic maps.
+https://polyhaven.com/a/asphalt_03
+Kloppenheim 02 by Greg Zaal, Poly Haven, CC0 1.0. 1K HDR panorama.
+https://polyhaven.com/a/kloppenheim_02
+https://polyhaven.com/license
+
+Raven's four 1K armor grades and two emissive optics masks are project
+derivatives of the previously credited Grab3D Space Marine CC0 source.
+The existing source mesh, rig and normal/roughness maps are retained.
+The menu illustration was generated for ECHO CITY with OpenAI ImageGen and
+is distributed with the project under its MIT terms to the extent applicable.

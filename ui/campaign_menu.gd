@@ -3,6 +3,9 @@ extends CanvasLayer
 const CATALOG = preload("res://campaign/catalog.gd")
 const PROGRESS = preload("res://campaign/progress.gd")
 const ARMORY = preload("res://weapons/energy_armory.gd")
+const PREVIEW = preload("res://ui/art_preview.gd")
+const MODELS = preload("res://weapons/weapon_models.gd")
+const MATTE = preload("res://assets/art6/menu_matte.webp")
 const SAVE = preload("res://save/phase_one_save.gd")
 
 var shell: Node
@@ -42,17 +45,17 @@ func begin(title: String, kicker: String, navigation := true) -> void:
 	add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var background := TextureRect.new()
-	var gradient := Gradient.new()
-	gradient.colors = PackedColorArray([Color("#08111c"),Color("#163345"),Color("#162134")])
-	gradient.offsets = PackedFloat32Array([0.,.62,1.])
-	var texture := GradientTexture2D.new()
-	texture.gradient = gradient
-	texture.fill_to = Vector2(1.,1.)
-	gradient.set_color(2,Color("#151c30"))
-	background.texture = texture
+	background.texture = MATTE
 	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var scrim := ColorRect.new()
+	scrim.color = Color("#07121b83")
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(scrim)
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var outer := MarginContainer.new()
 	frame.add_child(outer)
 	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -93,6 +96,8 @@ func begin(title: String, kicker: String, navigation := true) -> void:
 	line(content,kicker,16,MINT)
 	line(content,title,43,TEXT)
 	content.add_child(HSeparator.new())
+	panel.modulate.a = .76
+	create_tween().bind_node(panel).tween_property(panel,"modulate:a",1.,.19)
 
 func show_page(page: String) -> void:
 	match page:
@@ -123,6 +128,7 @@ func show_page(page: String) -> void:
 			line(content,"Five chapters · 50 planned levels",16,MUTED)
 		"armory": show_armory()
 		"garage": show_garage()
+		"suit": show_suit()
 		"practice":
 			begin("Practice Mode","ISOLATED TRAINING")
 			line(content,"Training sessions use a fresh copy of the range. Campaign saves and unlocks are kept separate.")
@@ -150,9 +156,13 @@ func next_playable() -> int:
 func level_card(id: int) -> void:
 	var entry := CATALOG.level(id)
 	var status := "Completed · Replay" if id<=progress.completed else ("Unlocked" if progress.available(id) else "Locked")
-	var name_button := action(content,"%02d  %s   /   %s" % [id,entry.name,status],select_level.bind(id))
+	var card := PanelContainer.new()
+	content.add_child(card)
+	var body := VBoxContainer.new()
+	card.add_child(body)
+	var name_button := action(body,"%02d  %s   /   %s" % [id,entry.name,status],select_level.bind(id))
 	name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	line(content,"%s · %d XP · %s" % [entry.difficulty,entry.xp,entry.reward],16,MUTED)
+	line(body,"  %s · %d XP · %s" % [entry.difficulty,entry.xp,entry.reward],16,MUTED)
 
 func select_level(id: int) -> void:
 	focused_level = id
@@ -170,8 +180,41 @@ func level_detail(id: int) -> void:
 		action(content,"Replay Mission" if replay else "Start Mission",shell.play.bind("story",id,true,replay))
 	else: line(content,"Locked · complete the previous level",18,MUTED)
 
+func preview(model: Node3D, size: float, center: Vector3, suit := Vector3i(-1,0,0)) -> void:
+	var exhibit := PREVIEW.new()
+	content.add_child(exhibit)
+	exhibit.present(model,size,center,suit)
+
+func show_suit() -> void:
+	begin("Raven","SUIT CUSTOMIZATION")
+	preview(PREVIEW.RAVEN.instantiate(),1.35,Vector3(0,.91,0),PREVIEW.FINISH.selection(config,progress.completed))
+	cosmetics("Outfit",PREVIEW.FINISH.OUTFITS)
+	cosmetics("Visor",PREVIEW.FINISH.VISORS)
+	cosmetics("Helmet",PREVIEW.FINISH.HELMETS)
+	action(content,"Back to Armory",show_page.bind("armory"))
+
+func cosmetics(key: String, options: Array) -> void:
+	line(content,key,18)
+	var picker := OptionButton.new()
+	for item: Array in options:
+		var locked: bool = progress.completed<int(item[2])
+		picker.add_item("%s · Level %d" % [item[0],item[2]] if locked else str(item[0]))
+		picker.set_item_disabled(picker.item_count-1,locked)
+	picker.select(PREVIEW.FINISH.allowed(options,int(config.get_value("Appearance",key,0)),progress.completed))
+	picker.item_selected.connect(func(index: int):
+		config.set_value("Appearance",key,index)
+		write_then_refresh("suit")
+	)
+	content.add_child(picker)
+
+var viewed_weapon := 0
+var viewed_vehicle := 0
+
 func show_armory() -> void:
 	begin("Armory","WEAPON AND SUIT LOADOUT")
+	preview(MODELS.create(viewed_weapon),2.4,Vector3(0,.05,-.38))
+	action(content,"Preview · "+ARMORY.NAMES[viewed_weapon],cycle_weapon)
+	action(content,"Suit Customization",show_page.bind("suit"))
 	var owned: bool = progress.completed>=3 or int(config.get_value("Progress","Blackout",0))>=1
 	for i in range(ARMORY.NAMES.size()):
 		var equipped: bool = int(config.get_value("Progress","EquippedWeapon",0))==i
@@ -180,6 +223,10 @@ func show_armory() -> void:
 	if progress.completed>=9: line(content,"Glassline capacitors · +15% weapon damage",18,MINT)
 	line(content,"Suit integrity %d · %d salvage available" % [progress.maximum_integrity(),progress.salvage],20,MINT)
 	action(content,"Reinforce Suit  /  4 Salvage",upgrade_suit).disabled = progress.suit_tier>=2 or progress.salvage<4
+
+func cycle_weapon() -> void:
+	viewed_weapon = (viewed_weapon+1)%ARMORY.NAMES.size()
+	show_armory()
 
 func pick_weapon(slot: int) -> void:
 	config.set_value("Progress","EquippedWeapon",slot)
@@ -190,6 +237,9 @@ func upgrade_suit() -> void:
 
 func show_garage() -> void:
 	begin("Vehicle Garage","MOTOR POOL")
+	var vehicle_scene: PackedScene = preload("res://assets/vehicles/kestrel_rig.glb") if viewed_vehicle==0 else preload("res://assets/vehicles/bastion_rig.glb")
+	preview(vehicle_scene.instantiate(),.74 if viewed_vehicle==0 else .48,Vector3(0,.69,0))
+	action(content,"Preview · "+("Kestrel Motorcycle" if viewed_vehicle==0 else "Bastion Armored SUV"),cycle_vehicle)
 	var raw: Variant = config.get_value("Vehicles","Fleet",{})
 	var records: Dictionary = raw if raw is Dictionary else {}
 	for id: StringName in [&"bike",&"suv"]:
@@ -204,6 +254,10 @@ func show_garage() -> void:
 	if progress.completed>=10: action(content,"Remove Guardian Amber" if progress.equipped_amber else "Equip Guardian Amber",toggle_amber)
 	line(content,"Relief run · Collect cargo at Bastion Freightworks and bring it to Glassline in the same vehicle to earn salvage, repairs and fleet livery.",18,MUTED)
 	action(content,"Drive Both in Vehicle Practice",shell.play.bind("vehicle",0,false,false))
+
+func cycle_vehicle() -> void:
+	viewed_vehicle = 1-viewed_vehicle
+	show_garage()
 
 func toggle_finish() -> void:
 	progress.equipped_finish = not progress.equipped_finish
@@ -291,7 +345,7 @@ func action(parent: Container, caption: String, callback: Callable) -> Button:
 func style() -> Theme:
 	var theme_new := Theme.new()
 	theme_new.default_font_size = 19
-	theme_new.set_stylebox("panel","PanelContainer",surface(Color("#111f2dee"),Color("#395d6c"),1))
+	theme_new.set_stylebox("panel","PanelContainer",surface(Color("#0b1825de"),Color("#395d6c"),1))
 	theme_new.set_stylebox("normal","Button",surface(Color("#152837"),Color("#365264"),1))
 	theme_new.set_stylebox("hover","Button",surface(Color("#234754"),MINT,1))
 	theme_new.set_stylebox("pressed","Button",surface(Color("#234754"),MINT,2))

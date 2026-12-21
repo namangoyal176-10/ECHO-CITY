@@ -7,7 +7,7 @@ const HUB=preload("res://world/expanse_hub.gd")
 const WATCHER=preload("res://enemies/watcher.gd")
 const NAV=preload("res://enemies/patrol_navigation.gd")
 const PALETTE:="res://world/expanse_palette.tscn"
-const TREE:="res://assets/expanse/pine.glb"
+const VEGETATION=preload("res://world/expanse_vegetation.gd")
 
 @export_range(32,128,16) var chunk_size:=64.
 const ACTIVE_LIMIT:=13
@@ -23,7 +23,7 @@ var staged:Node3D
 var palette:PackedScene
 var palette_requested:=false
 var use_threads:=true
-var tree_mesh:Mesh
+var vegetation = VEGETATION.new()
 var tick_left:=0.
 var loads:=0
 var releases:=0
@@ -53,13 +53,7 @@ func prepare_palette()->bool:
 		else: palette=load(PALETTE)
 	else:
 		palette=load(PALETTE)
-	if palette!=null and ResourceLoader.exists(TREE):
-		var tree:PackedScene=load(TREE)
-		var model:Node3D=tree.instantiate()
-		var branches:=model.find_children("*","MeshInstance3D",true,false)
-		if not branches.is_empty():
-			tree_mesh=branches.front().mesh
-		model.free()
+	if palette!=null: vegetation.prepare()
 	return palette!=null
 
 func build_hub(id:StringName)->void:
@@ -91,7 +85,7 @@ func update(at:Vector3,dt:float,travel:=Vector3.ZERO)->void:
 			if current.has(key): continue
 			staged=CHUNK.new()
 			add_child(staged)
-			staged.prepare(city,key,chunk_size,tree_mesh)
+			staged.prepare(city,key,chunk_size,vegetation)
 			break
 	update_robots(at,dt)
 	update_peak_ms=maxf(update_peak_ms,(Time.get_ticks_usec()-tick_started)/1000.)

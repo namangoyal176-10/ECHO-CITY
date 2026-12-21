@@ -14,7 +14,7 @@ func _ready() -> void:
 	brain.profile.windup=.98
 	brain.profile.attack_range=3.4
 	health=82
-	shell.scale=Vector3(1.28,1.32,1.75)
+	shell.scale=Vector3(.73,.72,.93)
 	for mesh:MeshInstance3D in shell.find_children("*","MeshInstance3D",true,false):
 		for index in range(mesh.mesh.get_surface_count()):
 			var source:=mesh.get_active_material(index) as BaseMaterial3D

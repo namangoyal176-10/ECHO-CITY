@@ -7,18 +7,18 @@ var rect:Rect2
 var entries:Array[Dictionary]=[]
 var key:String
 var job:=0
-var tree:Mesh
+var vegetation: RefCounted
 var props:Array[Vector3]=[]
 var reserve_at:=Vector3.INF
 
-func prepare(owner_city:Node3D,coordinate:Vector2i,side:float,tree_mesh:Mesh)->void:
+func prepare(owner_city:Node3D,coordinate:Vector2i,side:float,grove_art: RefCounted)->void:
 	city=owner_city
 	cell=coordinate
 	key=MAP.cell_name(cell)
 	rect=MAP.cell_rect(cell,side)
 	reserve_at=MAP.field_site(cell,side)
 	entries=MAP.parcels(cell,side)
-	tree=tree_mesh
+	vegetation=grove_art
 	name="Chunk_%s_%s" % [cell.x,cell.y]
 
 func step_build()->bool:
@@ -81,7 +81,7 @@ func build_parcel(parcel:Dictionary)->void:
 		prop("Prop_Vent_Big",center+Vector3(1,ht+.26,0),Vector3(2.3,.54,1.08))
 
 func plant_groves()->void:
-	if tree==null or props.is_empty(): return
+	if props.is_empty(): return
 	var transforms:Array[Transform3D]=[]
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=MAP.seed_for(cell)+515
@@ -91,6 +91,7 @@ func plant_groves()->void:
 	grove.add_to_group(&"environment_obstacle")
 	add_child(grove)
 	var rocks: Array[Transform3D]=[]
+	var understory: Array[Transform3D]=[]
 	for trunk in props:
 		var rock_at:=trunk+Vector3(1.8,.29,-2.3)
 		if eligible_prop(rock_at):
@@ -110,7 +111,10 @@ func plant_groves()->void:
 			hit.position=at+Vector3.UP*trunk_shape.height*.5
 			hit.shape=trunk_shape
 			grove.add_child(hit)
-	if not transforms.is_empty(): FOUNDATION.batch(self,tree,transforms)
+			var fern_at:=at+Vector3(1.12,.02,-.81).rotated(Vector3.UP,yaw)
+			if index%2==0 and eligible_prop(fern_at):
+				understory.append(Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3.ONE*.15),fern_at))
+	if not transforms.is_empty(): vegetation.plant(self,transforms,understory,posmod(cell.x+cell.y,2),city.lighting_quality)
 	else: grove.queue_free()
 	if not rocks.is_empty():
 		var rock:=SphereMesh.new()

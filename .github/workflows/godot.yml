@@ -62,3 +62,6 @@ jobs:
           ECHO_CHAPTER_LEVEL=7 ECHO_CHAPTER_RIDE=suv "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 7800 --script res://tools/chapter_regression.gd 2>&1 | tee "$RUNNER_TEMP/chapter-suv.log"
           if grep -q 'ERROR:' "$RUNNER_TEMP/chapter-suv.log"; then exit 1; fi
           grep -q 'PHASE5_LEVEL 7 completed=true' "$RUNNER_TEMP/chapter-suv.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 3500 --script res://tools/art_regression.gd 2>&1 | tee "$RUNNER_TEMP/art.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/art.log"; then exit 1; fi
+          grep -q 'PHASE6_ART completed=true' "$RUNNER_TEMP/art.log"

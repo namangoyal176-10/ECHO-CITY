@@ -52,11 +52,11 @@ func run() -> void:
 
 	# Build an actual Ashwood chunk as the streamer does, then exercise its scenery bodies.
 	var palette: bool=world.wide.prepare_palette()
-	expect(palette and world.wide.tree_mesh!=null,"shared tree mesh available")
+	expect(palette and world.wide.vegetation.foliage.size()==4,"shared tree and foliage meshes available")
 	var chunk:=CHUNK.new()
 	world.wide.add_child(chunk)
 	var cell:=LAYOUT.cell_for(Vector2(-329.,827.),world.wide.chunk_size)
-	chunk.prepare(world,cell,world.wide.chunk_size,world.wide.tree_mesh)
+	chunk.prepare(world,cell,world.wide.chunk_size,world.wide.vegetation)
 	while not chunk.step_build(): pass
 	await ticks(3)
 	var grove:=chunk.get_node_or_null("GroveTrunks") as StaticBody3D

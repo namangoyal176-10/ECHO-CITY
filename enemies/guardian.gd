@@ -2,7 +2,7 @@ extends Node3D
 
 signal defeated_core
 
-const SHELL=preload("res://assets/blackout/sentinel.glb")
+const SHELL=preload("res://assets/art6/essentials/Enemy_Trilobite.glb")
 const MAX_HEALTH:=450
 const PHASE_MARKS:=[300,150]
 enum Attack { SWEEP, RUPTURE, RINGS }
@@ -24,14 +24,16 @@ var animator:AnimationPlayer
 var core:MeshInstance3D
 var warning_shapes:Array[MeshInstance3D]=[]
 var weak_material:StandardMaterial3D
+var warning_material:StandardMaterial3D
 var target:Area3D
 
 func assemble(world:Node3D) -> void:
 	city=world
 	shell=SHELL.instantiate()
-	shell.scale=Vector3(2.65,2.95,2.75)
+	shell.scale=Vector3(1.03,.93,.78)
 	add_child(shell)
 	animator=shell.find_children("*","AnimationPlayer",true,false).front()
+	animator.get_animation("Idle").loop_mode=Animation.LOOP_LINEAR
 	animator.play("Idle")
 	for mesh:MeshInstance3D in shell.find_children("*","MeshInstance3D",true,false):
 		for index in range(mesh.mesh.get_surface_count()):
@@ -64,11 +66,12 @@ func assemble(world:Node3D) -> void:
 	core.mesh=socket
 	core.rotation.x=PI*.5
 	target.add_child(core)
+	warning_material=new_finish(Color("#ff59478f"),true)
 	for index in range(3):
 		var projection:=MeshInstance3D.new()
 		projection.top_level=true
 		projection.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		projection.material_override=new_finish(Color("#ff4e4694"),true)
+		projection.material_override=warning_material
 		add_child(projection)
 		projection.hide()
 		warning_shapes.append(projection)
@@ -108,7 +111,7 @@ func receive_energy(amount:int,_disable:float,_source:=Vector3.INF) -> void:
 		clear_warning()
 		target.set_deferred("collision_layer",0)
 		core.hide()
-		animator.play("Death" if animator.has_animation("Death") else "Idle",.16)
+		animator.play("TurnOff",.16)
 		defeated_core.emit()
 
 func step(dt:float) -> void:
@@ -121,6 +124,9 @@ func step(dt:float) -> void:
 	if warning_left>0.:
 		warning_left=maxf(0.,warning_left-dt)
 		if warning_left==0.: resolve_attack()
+		else:
+			var flash := .5+.5*sin(warning_left*15.)
+			warning_material.albedo_color=Color(1.,.25+flash*.23,.12,.43+flash*.24)
 		return
 	next_attack-=dt
 	if next_attack<=0.: start_warning()

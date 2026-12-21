@@ -11,6 +11,12 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 6 · Visual and presentation pass
+
+The Relay Exchange street, streamed roads and Ashwood groves use new materials and scenery. Sentinel, Watcher and the Guardian use distinct rigged robots. ECHO-X1, INFERNO and THUNDER use textured models on the existing weapon sockets. On **Low**, the city uses the simpler sky and tree meshes. **Balanced** and **High** add HDR lighting, nearby foliage and stronger shadow settings.
+
+From **Armory → Suit Customization**, preview Raven and equip armor finishes, visor colors and helmet optics. Complete levels 4, 5, 6, 8, 9 and 10 to unlock more choices. Changes save to the selected campaign profile and carry into Free Roam. The Armory and Vehicle Garage also have 3D previews. The [Phase 6 report](docs/PHASE_6.md) lists asset sources, verification, and a manual visual review route.
+
 ## Phase 5 · Chapter One complete
 
 Pick **Story Campaign** or **Level Selection**. Finishing Shelter Signal unlocks **The Machine Hunt**, followed by **Escape Protocol**, **The Underground**, **Project NEXUS**, and **The Guardian**. An existing Phase 4B save with five clears can start Level 6 immediately.

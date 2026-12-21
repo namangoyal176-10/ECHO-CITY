@@ -21,6 +21,7 @@ const MISSION=preload("res://missions/dead_channel.gd")
 const INVENTORY=preload("res://inventory/field_inventory.gd")
 const SAVE=preload("res://save/phase_one_save.gd")
 const SOUND=preload("res://audio/soundstage.gd")
+const CATALOG=preload("res://campaign/catalog.gd")
 const HUD=preload("res://ui/showcase_hud.gd")
 const INPUT=preload("res://input/control_bindings.gd")
 const ARMORY=preload("res://weapons/energy_armory.gd")
@@ -115,6 +116,7 @@ var district_ticks:=0
 var recovery_verified:=false
 var recovery_count:=0
 var pickup:Node3D
+var issue_label:Label3D
 var supply_gate:AnimatableBody3D
 var bench_stats:=false
 var confirmed_hits:=0
@@ -237,6 +239,9 @@ func _ready() -> void:
 	hud.option_changed.connect(set_option)
 	hud.city_map.waypoint_changed.connect(set_waypoint)
 	runner=RUNNER.new()
+	if campaign!=null:
+		var appearance_file:=save.read(profile_path) if free_roam else config
+		runner.appearance=RUNNER.FINISH.selection(appearance_file,chapter_clearance)
 	runner.position=spawn_position()
 	if not practice:
 		if launch_zone!=&"": streamer.ready_at(launch_zone,runner.position)
@@ -292,6 +297,7 @@ func _ready() -> void:
 	if blackout.phase>=BLACKOUT.Phase.SENTINEL:
 		unlock_armory(int(config.get_value("Progress","EquippedWeapon",0)))
 	pickup.visible=not practice and not free_roam and blackout.phase==BLACKOUT.Phase.ARMORY
+	issue_label.enabled=pickup.visible
 	if free_roam:
 		unlock_armory()
 		armory.practice_refill()
@@ -311,6 +317,8 @@ func _ready() -> void:
 			inventory.reward()
 		hud.set_advanced(runner.parkour_enabled,runner.slide_enabled,chapter_clearance>=8 or campaign.id>=9)
 	if mission.phase>=MISSION.Phase.DISRUPT: cache_visual.visible=false
+	if campaign!=null and campaign.id>0:
+		hud.start_briefing(campaign.id,CATALOG.level(campaign.id).name)
 	if campaign!=null and campaign.id==1:
 		hud.flash("VALE / 2087. NEXUS owns the grid. If you can hear this, find my beacon.")
 		campaign.setup_training()
@@ -740,7 +748,9 @@ func build_armory_displays() -> void:
 	add_child(pickup)
 	pickup.position=stand+Vector3.UP*.09
 	pickup.rotation.y=-PI*.5
-	marker("ECHO-X1 / ISSUE RACK",stand+Vector3.UP*.52,Color("#83f4ee"),19)
+	issue_label=preload("res://world/art_label.gd").new()
+	add_child(issue_label)
+	issue_label.configure("ISSUE RACK",stand+Vector3.UP*.58,Color("#83f4ee"),17,0.,5.7)
 	for slot in range(3):
 		var at:=ARMORY_BENCH+Vector3(-1.32+slot*.75,.36,.20)
 		var preview:Node3D=MODELS.create(slot)
@@ -748,13 +758,12 @@ func build_armory_displays() -> void:
 		add_child(preview)
 		preview.position=at
 		block(at-Vector3.UP*.26,Vector3(.66,.39,.57),"steel",true)
-		marker(ARMORY.NAMES[slot],at+Vector3.UP*.42,ARMORY.COLORS[slot],21)
-	marker("ARMORY / E",ARMORY_BENCH+Vector3(-.58,1.03,.19),Color("#a4efdf"),20)
+	marker("ARMORY",ARMORY_BENCH+Vector3(-.58,1.05,.19),Color("#a4efdf"),19,0.,self,true,8.)
 
 func armory_summary() -> String:
 	var stats:=PackedStringArray()
 	for slot in range(3):
-		stats.append("%d  %s · %d cell · %dm · %d damage%s" % [slot+1,ARMORY.NAMES[slot],ARMORY.CAPACITY[slot],int(ARMORY.RANGE[slot]),ARMORY.DAMAGE[slot]," · disrupts" if slot==2 else ""])
+		stats.append("%d  %s · %d cell · %dm · %d damage%s" % [slot+1,ARMORY.NAMES[slot],ARMORY.CAPACITY[slot],int(ARMORY.RANGE[slot]),roundi(ARMORY.DAMAGE[slot]*(1.15 if armory.amplified else 1.))," · disrupts" if slot==2 else ""])
 	return "\n".join(stats)
 
 func save_exploration() -> void:
@@ -897,6 +906,7 @@ func interact() -> void:
 			if before==BLACKOUT.Phase.ARMORY:
 				unlock_armory()
 				pickup.hide()
+				issue_label.enabled=false
 				runner.pickup_pose=.56
 				hud.flash("ECHO-X1 equipped · INFERNO and THUNDER issued · select with 1–3")
 			elif before==BLACKOUT.Phase.NEXUS: hud.flash("NEXUS recovered. Follow the rear service lights.")

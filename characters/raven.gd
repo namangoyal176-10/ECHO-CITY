@@ -1,7 +1,7 @@
 extends CharacterBody3D
 
 const POSES = preload("res://animations/raven_pose_library.gd")
-const SUPPORT_GRIPS := [Vector3(-.070,.026,-.27),Vector3(-.065,.040,-.090),Vector3(-.068,.045,-.14)]
+const SUPPORT_GRIPS = preload("res://weapons/weapon_models.gd").SUPPORT_GRIPS
 const SUIT = preload("res://assets/marine.glb")
 
 var command := Vector2.ZERO
@@ -36,6 +36,8 @@ var slide_heading:=Vector3.ZERO
 var dodge_pending:=false
 var traverse_points:Array[Vector3]=[]
 var traverse_clip:=""
+const FINISH=preload("res://characters/raven_finish.gd")
+var appearance:=Vector3i.ZERO
 var jump_pending := false
 var touch_crouch := false
 var crouching := false
@@ -133,18 +135,7 @@ func update_weapon_mount() -> void:
 	weapon_socket.global_transform=Transform3D(hold,hand.global_position+hold*Vector3(.008,-.026,-.021))
 
 func apply_finish() -> void:
-	for surface in suit.find_children("*","MeshInstance3D",true,false):
-		var original: Material = surface.get_active_material(0)
-		if not original is StandardMaterial3D: continue
-		var armor: StandardMaterial3D = original.duplicate()
-		armor.albedo_texture=load("res://assets/raven/obsidian_albedo.jpg")
-		armor.emission_enabled=true
-		armor.emission=Color.WHITE
-		armor.emission_texture=load("res://assets/raven/visor_emission.png")
-		armor.emission_operator=BaseMaterial3D.EMISSION_OP_MULTIPLY
-		armor.emission_energy_multiplier=1.35
-		surface.set_surface_override_material(0,armor)
-		finish_ready=armor.albedo_texture!=null and armor.emission_texture!=null and armor.normal_enabled and armor.roughness_texture!=null
+	finish_ready=FINISH.apply(suit,appearance)
 
 func request_jump() -> void:
 	jump_pending=true
@@ -317,8 +308,13 @@ func _physics_process(dt: float) -> void:
 	elif armed and horizontal<.26 and is_on_floor():
 		clip="stance/reload" if reloading else "stance/fire" if weapon_pose>.32 else "stance/aim" if aiming else "stance/hold"
 	if animator.current_animation!=clip:
-		animator.play(clip,.16)
-	animator.speed_scale=clampf(horizontal/(4.7 if clip=="run" else 2.6),.46,1.42) if not clip.begins_with("stance") else 1.14 if clip=="stance/sprint" else 1.0
+		animator.play(clip,.09 if clip in ["stance/fire","stance/land","stance/hit"] else .18)
+	var cycle_rate := 1.0
+	match clip:
+		"walk": cycle_rate=clampf(horizontal/(1.6 if crouching else 2.6),.48,1.4)
+		"run": cycle_rate=clampf(horizontal/4.7,.65,1.4)
+		"stance/sprint": cycle_rate=clampf(horizontal/5.9,.90,1.32)
+	animator.speed_scale=lerpf(animator.speed_scale,cycle_rate,1.-exp(-17.*dt))
 	if is_on_floor() and horizontal>.25:
 		footstep_timer-=dt
 		if footstep_timer<=0.0:
