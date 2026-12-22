@@ -9,20 +9,69 @@ var world: Node
 var menu
 var profile := SAVE.PATH
 
+const DESKTOP_REVIEW=[
+	"--smoke","--benchmark","--combat-smoke","--district-smoke","--practice-smoke","--city-smoke",
+	"--trace-smoke","--enemy-practice-smoke","--west-link-smoke","--wide-smoke","--vehicle-range-smoke",
+	"--vehicle-smoke","--review-capture","--city-review","--expanse-review","--wide-profile","--vehicle-profile",
+]
+const TRAINING={"--enemy-practice":"enemy","--practice":"combat","--vehicle-practice":"vehicle","--survival":"survival"}
+
+static func startup_route(args:PackedStringArray,mobile:bool) -> String:
+	if mobile: return "menu"
+	for arg in args:
+		if arg in DESKTOP_REVIEW: return "review"
+	return TRAINING.get(args[0],"menu") if args.size()==1 else "menu"
+
 func _ready() -> void:
-	if OS.has_feature("mobile"): Engine.max_fps=30
-	var args:=OS.get_cmdline_user_args()
-	var practice_modes:={"--enemy-practice":"enemy","--practice":"combat","--vehicle-practice":"vehicle","--survival":"survival"}
-	var training: String=practice_modes.get(args[0],"") if args.size()==1 else ""
-	if not args.is_empty() and training.is_empty():
-		world = WORLD.instantiate()
+	var mobile:=OS.has_feature("mobile")
+	var route:=startup_route(OS.get_cmdline_user_args(),mobile)
+	if route=="review":
+		world=WORLD.instantiate()
 		add_child(world)
 		return
-	profile = PROGRESS.active_profile()
-	menu = MENU.new()
+	if mobile:
+		Engine.max_fps=30
+		get_window().content_scale_aspect=Window.CONTENT_SCALE_ASPECT_EXPAND
+	profile=PROGRESS.active_profile()
+	menu=MENU.new()
 	add_child(menu)
 	menu.open(self)
-	if not training.is_empty(): play(training,0,true,false)
+	if mobile: show_startup()
+	if route!="menu": play(route,0,true,false)
+
+func show_startup() -> void:
+	var layer:=CanvasLayer.new()
+	layer.layer=100
+	add_child(layer)
+	var veil:=ColorRect.new()
+	veil.color=Color("#09131e")
+	layer.add_child(veil)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center:=CenterContainer.new()
+	center.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	veil.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var stack:=VBoxContainer.new()
+	stack.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stack.add_theme_constant_override("separation",18)
+	center.add_child(stack)
+	var logo:=TextureRect.new()
+	logo.texture=preload("res://assets/exchange_icon.svg")
+	logo.custom_minimum_size=Vector2(118,118)
+	logo.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	logo.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	stack.add_child(logo)
+	for title in ["ECHO CITY","Loading profile"]:
+		var label:=Label.new()
+		label.text=title
+		label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		label.add_theme_font_size_override("font_size",34 if title=="ECHO CITY" else 18)
+		stack.add_child(label)
+	var fade:=layer.create_tween()
+	fade.tween_interval(.55)
+	fade.tween_property(veil,"modulate:a",0.,.20)
+	fade.tween_callback(layer.queue_free)
 
 func play(mode: String, level: int, start: bool, replay: bool) -> void:
 	launch.call_deferred(mode,level,start,replay)

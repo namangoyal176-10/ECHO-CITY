@@ -82,7 +82,7 @@ func run() -> void:
 	root.add_child(city)
 	await frames(10)
 	pad=city.hud.mobile_pad
-	check(Engine.max_fps==30 and city.choices[&"Vegetation"]==0,"conservative mobile defaults")
+	check(Engine.max_fps==30 and city.choices[&"Vegetation"]==1,"conservative mobile defaults")
 	var center:=Vector2(124,560)
 	var look_center:=Vector2(780,370)
 	touch(0,center,true)
@@ -133,9 +133,9 @@ func run() -> void:
 	city.set_option(&"Quality",0.)
 	check(int(city.choices[&"Vegetation"])==0 and not city.sun.shadow_enabled,"Low preset restores conservative graphics")
 	city.set_option(&"FPS",60.)
-	city.set_option(&"Resolution",.65)
+	city.set_option(&"Resolution",.85)
 	city.flush_mobile_settings()
-	check(Engine.max_fps==60 and is_equal_approx(city.get_viewport().scaling_3d_scale,.65),"frame cap and render scale apply")
+	check(Engine.max_fps==60 and is_equal_approx(city.get_viewport().scaling_3d_scale,.85),"frame cap and render scale apply")
 	var restored:=SAVE.new().read(city.save_path)
 	check(int(restored.get_value("Mobile","FPS",0))==60,"mobile setting persists")
 	for file in [path,city.save_path]:

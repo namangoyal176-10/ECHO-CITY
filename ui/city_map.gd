@@ -77,6 +77,17 @@ func set_mode(expanded:bool)->void:
 		clear_pin.visible=large
 	queue_redraw()
 
+func place_mobile(safe:Rect2,rail_bottom:float) -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	if large:
+		var room:=Vector2(minf(700.,safe.size.x-32.),minf(582.,safe.end.y-rail_bottom-26.))
+		size=room
+		position=Vector2(safe.get_center().x-room.x*.5,rail_bottom+12.)
+	else:
+		size=Vector2(minf(184.,safe.size.x*.20),minf(166.,safe.size.y*.27))
+		position=Vector2(safe.end.x-size.x-20.,rail_bottom+12.)
+	queue_redraw()
+
 func viewport_region()->Rect2:
 	return Rect2(Vector2(6,34),size-Vector2(12,79 if large else 46))
 

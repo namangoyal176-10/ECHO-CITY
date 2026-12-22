@@ -54,8 +54,11 @@ const PRACTICE_SPAWN:=Vector3(0,.05,7.4)
 const SPAWN=Vector3(0,.05,6.1)
 
 const TREE_DETAIL=preload("res://world/expanse_vegetation.gd")
+const DIAGNOSTICS=preload("res://mobile/diagnostics.gd")
 const MOBILE=preload("res://mobile/profile.gd")
 var mobile_session:=false
+var diagnostics:=DIAGNOSTICS.new()
+var diagnostics_left:=0.
 var suspended:=false
 var app_foreground:=true
 var app_focused:=true
@@ -186,7 +189,7 @@ var hud_elapsed := 0.0
 func _ready() -> void:
 	INPUT.install()
 	mobile_session=OS.has_feature("mobile") or bool(launch_options.get("touch_test",false))
-	var args:=OS.get_cmdline_user_args()
+	var args:=PackedStringArray() if OS.has_feature("mobile") else OS.get_cmdline_user_args()
 	combat_smoke="--combat-smoke" in args
 	district_smoke="--district-smoke" in args
 	city_smoke="--city-smoke" in args
@@ -243,7 +246,7 @@ func _ready() -> void:
 		&"Ambience":float(config.get_value("Audio","Ambience",.58)),
 		&"Effects":float(config.get_value("Audio","Effects",.74)),
 		&"Sensitivity":float(config.get_value("Player","Sensitivity",1.0)),
-		&"Quality":int(config.get_value("Player","Quality",0 if mobile_session else 1)),
+		&"Quality":int(config.get_value("Player","Quality",1)),
 	}
 	if mobile_session: MOBILE.read_into(config,choices)
 	build_exchange()
@@ -456,6 +459,19 @@ func set_option(option: StringName,value: float) -> void:
 
 func request_action(action: StringName) -> void:
 	if suspended: return
+	if action==&"diagnostics":
+		diagnostics.enabled=not diagnostics.enabled
+		diagnostics_left=0.
+		hud.flash("Diagnostics enabled" if diagnostics.enabled else "Diagnostics off")
+		if not diagnostics.enabled: hud.show_diagnostics(false,"")
+		return
+	if action==&"diagnostics_export":
+		update_diagnostics()
+		if diagnostics.export()==OK:
+			if DisplayServer.get_name()!="headless": DisplayServer.clipboard_set(diagnostics.report())
+			hud.flash("Diagnostics saved and copied to clipboard" if DisplayServer.get_name()!="headless" else "Diagnostics saved")
+		else: hud.flash("Could not write diagnostics")
+		return
 	if action==&"skip_tutorial":
 		if campaign!=null and campaign.id==1: campaign.finish()
 		return
@@ -1104,6 +1120,7 @@ func flush_mobile_settings() -> void:
 func set_session_suspended(paused:bool) -> void:
 	if runner==null or audio==null or suspended==paused: return
 	suspended=paused
+	diagnostics.record("suspend" if paused else "resume")
 	cancel_mobile_input()
 	aiming_toggle=false
 	runner.aiming=false
@@ -1134,7 +1151,17 @@ func apply_mobile() -> void:
 	if not mobile_session: return
 	Engine.max_fps=int(choices[&"FPS"])
 	get_viewport().scaling_3d_scale=choices[&"Resolution"]
+	get_viewport().texture_mipmap_bias=-.18
+	get_viewport().mesh_lod_threshold=1.15 if int(choices[&"Quality"])==0 else 1.
 	get_viewport().msaa_3d=Viewport.MSAA_DISABLED
+	for name in ["road","pave","plaster"]:
+		var finish:BaseMaterial3D=materials[name]
+		finish.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	materials.road.albedo_color=Color("#909ba5")
+	environment.ambient_light_energy=.71
+	if materials.has("basin_north"): materials.basin_north.albedo_color=Color("#abb1aa")
+	materials.cyan.emission_energy_multiplier=.88
+	materials.amber.emission_energy_multiplier=.90
 	var shadows:int=int(choices[&"Shadows"])
 	sun.shadow_enabled=shadows>0
 	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if shadows==2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -1146,6 +1173,27 @@ func apply_mobile() -> void:
 	for tree in get_tree().get_nodes_in_group(&"mobile_vegetation"):
 		TREE_DETAIL.apply_quality(tree,int(choices[&"Vegetation"]))
 	update_mobile_camera()
+
+func update_diagnostics() -> void:
+	if hud==null or runner==null: return
+	var visible_size:=get_viewport().get_visible_rect().size
+	var scale:=get_viewport().scaling_3d_scale
+	var fps:=Engine.get_frames_per_second()
+	var nearby:=0
+	for unit in get_tree().get_nodes_in_group(&"city_robot"):
+		if active_robot(unit) and runner.global_position.distance_squared_to(unit.global_position)<35.*35.: nearby+=1
+	if is_instance_valid(current_boss()) and not current_boss().defeated: nearby+=1
+	var touch_count:int=hud.mobile_pad.fingers.size() if hud.mobile_pad!=null else 0
+	var mode:String=String(launch_options.get("mode","review"))
+	var ride_name:String=String(fleet.current.variant) if mounted() else "on foot"
+	var view:=Vector2(DisplayServer.window_get_size()) if DisplayServer.get_name()!="headless" else visible_size
+	var aim:=aiming_toggle
+	var memory:float=OS.get_static_memory_usage()/1048576.
+	var vehicle_state:=ride_name
+	if mounted(): vehicle_state+=" / %s" % String(FLEET.DRIVE.VIEWS[fleet.current.view_mode])
+	diagnostics.sample={"version":"0.9.8","fps":fps,"frame_ms":snappedf(get_process_delta_time()*1000.,.1),"viewport":[int(view.x),int(view.y)],"estimated_render_pixels":[roundi(view.x*scale),roundi(view.y*scale)],"render_scale":scale,"preset":["Low","Balanced","High"][clampi(int(choices[&"Quality"]),0,2)],"tracked_memory_mib":snappedf(memory,.1),"active_chunks":wide.current.size(),"nearby_enemies":nearby,"touch_fingers":touch_count,"aiming":aim,"audio_paused":audio.suspended,"mode":mode,"mission":campaign.id if campaign!=null else 0,"vehicle":vehicle_state}
+	var data:Dictionary=diagnostics.sample
+	hud.show_diagnostics(diagnostics.enabled,"%d FPS   %.1f ms   %s\n3D ≈ %d × %d   %.0f MiB tracked\nChunks %d   Enemies %d   Fingers %d\n%s · Lv %d · %s\nAudio %s" % [fps,data.frame_ms,data.preset,data.estimated_render_pixels[0],data.estimated_render_pixels[1],memory,data.active_chunks,nearby,touch_count,mode,data.mission,vehicle_state,"paused" if audio.suspended else "active"])
 
 func update_mobile_camera() -> void:
 	var camera:=get_viewport().get_camera_3d()
@@ -1436,6 +1484,11 @@ func playable_at(at: Vector3) -> bool:
 
 func _physics_process(dt: float) -> void:
 	if suspended: return
+	if diagnostics.enabled:
+		diagnostics_left-=dt
+		if diagnostics_left<=0.:
+			diagnostics_left=.45
+			update_diagnostics()
 	if mobile_session:
 		input_resume_left=maxf(0.,input_resume_left-dt)
 		runner.touch_vector=hud.mobile_pad.move

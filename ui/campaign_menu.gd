@@ -78,18 +78,22 @@ func begin(title: String, kicker: String, navigation := true) -> void:
 		var rail := VBoxContainer.new()
 		rail.custom_minimum_size.x = 280
 		rail.add_theme_constant_override("separation",5)
-		columns.add_child(rail)
+		var rail_scroll:=ScrollContainer.new()
+		rail_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		rail_scroll.custom_minimum_size.x=296
+		columns.add_child(rail_scroll)
+		rail_scroll.add_child(rail)
 		line(rail,"ECHO CITY",35,MINT)
 		line(rail,"THE SILENT APOCALYPSE",15,MUTED)
 		rail.add_child(HSeparator.new())
 		for entry in [["continue","Continue Game"],["new","New Game"],["story","Story Campaign"],
 			["levels","Level Selection"],["free","Free Roam"],["armory","Armory"],
-			["garage","Vehicle Garage"],["practice","Practice Mode"],["settings","Settings"],
+			["garage","Vehicle Garage"],["survival","Survival Mode"],["practice","Practice Mode"],["settings","Settings"],
 			["credits","Credits"],["quit","Quit"]]:
 			var key: String = entry[0]
 			var button := action(rail,entry[1],show_page.bind(key))
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			button.disabled = key=="continue" and not FileAccess.file_exists(shell.profile)
+			button.disabled = key=="continue" and config.get_sections().is_empty()
 		line(rail,"%s  /  %d XP" % [progress.rank(),progress.xp],14,MINT)
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -114,6 +118,10 @@ func show_page(page: String) -> void:
 	match page:
 		"continue":
 			shell.play.call_deferred("story",next_playable(),false,false)
+		"survival":
+			begin("Survival Mode","ISOLATED TRAINING")
+			line(content,"Clear five waves, resupply between rounds, and beat your best score.",22)
+			action(content,"Start Survival",shell.play.bind("survival",0,false,false))
 		"free":
 			shell.play("free",0,false,false)
 		"quit":
@@ -321,7 +329,7 @@ func show_settings() -> void:
 		content.add_child(slider)
 	var quality := OptionButton.new()
 	for option in ["Low","Balanced","High"]: quality.add_item(option)
-	quality.select(clampi(int(config.get_value("Player","Quality",0 if OS.has_feature("mobile") else 1)),0,2))
+	quality.select(clampi(int(config.get_value("Player","Quality",1)),0,2))
 	quality.item_selected.connect(func(index: int):
 		for key in MOBILE.VIDEO:
 			if config.has_section_key("Mobile",key): config.erase_section_key("Mobile",key)

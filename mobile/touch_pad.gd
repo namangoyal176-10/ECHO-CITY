@@ -7,11 +7,33 @@ const FOOT=[
 ]
 const DRIVE_LEFT=[[&"move_left","LEFT"],[&"move_right","RIGHT"]]
 const DRIVE_RIGHT=[[&"move_up","GO"],[&"move_down","BRAKE / REV"],[&"handbrake","HANDBRAKE"],[&"interact","EXIT"]]
+const ICONS={
+	&"shoot":[[-5,0],[5,0],[0,0],[0,5]],
+	&"aim":[[-6,0],[-3,0],[3,0],[6,0],[0,-6],[0,-3],[0,3],[0,6]],
+	&"jump":[[-5,2],[0,-4],[0,-4],[5,2],[0,-4],[0,6]],
+	&"interact":[[-5,0],[-2,3],[-2,3],[5,-4]],
+	&"reload":[[-5,3],[-5,-3],[-5,-3],[4,-3],[4,-3],[4,3]],
+	&"swap":[[-6,-3],[6,-3],[6,-3],[2,-6],[6,4],[-6,4],[-6,4],[-2,1]],
+	&"sprint":[[-6,4],[1,-4],[1,-4],[6,4],[-3,4],[3,-2]],
+	&"pulse":[[-6,1],[-2,1],[-2,1],[0,-5],[0,-5],[2,5],[2,5],[4,0],[4,0],[6,0]],
+	&"shield":[[-5,-4],[5,-4],[-5,-4],[-3,2],[5,-4],[3,2],[-3,2],[0,5],[3,2],[0,5]],
+	&"scan":[[-6,0],[0,-4],[0,-4],[6,0],[6,0],[0,4],[0,4],[-6,0]],
+	&"dodge":[[-6,-4],[-2,0],[-2,0],[-6,4],[0,-4],[4,0],[4,0],[0,4]],
+	&"move_left":[[4,-5],[-3,0],[-3,0],[4,5]],
+	&"move_right":[[-4,-5],[3,0],[3,0],[-4,5]],
+	&"move_up":[[-5,3],[0,-3],[0,-3],[5,3]],
+	&"move_down":[[-5,-3],[0,3],[0,3],[5,-3]],
+	&"handbrake":[[-4,-5],[-4,5],[4,-5],[4,5],[-4,0],[4,0]],
+	&"map":[[-5,-4],[0,-2],[0,-2],[5,-4],[-5,4],[0,6],[0,6],[5,4],[-5,-4],[-5,4],[5,-4],[5,4]],
+	&"settings":[[-5,-4],[5,-4],[-5,0],[5,0],[-5,4],[5,4]],
+	&"vehicle_camera":[[-6,-3],[6,-3],[-6,3],[6,3],[-6,-3],[-6,3],[6,-3],[6,3]],
+}
 const HOLD=[&"shoot",&"sprint",&"move_up",&"move_down",&"move_left",&"move_right"]
 signal action_pressed(action:StringName)
 signal view_drag(delta:Vector2)
 
 var bounds:=Rect2()
+var look_exclusion:=Rect2()
 var buttons:Dictionary={}
 var fingers:Dictionary={}
 var held:Dictionary={}
@@ -25,6 +47,9 @@ var scan:=false
 var scale_buttons:=1.
 var opacity:=.78
 var offset:=0.
+var inset:=0.
+var rail_end:=0.
+var controls_top:=0.
 var move_center:=Vector2.ZERO
 var move:=Vector2.ZERO
 var axis_radius:=88.
@@ -43,10 +68,13 @@ func layout(safe:Rect2) -> void:
 	var side:=minf(safe.size.x/900.,safe.size.y/520.)
 	var cell:=Vector2(77.,60.)*clampf(scale_buttons,.8,1.25)*minf(1.,side)
 	var stride:=cell+Vector2.ONE*8.
-	var end:=safe.end-Vector2(20.,20.)
+	var inward:=clampf(inset,0.,1.)*minf(54.,safe.size.x*.045)
+	var end:=safe.end-Vector2(20.+inward,20.)
+	controls_top=end.y-cell.y-stride.y*2.
 	end.y-=clampf(offset,0.,1.)*minf(safe.size.y*.15,85.)
 	var right:=end-cell
-	var top:=Vector2(right.x,safe.position.y+18.)
+	var top:=Vector2(safe.end.x-20.-cell.x,safe.position.y+18.)
+	rail_end=top.y+cell.y
 	put(&"settings","SET",top,cell)
 	if not confined: put(&"map","MAP",top-Vector2(stride.x,0.),cell)
 	if mode==&"map":
@@ -56,7 +84,7 @@ func layout(safe:Rect2) -> void:
 	if mode==&"drive":
 		for i in DRIVE_LEFT.size():
 			var item:Array=DRIVE_LEFT[i]
-			put(item[0],item[1],Vector2(safe.position.x+20.+stride.x*i,right.y),cell)
+			put(item[0],item[1],Vector2(safe.position.x+20.+inward+stride.x*i,right.y),cell)
 		for i in DRIVE_RIGHT.size():
 			var item:Array=DRIVE_RIGHT[i]
 			put(item[0],item[1],right-Vector2(stride.x*(i%2),stride.y*floori(i/2.0)),cell)
@@ -97,11 +125,12 @@ func input_event(event:InputEvent) -> bool:
 				fingers[event.index]=action
 				if not held.has(action):
 					held[action]=event.index
-					if action not in HOLD and action!=&"handbrake": action_pressed.emit(action)
+					if action==&"shoot" or (action not in HOLD and action!=&"handbrake"): action_pressed.emit(action)
+					queue_redraw()
 				return true
-		if mode==&"map" or not bounds.has_point(event.position): return false
+		if mode==&"map" or not bounds.has_point(event.position) or look_exclusion.has_point(event.position): return false
 		var left:bool=event.position.x<bounds.position.x+bounds.size.x*.43
-		if mode==&"foot" and left and not held.has(&"movement"):
+		if mode==&"foot" and left and event.position.y>=bounds.position.y+bounds.size.y*.36 and not held.has(&"movement"):
 			fingers[event.index]=&"movement"
 			held[&"movement"]=event.index
 			move_center=event.position
@@ -132,9 +161,15 @@ func _draw() -> void:
 		var font:=ThemeDB.fallback_font
 		var size_px:=maxi(10,mini(14,roundi(box.size.y*.27)))
 		var span:=font.get_string_size(entry.caption,HORIZONTAL_ALIGNMENT_LEFT,-1.,size_px)
-		draw_string(font,box.get_center()+Vector2(-span.x*.5,size_px*.33),entry.caption,HORIZONTAL_ALIGNMENT_LEFT,-1.,size_px,Color(1.,1.,1.,maxf(opacity,.7)))
+		var glyph:Array=ICONS.get(action,[])
+		var ink:=Color(.91,1.,1.,maxf(opacity,.74))
+		var center:=box.get_center()
+		if not glyph.is_empty() and box.size.y>=42.:
+			for i in range(0,glyph.size(),2):
+				draw_line(center+Vector2(glyph[i][0],glyph[i][1]-8),center+Vector2(glyph[i+1][0],glyph[i+1][1]-8),ink,1.7,true)
+		draw_string(font,center+Vector2(-span.x*.5,size_px*.33+(8. if not glyph.is_empty() and box.size.y>=42. else 0.)),entry.caption,HORIZONTAL_ALIGNMENT_LEFT,-1.,size_px,ink)
 	if mode==&"foot":
-		var anchor:=move_center if held.has(&"movement") else bounds.position+Vector2(axis_radius+24.,bounds.size.y-axis_radius-27.-offset*70.)
+		var anchor:=move_center if held.has(&"movement") else bounds.position+Vector2(axis_radius+24.+inset*48.,bounds.size.y-axis_radius-27.-offset*70.)
 		draw_circle(anchor,axis_radius,Color(.22,.42,.50,opacity*.26))
 		draw_arc(anchor,axis_radius,0.,TAU,32,Color(.57,.91,.95,opacity*.51),2.,true)
 		draw_circle(anchor+move*axis_radius*.7,axis_radius*.32,Color(.51,.89,.88,opacity*.66))
@@ -148,6 +183,6 @@ func button_style(down:bool) -> StyleBoxFlat:
 	finish.bg_color=Color(.17,.47,.57,opacity) if down else Color(.09,.19,.27,opacity)
 	finish.border_color=Color(.54,.75,.81,opacity)
 	finish.set_border_width_all(1)
-	finish.set_corner_radius_all(8)
+	finish.set_corner_radius_all(22)
 	styles[key]=finish
 	return finish

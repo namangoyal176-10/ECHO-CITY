@@ -159,7 +159,7 @@ func prompt(at:Vector3)->String:
 	if not practice and at.distance_to(DELIVERY+Vector3(-2.0,0,1.80))<1.92 and dispatch_phase==1: return "Unload relief supplies"
 	var ride:=nearby(at)
 	if ride!=null:
-		if not licensed(ride.variant): return "%s · unlock in level %d" % [ride.tuning.name,3 if ride.variant==&"bike" else 4]
+		if not licensed(ride.variant): return "%s · complete %s" % [ride.tuning.name, unlock_requirement(ride.variant)]
 		return "Ride "+ride.tuning.name if ride.variant==&"bike" else "Drive "+ride.tuning.name
 	return ""
 
@@ -171,7 +171,7 @@ func is_service(at:Vector3)->bool:
 func interact()->bool:
 	if current!=null:
 		if not exit():
-			city.hud.flash("Slow down first" if absf(current.speed)>=2.2 else "No clear exit here · move the vehicle or recover with R")
+			city.hud.flash("Slow down first" if absf(current.speed)>=2.2 else "No clear exit here · move the vehicle or use recovery")
 		return true
 	var at:=runner.position
 	if is_service(at):
@@ -214,10 +214,13 @@ func interact()->bool:
 	var ride:=nearby(at)
 	if ride==null: return false
 	if not licensed(ride.variant):
-		city.hud.flash("Complete level %d to unlock this vehicle." % (3 if ride.variant==&"bike" else 4))
+		city.hud.flash("Complete %s to unlock %s. Both rides are ready in Free Roam and Vehicle Practice." % [unlock_requirement(ride.variant),ride.tuning.name])
 		return true
 	enter(ride)
 	return true
+
+func unlock_requirement(id:StringName) -> String:
+	return "Level 3 · Operation Blackout" if id==&"bike" else "Level 4 · Last Dispatch"
 
 func licensed(id:StringName)->bool:
 	return practice or city.free_roam or city.campaign==null or city.campaign.state.vehicle_available(id)

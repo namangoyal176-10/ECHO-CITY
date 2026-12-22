@@ -11,6 +11,14 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 9B · Android gameplay repair
+
+Android cold launches open the main menu after a short loading screen. Choose **Continue Game** for your existing campaign, or open **Free Roam**, **Survival Mode** or **Practice Mode** directly. Free Roam and Vehicle Practice let you board either vehicle right away.
+
+Balanced uses 90% 3D render scale at a 30 FPS cap by default. Use **SET** to adjust the image, move the touch clusters, or enable and export diagnostics. **MAP** sits above the minimap. **CAM** cycles the two exterior vehicle views.
+
+See the [Phase 9B report](docs/PHASE_9B.md) for installation and the consolidated OPPO retest.
+
 ## Phase 9 · Android
 
 The Android build starts on **Low at 30 FPS**. Open **Settings** to adjust resolution, shadows, view distance, vegetation, effects, the frame cap, touch size and position, opacity, camera sensitivity and aim assistance. Move with the left thumb and drag the right side to look. Driving shows separate steering, acceleration, brake/reverse and handbrake controls. **CAM** cycles exterior views on Android.

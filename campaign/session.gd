@@ -236,7 +236,7 @@ func training_instruction(mobile: bool) -> String:
 		[WALK,"WASD · Move along the street","Left stick · Move along the street"],
 		[LOOK,"Mouse · Look around","Drag right side · Look around"],
 		[JUMP,"Space · Jump","JUMP · Jump"],
-		[SPRINT,"Shift + move · Sprint","Push the move stick fully · Sprint"],
+		[SPRINT,"Shift + move · Sprint","Hold SPRINT while moving"],
 		[MAP,"M · Open the map. Click to place a pin.","MAP · Open the map. Tap to place a pin."],
 		[PULSE,"Q near the cyan safehouse · Calibrate Suit Pulse","PULSE near the cyan safehouse · Calibrate Suit Pulse"],
 	]

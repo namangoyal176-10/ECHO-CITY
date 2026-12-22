@@ -39,6 +39,8 @@ var camera_fade: Tween
 var vehicle_mode:=false
 var confined:=false
 var toast_timer := 0.0
+var diagnostic_box:PanelContainer
+var diagnostic_label:Label
 
 func frame_label(text: String, size: int, tint: Color) -> Label:
 	var label:=Label.new()
@@ -186,12 +188,32 @@ func enable_mobile(values:Dictionary) -> void:
 	add_child(mobile_pad)
 	mobile_pad.action_pressed.connect(func(action): action_requested.emit(action))
 	update_touch_settings(values)
+	diagnostic_box=PanelContainer.new()
+	diagnostic_box.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	diagnostic_box.z_index=2
+	diagnostic_box.hide()
+	add_child(diagnostic_box)
+	var style:=StyleBoxFlat.new()
+	style.bg_color=Color("#0b1a26e8")
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(10.)
+	diagnostic_box.add_theme_stylebox_override("panel",style)
+	diagnostic_label=frame_label("",15,Color("#b6e7e4"))
+	diagnostic_box.add_child(diagnostic_label)
+
+func show_diagnostics(show_panel:bool, text:String) -> void:
+	if diagnostic_box==null: return
+	diagnostic_box.visible=show_panel and not city_map.large and not panel.visible
+	if diagnostic_box.visible:
+		diagnostic_label.text=text
+		diagnostic_box.position=Vector2(mobile_pad.bounds.end.x-333.,city_map.position.y+city_map.size.y+8.)
 
 func update_touch_settings(values:Dictionary) -> void:
 	if mobile_pad==null: return
 	mobile_pad.scale_buttons=values[&"TouchSize"]
 	mobile_pad.opacity=values[&"TouchOpacity"]
 	mobile_pad.offset=values[&"TouchPosition"]
+	mobile_pad.inset=values[&"TouchInset"]
 	touch_layout_key=[]
 
 func refresh_mobile(armed:bool,nearby:bool) -> void:
@@ -211,10 +233,12 @@ func refresh_mobile(armed:bool,nearby:bool) -> void:
 	mobile_pad.armed=armed
 	mobile_pad.context=nearby
 	mobile_pad.layout(safe)
+	city_map.place_mobile(safe,mobile_pad.rail_end)
+	mobile_pad.look_exclusion=city_map.get_rect() if not confined and not city_map.large else Rect2()
 	game_margin.add_theme_constant_override("margin_left",23+roundi(safe.position.x))
 	game_margin.add_theme_constant_override("margin_right",23+roundi(size.x-safe.end.x))
 	game_margin.add_theme_constant_override("margin_top",23+roundi(safe.position.y))
-	game_margin.add_theme_constant_override("margin_bottom",26+roundi(size.y-safe.end.y))
+	game_margin.add_theme_constant_override("margin_bottom",roundi(size.y-mobile_pad.controls_top+8.))
 
 func set_advanced(parkour:bool,_slide:bool,shield:bool,memory:=false)->void:
 	if mobile_pad==null: return
@@ -312,6 +336,13 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 					quality.item_selected.connect(func(index): slider.set_value_no_signal(MOBILE.PRESETS[index][MOBILE.VIDEO.keys().find(key)]))
 				rows.add_child(slider)
 	rows.add_child(quality)
+	if mobile_pad!=null:
+		for entry in [[&"diagnostics","Toggle diagnostics panel"],[&"diagnostics_export","Export diagnostics to file and clipboard"]]:
+			var button:=Button.new()
+			button.text=entry[1]
+			button.custom_minimum_size.y=42
+			button.pressed.connect(func(): action_requested.emit(entry[0]))
+			rows.add_child(button)
 	var challenge:=OptionButton.new()
 	for option in DIFFICULTY.NAMES: challenge.add_item("Combat · "+option)
 	challenge.select(int(values[&"Difficulty"]))
