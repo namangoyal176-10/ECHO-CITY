@@ -146,6 +146,9 @@ func show_page(page: String) -> void:
 				var tape:Dictionary=MEMORIES.SITES[id]
 				line(content,(tape.name if found.has(id) else "Unread trace")+"  /  "+tape.district,21,MINT)
 				if found.has(id): line(content,tape.clue,18)
+			if bool(config.get_value("RelayClinic","RoofCache",false)) or bool(roam.get_value("RelayClinic","RoofCache",false)):
+				line(content,"Roof Survey  /  Relay Night Clinic",21,MINT)
+				line(content,"The roof recorder logged a deliberate relay cutoff before dawn. The clinic was still taking patients.",18)
 		"settings": show_settings()
 		"credits":
 			begin("Credits","ECHO CITY")

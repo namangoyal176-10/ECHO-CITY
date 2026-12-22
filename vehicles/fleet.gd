@@ -1,5 +1,6 @@
 extends Node3D
 
+const PURSUIT=preload("res://vehicles/relief_pursuit.gd")
 const IMPACT=preload("res://vehicles/impact_fx.gd")
 const POSE=preload("res://vehicles/rider_pose.gd")
 const DRIVE=preload("res://vehicles/drive_vehicle.gd")
@@ -30,6 +31,7 @@ const VIEW_BLEND_SECONDS:=.30
 var records:Dictionary={}
 var discovered:Dictionary={}
 var dispatch_phase:=0
+var pursuit:Node3D
 var cargo_vehicle:=&""
 var parts:=0
 var practice:=false
@@ -61,6 +63,10 @@ func install(world:Node3D,player:CharacterBody3D,isolated:bool,scripted:bool)->v
 	practice=isolated
 	automated=scripted
 	restore(city.config)
+	if city.free_roam:
+		pursuit=PURSUIT.new()
+		add_child(pursuit)
+		pursuit.install(city)
 	install_station()
 	for id:StringName in DRIVE.TYPES:
 		var ride:=DRIVE.new()
@@ -365,6 +371,7 @@ func drive(dt:float)->void:
 	if runner==null: return
 	update_handoff(dt)
 	if current==null:
+		if pursuit!=null: pursuit.stop()
 		rider.on_foot(runner,dt,nearby(runner.position)!=null)
 		return
 	var axes:=test_axes if automated else Input.get_vector("move_left","move_right","move_up","move_down")
@@ -373,8 +380,10 @@ func drive(dt:float)->void:
 	rider.tick(runner,current,dt)
 	sync_player()
 	if not valid(runner.position):
+		if pursuit!=null: pursuit.stop()
 		recover()
 		return
+	if pursuit!=null: pursuit.tick(dt,current)
 	var kph:=absf(current.speed)*3.6
 	city.audio.update_motor(kph,current.throttle_ratio,true,current.variant)
 	sound_elapsed-=dt

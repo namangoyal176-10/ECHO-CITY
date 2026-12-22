@@ -17,7 +17,7 @@ const FIRST_LEVELS := [
 ]
 
 const COMMS := [
-	"VALE  /  Take the service lane to the beacon. I can see your signal.",
+	"VALE  /  NEXUS has locked the city gates. The cyan beacons lead to my shelter. Keep off the cargo lane.",
 	"VALE  /  Find the dispatch log and follow the cable to the reserve cell.",
 	"VALE  /  The arsenal is inside. Pulse the Sentinel before you fire.",
 	"VALE  /  Follow Meridian to the depot. The fuse comes before the breakers.",

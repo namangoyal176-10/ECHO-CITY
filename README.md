@@ -11,6 +11,14 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 8C · Relay Night Clinic
+
+In **Free Roam**, look for the mint **Night Clinic** sign on the east side of Relay Exchange. Read the emergency dispatch, route **AIR → RELAY → DOORS**, and defeat or disrupt the Stalker before evacuating the ward survivor. The staff door opens onto the exterior service passage. Follow the outside service ramp to the roof survey cache and read its record in **Story Campaign → Echo Archive**.
+
+Load relief supplies at Bastion Freightworks and drive the carrier north along Transit Spine to Glassline. A Watcher tracks loaded vehicles between Freightworks and Floodline. Keep moving when the warning appears, or put solid cover between the Watcher and your vehicle.
+
+**The Awakening** starts with a brief in-engine view of the street. Move or press a control to skip the shot, or open **F2 → Skip Movement Tutorial** to proceed directly to Dead Channel. See the [Phase 8C report](docs/PHASE_8C.md) for the clinic route, rewards, assets and verification.
+
 ## Phase 8B · Echo Memory and Survival
 
 - **Cockpit.** In Vehicle Practice, board the Bastion with **E** and cycle Chase, Close and Cockpit with **V** or **CAM**. Cockpit uses the DriverEye marker and a separate view of Raven’s hands, dashboard and windshield frame.

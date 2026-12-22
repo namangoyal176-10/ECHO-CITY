@@ -24,7 +24,7 @@ var vehicles:Dictionary={}
 var unavailable:Dictionary={}
 var captions:Array[Dictionary]=[]
 const SAFEHOUSES := {"Relay Safehouse":Vector2(0.,5.6),"Market Station":Vector2(3.1,37.2),"Lantern Station":Vector2(-35.,14.)}
-const BUILDINGS := {"Relay Exchange":Vector2(0.,-5.),"Dispatch Depot":Vector2(16.,40.),"Lantern Apartment":Vector2(-49.65,19.2),"Lantern Shelter":Vector2(-46.6,14.4),"Maintenance Store":Vector2(12.55,-3.1)}
+const BUILDINGS := {"Relay Exchange":Vector2(0.,-5.),"Dispatch Depot":Vector2(16.,40.),"Lantern Apartment":Vector2(-49.65,19.2),"Lantern Shelter":Vector2(-46.6,14.4),"Maintenance Store":Vector2(-2.41,-16.98),"Relay Night Clinic":Vector2(8.48,-2.61)}
 const ACCESS := {"Meridian crossing":Vector2(2.85,19.),"Floodline culvert":Vector2(-40.,345.),"Lantern foot link":Vector2(-34.,73.)}
 
 func _ready()->void:

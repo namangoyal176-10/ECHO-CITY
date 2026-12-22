@@ -3,12 +3,12 @@ extends RefCounted
 const TRAINING=preload("res://environments/training_perimeter.gd")
 const UPLINK := Vector3(0.0, .05, 5.6)
 const ROOF_RELAY := Vector3(-1.55, 4.38, -10.8)
-const SUPPLY_GATE := Vector3(12.55, .65, -3.1)
-const SUPPLY_CACHE := Vector3(14.14, .70, -3.17)
+const SUPPLY_GATE := Vector3(-2.41, .65, -16.98)
+const SUPPLY_CACHE := Vector3(-4.05, .70, -16.98)
 const MAP_AREA := Rect2(-8.95,-19.02,25.14,39.04)
 const PORTALS := {
 	"HOSPITAL SERVICE ACCESS": Vector3(-8.45,0,10.6),
-	"INDUSTRIAL / RESEARCH": Vector3(15.64,0,-2.5),
+	"INDUSTRIAL / RESEARCH": Vector3(16.13,0,-2.5),
 	"NEXUS HQ / METRO": Vector3(0,0,-18.52),
 }
 
@@ -25,9 +25,8 @@ static func build(city, arena: bool) -> AnimatableBody3D:
 		city.marker("LANTERN COURT",Vector3(-8.20,2.90,6.12),Color("#f5b180"),25,PI*.5)
 		build_meridian_crossing(city)
 	city.block(Vector3(8.52,2.0,9.66),Vector3(.38,4.,18.55),"plaster",true)
-	city.block(Vector3(8.52,2.0,-11.96),Vector3(.38,4.,13.18),"plaster",true)
-	for z in [-5.55,.42]:
-		city.block(Vector3(12.12,1.57,z),Vector3(7.24,3.14,.24),"steel",true)
+	city.block(Vector3(8.52,2.0,-12.5),Vector3(.38,4.,12.10),"plaster",true)
+	city.block(Vector3(16.10,1.57,-2.5),Vector3(.18,3.14,6.30),"steel",true)
 	# These gates are separate from Relay Exchange's two working shutters.
 	for title in PORTALS:
 		var at:Vector3=PORTALS[title]
@@ -97,10 +96,11 @@ static func build_rooftop(city) -> void:
 	city.marker("RELAY 07 / NIGHT SHIFT",ROOF_RELAY+Vector3.UP*.50,Color("#a3f5e8"),20)
 
 static func build_supply(city) -> AnimatableBody3D:
-	city.block(Vector3(13.85,1.3,-1.94),Vector3(2.75,2.6,.19),"steel",true)
-	city.block(Vector3(13.85,1.3,-4.31),Vector3(2.75,2.6,.18),"steel",true)
-	city.block(Vector3(13.85,2.48,-3.13),Vector3(2.75,.18,2.30),"conduit",true)
-	city.marker("MAINTENANCE / SUPPLY",Vector3(12.40,2.55,-3.10),Color("#ebac63"),18,-PI*.5)
+	city.block(Vector3(-3.65,1.3,-15.83),Vector3(2.66,2.6,.19),"steel",true)
+	city.block(Vector3(-3.65,1.3,-18.06),Vector3(2.66,2.6,.18),"steel",true)
+	city.block(Vector3(-4.85,1.3,-16.95),Vector3(.18,2.6,2.28),"steel",true)
+	city.block(Vector3(-3.65,2.48,-16.95),Vector3(2.66,.18,2.30),"conduit",true)
+	city.marker("MAINTENANCE / SUPPLY",Vector3(-2.24,2.55,-16.98),Color("#ebac63"),18,PI*.5)
 	city.kit("Prop_Crate4",SUPPLY_CACHE-Vector3.UP*.35,Vector3(.74,.70,.65))
 	city.block(SUPPLY_CACHE-Vector3.UP*.38,Vector3(.63,.64,.63),"steel",true)
 	var gate:=AnimatableBody3D.new()

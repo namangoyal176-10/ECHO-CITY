@@ -86,6 +86,7 @@ func kit(name: String, at: Vector3, size: Vector3, yaw := 0.0, parent: Node3D = 
 		var path:=ASSETS+"kit/"+name+".gltf"
 		if name=="spacetruck": path=ASSETS+"spacetruck.glb"
 		elif ResourceLoader.exists(ASSETS+"vehicles/"+name+".glb"): path=ASSETS+"vehicles/"+name+".glb"
+		elif name in ["Pine_1","Pine_3","Fern_1"]: path=ASSETS+"art6/nature/"+name+".glb"
 		elif name in ["Prop_Locker","Prop_Crate_Tarp"]: path=ASSETS+"art6/essentials/"+name+".glb"
 		elif ResourceLoader.exists(ASSETS+"showcase/"+name+".glb"): path=ASSETS+"showcase/"+name+".glb"
 		elif ResourceLoader.exists(ASSETS+"districts/"+name+".glb"): path=ASSETS+"districts/"+name+".glb"
@@ -217,11 +218,15 @@ func build_exchange() -> void:
 			if side>0 and index==2 or side<0 and index==3: continue
 			if side<0 and index==4: z+=2.0
 			var ht := 5.8 + float((index*7 + (2 if side>0 else 0))%5)*1.35
-			block(Vector3(side*11.3,ht*0.5,z),Vector3(6.6,ht,5.25),"plaster",true)
+			var extent:=3.65 if side>0 and index==1 else 5.25
+			block(Vector3(side*11.3,ht*0.5,z),Vector3(6.6,ht,extent),"plaster",true)
 			block(Vector3(side*10.8,ht+0.55,z+0.3),Vector3(4.1,1.1,4.25),"conduit")
 			for level in range(1,int(ht/2.2)+1):
-				kit("TopWindow_Straight" if index%2 else "WallAstra_Straight_Window",Vector3(side*7.97,float(level)*2.12,z),Vector3(4.75,1.42,.27),-side*PI*.5)
-			kit("Column_MetalSupport",Vector3(side*7.73,1.36,z+2.1),Vector3(.57,2.72,.54),-side*PI*.5)
+				if side>0 and index in [0,4] and level==1:
+					kit("district_facade",Vector3(side*7.89,2.33,z),Vector3(extent-.38,3.67,.39),-side*PI*.5)
+				elif side<=0 or index not in [0,4] or level>2:
+					kit("TopWindow_Straight" if index%2 else "WallAstra_Straight_Window",Vector3(side*7.97,float(level)*2.12,z),Vector3(extent-.50,1.42,.27),-side*PI*.5)
+			kit("Column_MetalSupport",Vector3(side*7.73,1.36,z+extent*.40),Vector3(.57,2.72,.54),-side*PI*.5)
 			block(Vector3(side*7.37,2.63,z),Vector3(1.75,.20,3.7),"steel")
 			block(Vector3(side*6.53,2.54,z),Vector3(.05,.065,3.4),"cyan" if side>0 else "amber")
 		for z in [-1.0,7.0,13.5]:
@@ -230,9 +235,12 @@ func build_exchange() -> void:
 			block(Vector3(side*5.33,3.31,z),Vector3(.30,.06,.37),"amber")
 		for z in [0.0,5.0,9.1]:
 			block(Vector3(side*6.72,.25,z),Vector3(1.03,.5,1.17),"conduit",true)
-			for leaf in range(5):
-				var stem := block(Vector3(side*6.72 + .28*cos(float(leaf)*1.8), .62+ .045*leaf,z+.34*sin(float(leaf)*1.8)),Vector3(.14,.43,.19),"leaf")
-				stem.rotation.z=.34*cos(float(leaf)*2.1)
+			if DisplayServer.get_name()!="headless":
+				kit("Fern_1",Vector3(side*6.72,.83,z),Vector3(.94,.67,1.10),side*z*.21)
+	for at in [Vector3(-7.15,1.76,14.6),Vector3(7.19,1.95,14.9)]:
+		if DisplayServer.get_name()!="headless":
+			kit("Pine_1" if at.x<0. else "Pine_3",at,Vector3(1.83,3.52,1.72),at.x)
+		obstacle(self,Vector3(at.x,.69,at.z),Vector3(.35,1.38,.35),&"vegetation")
 	for z in range(-5,16,3):
 		block(Vector3(-4.05,.004,float(z)),Vector3(.09,.012,1.65),"paint")
 		block(Vector3(4.05,.004,float(z)),Vector3(.09,.012,1.65),"paint")
@@ -316,14 +324,9 @@ func make_door(z: float) -> AnimatableBody3D:
 	return door
 
 func build_street_details() -> void:
-	# The pass-through side alley breaks the continuous street wall.
-	block(Vector3(11,-.11,-2.55),Vector3(9.6,.22,6),"pave",true)
-	block(Vector3(15.72,1.48,-2.55),Vector3(.20,2.96,6.15),"steel",true)
-	solid_kit("Prop_PipeHolder",Vector3(14.5,1.2,-4.68),Vector3(1.14,2.4,.65),PI*.5)
-	kit("Prop_Crate4",Vector3(11.55,.52,-.35),Vector3(1.22,.98,.89),.32)
-	block(Vector3(11.54,.43,-.37),Vector3(1.1,.85,.76),"steel",true)
+	# The clinic owns the alley floor. Leave its exterior egress clear.
 	kit("windturbine_low",Vector3(11.42,9.88,-10.91),Vector3(2.25,3.84,2.2),.45)
-	marker("SERVICE ALLEY",Vector3(8.31,3.0,-.82),Color("#6ef0db"),25,PI*.5)
+	marker("SERVICE ALLEY",Vector3(8.31,2.66,.19),Color("#6ef0db"),23,-PI*.5)
 	solid_kit("electric-delivery-van",Vector3(5.31,1.13,12.4),Vector3(2.20,2.26,4.55),.05,self,&"vehicle")
 	solid_kit("Column_Pipes",Vector3(-6.99,1.58,-6.0),Vector3(.51,3.12,.89),PI*.5)
 	for offset in range(3):
@@ -354,8 +357,7 @@ func build_blackout_details() -> void:
 	# Keep structural collision from the known route. These meshes give the block a new skyline and service frontage.
 	kit("district_facade",Vector3(-10.40,4.73,9.10),Vector3(5.70,9.46,5.3),PI*.5)
 	kit("district_facade",Vector3(12.48,5.28,-10.98),Vector3(7.15,10.56,5.95),-PI*.5)
-	kit("basemodule_garage",Vector3(8.92,1.73,-2.65),Vector3(2.50,3.46,3.40),PI*.5)
-	kit("containers_C",Vector3(13.28,.82,-3.25),Vector3(2.48,1.66,1.02),PI*.15)
+	kit("basemodule_garage",Vector3(-3.67,2.73,-17.02),Vector3(2.65,.43,2.43),PI*.5)
 	kit("structure_low",Vector3(-5.81,1.15,-4.28),Vector3(2.05,2.3,1.85),-.17)
 	marker("AFTERLIGHT  /  REPAIRS",Vector3(-7.04,2.93,3.13),Color("#f3ba7c"),21,PI*.5)
 	marker("NEXUS EQUIPMENT",Vector3(1.95,2.16,-8.4),Color("#e7c07b"),17,-.20)

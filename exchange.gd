@@ -112,6 +112,9 @@ const SURVIVAL=preload("res://world/survival_arena.gd")
 var survival:Node3D
 const MEMORIES=preload("res://world/echo_memories.gd")
 var memories:Node3D
+const OPENING=preload("res://campaign/relay_opening.gd")
+const CLINIC=preload("res://environments/relay_clinic.gd")
+var clinic:Node3D
 var enemy_practice:=false
 var enemy_practice_smoke:=false
 var practice_variant:=0
@@ -230,6 +233,11 @@ func _ready() -> void:
 		&"Quality":int(config.get_value("Player","Quality",1)),
 	}
 	build_exchange()
+	if not practice:
+		clinic=CLINIC.new()
+		add_child(clinic)
+		clinic.install(self)
+		integrity=maximum_integrity()
 	supply_gate=DISTRICT.build(self,practice)
 	city_progress.load_progress(config)
 	wide_state.restore(config)
@@ -362,8 +370,12 @@ func _ready() -> void:
 		var briefing_topic:=CATALOG.level(campaign.id)
 		hud.start_briefing(campaign.id,briefing_topic.name,briefing_topic.comms)
 	if campaign!=null and campaign.id==1:
-		hud.flash("VALE / 2087. NEXUS owns the grid. If you can hear this, find my beacon.")
+		hud.flash("VALE / Follow the cyan beacons to the sheltered safehouse.")
 		campaign.setup_training()
+		if campaign.state.tutorial_checks==0 and DisplayServer.get_name()!="headless" and not runner.automated:
+			var shot:=OPENING.new()
+			add_child(shot)
+			shot.start(runner.view)
 	if not runner.automated and DisplayServer.get_name()!="headless" and not OS.has_feature("mobile"):
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	if capture_mode: capture_review.call_deferred()
@@ -381,7 +393,8 @@ func write_progress() -> Error:
 	return save.write(config,save_path) if save_enabled else OK
 
 func maximum_integrity() -> int:
-	return campaign.state.maximum_integrity() if campaign!=null else 100
+	var base:int=campaign.state.maximum_integrity() if campaign!=null else 100
+	return base+(10 if clinic!=null and clinic.evacuated else 0)
 
 func populate_campaign_district(section: Node3D, id: StringName) -> void:
 	if campaign!=null: campaign.decorate(section,id)
@@ -605,7 +618,7 @@ func update_city(dt:float) -> void:
 		elif city_progress.discover(zone):
 			save_city()
 			hud.flash(CITY.NAMES[zone]+" discovered")
-	var inside:=is_interior(runner.position)
+	var inside:bool=is_interior(runner.position) or (clinic!=null and clinic.room(runner.position))
 	runner.camera_indoor=inside
 	weather.tick(dt,runner.position,lighting_quality,inside,not CITY.AREAS.has(zone))
 	audio.set_world(zone,weather.mode,inside,dt)
@@ -705,6 +718,7 @@ func unlock_armory(preferred := 0) -> void:
 func active_robot(robot:Node3D) -> bool:
 	if not is_instance_valid(robot) or robot.defeated or not robot.is_inside_tree() or robot.process_mode==Node.PROCESS_MODE_DISABLED: return false
 	if survival!=null: return not survival.ended and robot in survival.robots
+	if clinic!=null and robot==clinic.stalker: return clinic.unit_active()
 	if chapter!=null and robot==chapter.hunter: return true
 	if practice: return robot==sentinel or robot==additional_target
 	if not CITY.AREAS.has(zone): return robot in wide.bots.values()
@@ -836,6 +850,7 @@ func map_goal() -> Vector3:
 	if practice: return Vector3.ZERO
 	if campaign!=null and campaign.id>0 and not tracking_side_objective(): return campaign.goal()
 	if signal_trace.tracked and signal_trace.stage>0 and signal_trace.goal()!=Vector3.ZERO: return signal_trace.goal()
+	if clinic!=null and free_roam and zone==&"relay" and not clinic.evacuated: return CLINIC.PATIENT if clinic.routed else CLINIC.FRONT
 	if is_instance_valid(fleet) and fleet.route_goal()!=Vector3.ZERO: return fleet.route_goal()
 	if free_roam and CITY.AREAS.has(zone): return Vector3.ZERO
 	if not CITY.AREAS.has(zone):
@@ -1019,6 +1034,7 @@ func interact() -> void:
 		return
 	if not mounted() and campaign!=null and campaign.use(at): return
 	if memories!=null and memories.use(at): return
+	if not mounted() and clinic!=null and clinic.use(at): return
 	if fleet.interact(): return
 	var recovered:=signal_trace.use(at)
 	if not recovered.is_empty():
@@ -1064,7 +1080,7 @@ func interact() -> void:
 	match mission.use(at):
 		&"dispatch":
 			record_progress()
-			hud.flash("Dispatch recovered. The reserve cell is in the West Store.")
+			hud.flash("DISPATCH / NEXUS ordered all relief calls dropped. Follow the amber lights to the West Store cell.")
 			audio.play_at(&"warning",runner.global_position)
 		&"cache":
 			inventory.has_relay_cell=true
@@ -1088,6 +1104,9 @@ func fire() -> bool:
 	elif zone!=&"relay" and streamer.active.has(zone):
 		var section:Node3D=streamer.active[zone]
 		receiver=section.roof_guard if runner.position.y>2.90 and section.roof_guard!=null else section.local_guard
+	if clinic!=null and clinic.unit_active():
+		var nearby:Node3D=clinic.pulse_target(runner.global_position+Vector3.UP*1.35)
+		if nearby!=null: receiver=nearby
 	var guardian:Node3D=current_boss()
 	if enemy_practice and is_instance_valid(additional_target) and not additional_target.defeated and additional_target.disrupted<=0.:
 		var eye_height:Vector3=runner.global_position+Vector3.UP*1.35
@@ -1135,6 +1154,9 @@ func update_combat_hud() -> void:
 	else: hud.combat_target("",0,0,false)
 
 func encounter_state() -> int:
+	if clinic!=null and clinic.unit_active() and zone==&"relay":
+		var state:int=clinic.stalker.state
+		if state in [WATCHER.State.CHARGE,WATCHER.State.PURSUE]: return state
 	if survival!=null:
 		if not survival.ended:
 			for unit in survival.robots:
@@ -1215,6 +1237,7 @@ func _physics_process(dt: float) -> void:
 	if not capture_mode and not hud.panel.visible and not hud.city_map.large and (chapter==null or not chapter.paused()):
 		if fleet!=null: fleet.drive(dt)
 		update_city(dt)
+		if clinic!=null: clinic.tick(dt)
 		if zone==&"relay" and city_combat_enabled(): guard.step(dt,combat_point(),.78 if runner.crouching else 0.)
 		if sentinel!=null and zone==&"relay":
 			sentinel.step(dt,Vector3(0,1.,25.) if practice and not enemy_practice else combat_point(),.78 if runner.crouching else 0.)
@@ -1237,7 +1260,7 @@ func _physics_process(dt: float) -> void:
 		runner.weapon_pose=armory.recoil if armory.reload_left<=0. else .9
 		runner.reloading=armory.reload_left>0.
 		runner.weapon_slot=armory.slot
-		if survival==null and zone==&"relay" and runner.position.z>4.1 and absf(runner.position.x+.8)<2.4 and integrity<100 and Engine.get_physics_frames()%30==0:
+		if survival==null and zone==&"relay" and runner.position.z>4.1 and absf(runner.position.x+.8)<2.4 and integrity<maximum_integrity() and Engine.get_physics_frames()%30==0:
 			integrity=mini(maximum_integrity(),integrity+3)
 		if pulse_pending and not mounted(): fire()
 		if interaction_pending: interact()
@@ -1282,6 +1305,9 @@ func _physics_process(dt: float) -> void:
 			hud.objective.text=SIGNAL_TRACE.TEXT[signal_trace.stage]
 		if free_roam and CITY.AREAS.has(zone) and not tracking_side_objective():
 			hud.objective.text="FREE ROAM  /  "+CITY.NAMES[zone]
+			if clinic!=null:
+				var clinic_heading:String=clinic.heading(runner.position)
+				if not clinic_heading.is_empty(): hud.objective.text=clinic_heading
 		if campaign!=null and campaign.id>0 and not tracking_side_objective():
 			hud.objective.text="LEVEL %02d  /  %s" % [campaign.id,campaign.heading()]
 		if campaign!=null and campaign.id==1: campaign.draw_marker()
@@ -1330,6 +1356,9 @@ func _physics_process(dt: float) -> void:
 		if not practice:
 			var motor_prompt:String=fleet.prompt(runner.position)
 			if not motor_prompt.is_empty(): text_now=motor_prompt
+		if clinic!=null and not mounted():
+			var clinic_text:String=clinic.prompt(at)
+			if not clinic_text.is_empty(): text_now=clinic_text
 		if memories!=null:
 			var side_context:String=memories.context(at)
 			if not side_context.is_empty(): text_now=side_context
@@ -1505,11 +1534,11 @@ func test_district() -> void:
 		6:
 			# The supply gate must clear both the ray and Raven's capsule.
 			if supply_gate.position.y<2.29: return
-			runner.position=Vector3(11.42,.05,-3.16)
+			runner.position=Vector3(-1.30,.05,DISTRICT.SUPPLY_GATE.z)
 			runner.velocity=Vector3.ZERO
 			district_stage+=1
 		7:
-			if move_toward_point(Vector2(13.48,-3.13)):
+			if move_toward_point(Vector2(DISTRICT.SUPPLY_CACHE.x+.60,DISTRICT.SUPPLY_CACHE.z)):
 				interact()
 				var path:=OS.get_temp_dir().path_join("echo2b-district-"+str(OS.get_process_id())+".cfg")
 				var stored:ConfigFile
@@ -1672,9 +1701,12 @@ func test_city() -> void:
 				fail_city("district checkpoint")
 				return
 			var stored:=verify_city_save()
+			weather.mode=0
+			weather.tick(.8,runner.position,1,false)
+			var clear_fog:=environment.fog_density
 			weather.mode=2
 			weather.tick(.8,runner.position,1,false)
-			var fog_ok:=environment.fog_density>.035
+			var fog_ok:=clear_fog<.008 and environment.fog_density>clear_fog*2. and environment.fog_density<.026
 			var success:bool=fog_ok and city_hit and stored and city_camera and city_patrol_progress and city_progress.tech==2 and city_peak_active==2 and streamer.releases>0 and city_lowest_y< -2.1
 			print("PHASE3_CITY completed=",success," ticks=",city_frames," loads=",streamer.loads," releases=",streamer.releases," max_resident=",city_peak_active," build_peak_ms=",streamer.load_peak_ms," resource_ms=",streamer.resource_peak_ms," patrol=",city_patrol_progress," hits=",confirmed_hits," fog=",fog_ok," camera=",city_camera," save=",stored)
 			get_tree().quit(0 if success else 13)
