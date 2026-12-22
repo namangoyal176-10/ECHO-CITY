@@ -1,5 +1,6 @@
 extends CanvasLayer
 
+const MEMORIES=preload("res://world/echo_memories.gd")
 const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const CATALOG = preload("res://campaign/catalog.gd")
 const PROGRESS = preload("res://campaign/progress.gd")
@@ -120,6 +121,7 @@ func show_page(page: String) -> void:
 		"story":
 			begin("Story Campaign","CHAPTER 01  /  THE BLACKOUT")
 			line(content,"2087. NEXUS controls the city grid. Raven has one working radio, one contact and a city full of people the system has written off.",23)
+			action(content,"Echo Archive",show_page.bind("memories"))
 			if next_playable()>0: level_detail(next_playable())
 			else: line(content,"Chapter opening complete. Track down equipment or return to earlier missions from Level Selection.")
 		"levels":
@@ -132,9 +134,18 @@ func show_page(page: String) -> void:
 		"suit": show_suit()
 		"practice":
 			begin("Practice Mode","ISOLATED TRAINING")
-			line(content,"Weapons Range and Robot Encounters use the enclosed Relay training grounds. Vehicle Practice opens the city roads. Each session uses isolated progress.")
-			for mode in ["combat","enemy","vehicle"]:
-				action(content,{"combat":"Weapons Range","enemy":"Robot Encounters","vehicle":"Vehicle Practice"}[mode],shell.play.bind(mode,0,false,false))
+			line(content,"Weapons Range and Robot Encounters use the enclosed Relay training grounds. Vehicle Practice opens the city roads. Survival has five waves and keeps a best score per difficulty. Training progress is isolated.")
+			for mode in ["combat","enemy","vehicle","survival"]:
+				action(content,{"combat":"Weapons Range","enemy":"Robot Encounters","vehicle":"Vehicle Practice","survival":"Survival · Five Waves"}[mode],shell.play.bind(mode,0,false,false))
+		"memories":
+			begin("Echo Archive","RECOVERED RECORDINGS")
+			var roam:=SAVE.new().read(shell.profile.get_base_dir().path_join("roam-"+shell.profile.get_file()))
+			var found:Dictionary=config.get_value("EchoMemory","Found",{}).duplicate()
+			found.merge(roam.get_value("EchoMemory","Found",{}))
+			for id in MEMORIES.SITES:
+				var tape:Dictionary=MEMORIES.SITES[id]
+				line(content,(tape.name if found.has(id) else "Unread trace")+"  /  "+tape.district,21,MINT)
+				if found.has(id): line(content,tape.clue,18)
 		"settings": show_settings()
 		"credits":
 			begin("Credits","ECHO CITY")

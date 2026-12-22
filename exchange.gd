@@ -108,6 +108,10 @@ var city_patrol_origin:=Vector3.ZERO
 var city_patrol_progress:=false
 var city_detour:=false
 var city_hit:=false
+const SURVIVAL=preload("res://world/survival_arena.gd")
+var survival:Node3D
+const MEMORIES=preload("res://world/echo_memories.gd")
+var memories:Node3D
 var enemy_practice:=false
 var enemy_practice_smoke:=false
 var practice_variant:=0
@@ -182,7 +186,8 @@ func _ready() -> void:
 	enemy_practice_smoke="--enemy-practice-smoke" in args
 	enemy_practice=("--enemy-practice" in args and launch_options.is_empty()) or enemy_practice_smoke
 	var mode := str(launch_options.get("mode",""))
-	enemy_practice = enemy_practice or mode=="enemy"
+	var survival_mode:=mode=="survival"
+	enemy_practice = enemy_practice or mode=="enemy" or survival_mode
 	vehicle_practice = vehicle_practice or mode=="vehicle"
 	practice=("--practice" in args and launch_options.is_empty()) or practice_smoke or enemy_practice or mode=="combat"
 	smoke="--smoke" in args or "--benchmark" in args or combat_smoke or district_smoke or practice_smoke or city_smoke or trace_smoke or enemy_practice_smoke or wide_smoke or west_smoke or vehicle_smoke or vehicle_range_smoke
@@ -249,7 +254,7 @@ func _ready() -> void:
 	hud=HUD.new()
 	add_child(hud)
 	hud.settings(choices,not launch_options.is_empty(),campaign!=null and campaign.id==1,enemy_practice,
-		practice,not launch_options.is_empty() and (practice or vehicle_practice))
+		practice,not launch_options.is_empty() and (practice or vehicle_practice),survival_mode)
 	hud.health.max_value=maximum_integrity()
 	hud.action_requested.connect(request_action)
 	hud.option_changed.connect(set_option)
@@ -305,7 +310,7 @@ func _ready() -> void:
 		audio.play_at(&"robot_hit",target.global_position)
 		if not target.defeated and target==current_boss():
 			hud.flash("Guardian · %d integrity" % target.health))
-	armory.armored.connect(func(target): hud.flash("Guardian core takes damage only while exposed" if target==current_boss() else "Armor locked · disrupt with Suit Pulse"))
+	armory.armored.connect(func(target): hud.flash("Guardian core takes damage only while exposed" if target==current_boss() else target.armor_hint() if target.has_method("armor_hint") else "Armor locked · disrupt with Suit Pulse"))
 	armory.loaded.connect(func():
 		loaded_count+=1
 		audio.play_at(&"reload",runner.global_position))
@@ -326,11 +331,15 @@ func _ready() -> void:
 		unlock_armory()
 		armory.practice_refill()
 		inventory.reward()
+	if survival_mode:
+		survival=SURVIVAL.new()
+		add_child(survival)
+		survival.install(self,profile_path)
 	if practice:
 		unlock_armory()
 		armory.practice_refill()
-		spawn_sentinel(true)
-		hud.flash("Enemy practice · T cycles encounters · F2 resets the range" if enemy_practice else "Practice mode · 1–3 select · E at safehouse refills all loads")
+		if survival==null: spawn_sentinel(true)
+		if survival==null: hud.flash("Enemy practice · T cycles encounters · F2 resets the range" if enemy_practice else "Practice mode · 1–3 select · E at safehouse refills all loads")
 	if blackout.phase==BLACKOUT.Phase.COMPLETE: armory.refill()
 	if enemy_practice:
 		inventory.pulse_cells=INVENTORY.MAX_CELLS
@@ -344,7 +353,11 @@ func _ready() -> void:
 			chapter.setup()
 			unlock_armory(int(config.get_value("Progress","EquippedWeapon",0)))
 			inventory.reward()
-		hud.set_advanced(runner.parkour_enabled,runner.slide_enabled,chapter_clearance>=8 or (campaign!=null and campaign.id>=9))
+		if campaign!=null and (free_roam or campaign.id>=2) and not campaign.replay:
+			memories=MEMORIES.new()
+			add_child(memories)
+			memories.install(self)
+		hud.set_advanced(runner.parkour_enabled,runner.slide_enabled,chapter_clearance>=8 or (campaign!=null and campaign.id>=9),memories!=null)
 	if mission.phase>=MISSION.Phase.DISRUPT: cache_visual.visible=false
 	if campaign!=null and campaign.id>0:
 		var briefing_topic:=CATALOG.level(campaign.id)
@@ -382,6 +395,7 @@ func set_option(option: StringName,value: float) -> void:
 		apply_quality(int(value))
 	elif option==&"Difficulty":
 		difficulty=clampi(int(value),0,2)
+		if survival!=null: reset_arena()
 		for bot in get_tree().get_nodes_in_group(&"city_robot"): bot.configure_difficulty(difficulty)
 		var boss:=current_boss()
 		if boss!=null: boss.configure_difficulty(difficulty)
@@ -406,7 +420,9 @@ func request_action(action: StringName) -> void:
 	if mounted() and action not in [&"settings",&"map",&"interact",&"vehicle_camera"]: return
 	match action:
 		&"vehicle_camera": fleet.cycle_vehicle_camera()
-		&"scan": if chapter!=null: chapter.scan()
+		&"scan":
+			if memories!=null and memories.scan(runner.global_position+Vector3.UP*.6): return
+			if chapter!=null: chapter.scan()
 		&"shield": if chapter!=null: chapter.shield()
 		&"dodge": runner.dodge_pending=true
 		&"jump": runner.request_jump()
@@ -689,6 +705,7 @@ func unlock_armory(preferred := 0) -> void:
 
 func active_robot(robot:Node3D) -> bool:
 	if not is_instance_valid(robot) or robot.defeated or not robot.is_inside_tree() or robot.process_mode==Node.PROCESS_MODE_DISABLED: return false
+	if survival!=null: return not survival.ended and robot in survival.robots
 	if chapter!=null and robot==chapter.hunter: return true
 	if practice: return robot==sentinel or robot==additional_target
 	if not CITY.AREAS.has(zone): return robot in wide.bots.values()
@@ -700,7 +717,7 @@ func active_robot(robot:Node3D) -> bool:
 func bind_robot(robot:Node3D, harmless:=false) -> void:
 	robot.configure_difficulty(difficulty)
 	robot.warning.connect(func(): audio.play_at(&"warning",robot.global_position))
-	robot.motor.connect(func(at): audio.play_at(&"servo" if robot.ground else &"drone_scan",at))
+	robot.motor.connect(func(at): audio.play_at(robot.motor_cue(),at))
 	robot.alarm.connect(func(contact):
 		audio.play_at(&"robot_alert",robot.global_position)
 		for member in get_tree().get_nodes_in_group(&"city_robot"):
@@ -709,7 +726,9 @@ func bind_robot(robot:Node3D, harmless:=false) -> void:
 	robot.destroyed.connect(func(): audio.play_at(&"robot_offline",robot.global_position))
 	if not harmless:
 		robot.strike.connect(func(start:Vector3,target:Vector3,damage:int,contact:bool):
-			if contact: damage_player(damage,start)
+			if contact:
+				damage_player(damage,start)
+				audio.play_at(robot.motor_cue(),start)
 			else:
 				enemy_bolts.launch(start,target,damage,robot.attack_reach()+1.4)
 				audio.play_at(&"robot_fire",start))
@@ -736,14 +755,17 @@ func current_boss() -> Node3D:
 	return chapter.pulse_target() if chapter!=null else null
 
 func cycle_practice_robot() -> void:
-	if not enemy_practice: return
+	if not enemy_practice or survival!=null: return
 	practice_variant=(practice_variant+1)%TRIALS.size()
 	reset_arena()
 	hud.announce("ENEMY PRACTICE   /   "+TRIALS[practice_variant].to_upper())
 
 func reset_arena() -> void:
 	if not enemy_practice: return
-	respawn_practice_robot()
+	if survival!=null:
+		enemy_bolts.clear()
+		survival.reset()
+	else: respawn_practice_robot()
 	integrity=maximum_integrity()
 	armory.practice_refill()
 	armory.pending.clear()
@@ -938,6 +960,7 @@ func record_blackout() -> void:
 		push_warning("Operation Blackout save failed.")
 
 func shoot_at(target:Vector3) -> bool:
+	if survival!=null and survival.ended: return false
 	var start:Vector3=runner.global_position+Vector3.UP*(.95 if runner.crouching else 1.23)
 	if armory.model!=null:
 		var tip:Vector3=armory.model.to_global(MODELS.MUZZLES[armory.slot])
@@ -988,11 +1011,15 @@ func verify_save() -> bool:
 	return write_again==OK and int(result.get_value("Progress","DeadChannel",-1))==MISSION.Phase.COMPLETE and is_equal_approx(float(result.get_value("Audio","Effects",0.)),.42) and int(result.get_value("Progress","EquippedWeapon",-1))==armory.slot
 
 func interact() -> void:
+	if survival!=null:
+		survival.resupply()
+		return
 	var at:Vector3=runner.global_position+Vector3.UP*.60
 	if practice:
 		interact_district(at)
 		return
 	if not mounted() and campaign!=null and campaign.use(at): return
+	if memories!=null and memories.use(at): return
 	if fleet.interact(): return
 	var recovered:=signal_trace.use(at)
 	if not recovered.is_empty():
@@ -1055,7 +1082,7 @@ func interact() -> void:
 
 func fire() -> bool:
 	if campaign!=null and campaign.try_training_pulse(): return true
-	if pulse_cooldown>0. or inventory.pulse_cells<=0: return false
+	if pulse_cooldown>0. or inventory.pulse_cells<=0 or (survival!=null and survival.ended): return false
 	var receiver:Node3D=sentinel if sentinel!=null and not sentinel.defeated and (practice or blackout.phase==BLACKOUT.Phase.SENTINEL) else guard
 	if not CITY.AREAS.has(zone):
 		receiver=wide.closest_robot(runner.position)
@@ -1069,6 +1096,7 @@ func fire() -> bool:
 			if receiver==guard or receiver.disrupted>0. or not receiver.clear_line(eye_height,receiver.eye()) or eye_height.distance_to(additional_target.eye())<eye_height.distance_to(receiver.eye()):
 				receiver=additional_target
 	if guardian!=null: receiver=guardian
+	if survival!=null: receiver=survival.nearest(combat_point())
 	if receiver==null: return false
 	if receiver.disrupted>0 or receiver.defeated or (practice and receiver==guard): return false
 	var start: Vector3=runner.global_position+Vector3.UP*1.35
@@ -1108,6 +1136,12 @@ func update_combat_hud() -> void:
 	else: hud.combat_target("",0,0,false)
 
 func encounter_state() -> int:
+	if survival!=null:
+		if not survival.ended:
+			for unit in survival.robots:
+				if not unit.defeated and unit.state in [WATCHER.State.CHARGE,WATCHER.State.PURSUE]:
+					return unit.state
+		return WATCHER.State.PATROL
 	if not CITY.AREAS.has(zone):
 		var nearby:Node3D=wide.closest_robot(runner.position)
 		return nearby.state if nearby!=null else WATCHER.State.PATROL
@@ -1128,6 +1162,7 @@ func combat_point() -> Vector3:
 	return runner.global_position+Vector3.UP*(.64 if runner.crouching else .96)
 
 func damage_player(damage:int, source:=Vector3.INF) -> void:
+	if survival!=null and survival.ended: return
 	if mounted():
 		fleet.current.take_damage(float(damage)*.58)
 		hud.flash("Vehicle hit · chassis %d%%" % roundi(fleet.current.condition))
@@ -1151,6 +1186,9 @@ func damage_player(damage:int, source:=Vector3.INF) -> void:
 	hud.flash("INTEGRITY −%d%s" % [damage,direction])
 	audio.play_at(&"warning",runner.global_position)
 	if integrity==0:
+		if survival!=null:
+			survival.finish(false)
+			return
 		enemy_bolts.clear.call_deferred()
 		recover_player("Recovered at the safehouse" if checkpoint_reached else "Recovered at the Exchange entrance")
 		integrity=maximum_integrity()
@@ -1192,6 +1230,7 @@ func _physics_process(dt: float) -> void:
 		if is_instance_valid(additional_target):
 			additional_target.step(dt,combat_point(),.78 if runner.crouching else 0.)
 		if is_instance_valid(arena_boss): arena_boss.step(dt)
+		if survival!=null: survival.tick(dt)
 		enemy_bolts.step(dt)
 		if enemy_practice and chapter!=null: chapter.tick(dt)
 		armory.tick(dt)
@@ -1199,11 +1238,12 @@ func _physics_process(dt: float) -> void:
 		runner.weapon_pose=armory.recoil if armory.reload_left<=0. else .9
 		runner.reloading=armory.reload_left>0.
 		runner.weapon_slot=armory.slot
-		if zone==&"relay" and runner.position.z>4.1 and absf(runner.position.x+.8)<2.4 and integrity<100 and Engine.get_physics_frames()%30==0:
+		if survival==null and zone==&"relay" and runner.position.z>4.1 and absf(runner.position.x+.8)<2.4 and integrity<100 and Engine.get_physics_frames()%30==0:
 			integrity=mini(maximum_integrity(),integrity+3)
 		if pulse_pending and not mounted(): fire()
 		if interaction_pending: interact()
 		if campaign!=null: campaign.tick(dt)
+		if memories!=null: memories.tick(dt)
 		if not mounted() and not playable_at(runner.position):
 			recover_player("Training perimeter · returned to the range" if practice else "District perimeter · returned to checkpoint")
 	pulse_pending=false
@@ -1214,12 +1254,13 @@ func _physics_process(dt: float) -> void:
 	if hud_elapsed<=0:
 		hud_elapsed=.1
 		hud.objective.text=("%s  ·  T cycles  ·  F2 resets  ·  Q Pulse  ·  G Shield  ·  V Dodge" % TRIALS[practice_variant] if enemy_practice else "Combat practice · all weapons unlocked. Resupply and reset the target at the safehouse." if practice else blackout.objective() if mission.phase==MISSION.Phase.COMPLETE else mission.objective())
+		if survival!=null: hud.objective.text=survival.heading()
 		var map_overlay:Control=hud.city_map
 		map_overlay.player=runner.position
 		map_overlay.heading=runner.yaw
 		map_overlay.zone=zone
 		map_overlay.discovered=city_progress.discovered
-		map_overlay.goal=map_goal()
+		map_overlay.goal=memories.goal() if memories!=null and memories.goal()!=Vector3.ZERO else map_goal()
 		map_overlay.waypoint=wide_state.waypoint
 		map_overlay.visits=wide_state.visited
 		map_overlay.chunk_side=wide.chunk_size
@@ -1290,18 +1331,25 @@ func _physics_process(dt: float) -> void:
 		if not practice:
 			var motor_prompt:String=fleet.prompt(runner.position)
 			if not motor_prompt.is_empty(): text_now=motor_prompt
+		if memories!=null:
+			var side_context:String=memories.context(at)
+			if not side_context.is_empty(): text_now=side_context
 		hud.set_vehicle_mode(mounted())
 		if mounted():
 			var ride:CharacterBody3D=fleet.current
 			var pin:Vector2=wide_state.waypoint
-			var destination_for_ride:Vector3=fleet.route_goal()
+			var destination_for_ride:Vector3=memories.goal() if memories!=null and memories.driving else fleet.route_goal()
 			if destination_for_ride!=Vector3.ZERO and not pin.is_finite():
 				pin=Vector2(destination_for_ride.x,destination_for_ride.z)
 			var pin_text: String="   ·   PIN %d m" % roundi(Vector2(runner.position.x,runner.position.z).distance_to(pin)) if pin.is_finite() else ""
 			hud.update_vehicle(roundi(absf(ride.speed)*3.6),ride.speed<-.15,FLEET.DRIVE.VIEWS[ride.view_mode],
 				roundi(ride.condition),roundi(ride.energy),pin_text)
 			hud.objective.text="Deliver relief supplies to Glassline's service bay" if fleet.dispatch_phase==1 else "Vehicle practice · explore the north road" if vehicle_practice else hud.objective.text
+		if survival!=null:
+			text_now="Resupply · integrity, cells and ammunition" if not survival.ended and survival.wave>0 and survival.current_count==0 and not survival.resupplied else ""
+		if memories!=null and not memories.clue().is_empty(): hud.objective.text=memories.clue()
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
+		if text_now=="Echo trace nearby": hud.prompt.text=("[X]" if not OS.has_feature("mobile") else "SCAN")+"  Read Echo Memory"
 	if smoke:
 		if vehicle_range_smoke: test_vehicle_range()
 		elif vehicle_smoke: test_vehicle()

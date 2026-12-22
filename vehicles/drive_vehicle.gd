@@ -42,7 +42,7 @@ var pivot:Node3D
 var arm:SpringArm3D
 var view:Camera3D
 var cabin:Node3D
-var cockpit_anchor:Node3D
+var cockpit_anchor:Marker3D
 var cockpit:Camera3D
 var view_mode:=View.CHASE
 var cabin_yaw:=0.
@@ -90,13 +90,14 @@ func assemble(city:Node3D,id:StringName)->void:
 	if variant==&"suv":
 		cabin=CABIN.new()
 		cabin.assemble(city,self)
-		cockpit_anchor=Node3D.new()
+		cockpit_anchor=Marker3D.new()
+		cockpit_anchor.name="DriverEye"
 		cockpit_anchor.position=Vector3(-.38,1.66,.16)
 		add_child(cockpit_anchor)
 		cockpit=Camera3D.new()
-		cockpit.near=.06
+		cockpit.near=.079
 		cockpit.fov=76.
-		cockpit.cull_mask&=~COCKPIT_ARMS.EXTERIOR_BODY
+		cockpit.cull_mask&=~(COCKPIT_ARMS.EXTERIOR_BODY|CABIN.EXTERIOR_GLASS)
 		cockpit.rotation.x=cabin_pitch
 		cockpit_anchor.add_child(cockpit)
 

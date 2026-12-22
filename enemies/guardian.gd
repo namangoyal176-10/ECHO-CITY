@@ -141,8 +141,14 @@ func receive_energy(amount:int,_disable:float,_source:=Vector3.INF) -> void:
 		warning_left=0.
 		clear_warning()
 		target.set_deferred("collision_layer",0)
-		core.hide()
+		if DisplayServer.get_name()!="headless":
+			var flare:=create_tween()
+			flare.tween_property(core,"scale",Vector3.ONE*1.45,.16).set_trans(Tween.TRANS_QUAD)
+			flare.tween_property(core,"scale",Vector3.ONE*.03,.33).set_trans(Tween.TRANS_QUAD)
+			flare.tween_callback(core.hide)
+		else: core.hide()
 		animator.play("TurnOff",.16)
+		city.audio.play_at(&"guardian_impact",global_position)
 		city.audio.play_at(&"robot_offline",global_position)
 		city.hud.announce("GUARDIAN OFFLINE   /   CONTAINMENT SECURED")
 		defeated_core.emit()

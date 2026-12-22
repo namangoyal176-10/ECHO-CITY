@@ -75,3 +75,6 @@ render("robot_fire", .29, lambda t,r,d: (.20*tone(t,454-650*t)+.11*tone(t,108)+.
 render("robot_hit", .16, lambda t,r,d: (.18*r.uniform(-1,1)+.11*tone(t,790-820*t))*math.exp(-34*t)*min(1,t*180))
 render("robot_offline", .72, lambda t,r,d: (.18*tone(t,220-188*t)+.12*tone(t,89-76*t)+.07*r.uniform(-1,1))*math.exp(-5*t)*min(1,t*85))
 render("guardian_score", 8., lambda t,r,d: min(1.,t*3.,(d-t)*3.)*(.13*tone(t,46.25)+.048*tone(t,69.3)+.19*tone(t,86-17*(t%1.))*math.exp(-16*(t%.40))+.081*tone(t,277.2)*math.exp(-21*(t%.25))))
+render("stalker_servo", .24, lambda t,r,d: (.09*tone(t,295-420*t)+.12*r.uniform(-1,1))*math.exp(-22*t)*min(1,t*150))
+render("titan_servo", .37, lambda t,r,d: (.18*tone(t,62)+.10*tone(t,124-112*t)+.06*r.uniform(-1,1))*math.exp(-11*t)*min(1,t*130))
+render("echo_memory", 1.6, lambda t,r,d: (.13*tone(t,222+19*t)+.09*tone(t,332-14*t)+.05*tone(t,660))*min(1,t*7,(d-t)*3))

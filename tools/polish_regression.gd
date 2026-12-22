@@ -78,6 +78,9 @@ func run() -> void:
 	expect((suv.view.cull_mask&arms.layers)==0 and (suv.cockpit.cull_mask&arms.layers)!=0 and arms.is_visible_in_tree(),"hands are enabled in Cockpit only")
 	expect(suv.cockpit.current and suv.cockpit.near>=.055 and suv.cockpit.fov>=73.,"mounted eye camera is active with safe optics")
 	expect(city.hud.speed_panel.visible and not city.hud.weapon.visible,"driving HUD reserves its own readout")
+	expect(suv.cockpit.get_parent()==suv.cockpit_anchor and suv.cockpit_anchor is Marker3D,"dedicated driver-eye marker")
+	expect((suv.cockpit.cull_mask&suv.cabin.glass.layers)==0 and (suv.view.cull_mask&suv.cabin.glass.layers)!=0,
+		"windshield glazing is exterior-only")
 	var chassis:MeshInstance3D=suv.model.get_node("Chassis")
 	for screen_x:float in [-.15,0.,.15]:
 		var from:Vector3=suv.cockpit.global_position

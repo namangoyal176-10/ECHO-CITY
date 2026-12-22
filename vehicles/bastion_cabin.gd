@@ -1,5 +1,7 @@
 extends Node3D
 
+const EXTERIOR_GLASS := 1 << 17
+
 var readout: Label3D
 var glass: MeshInstance3D
 var shown_speed := -1
@@ -9,15 +11,18 @@ func assemble(city: Node3D, vehicle: CharacterBody3D) -> void:
 	name="BastionCabin"
 	vehicle.sprung.add_child(self)
 	glass=vehicle.model.get_node("Glazing")
+	glass.layers=EXTERIOR_GLASS
 	glass.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var tint:=glass.get_active_material(0).duplicate() as StandardMaterial3D
-	# glTF BLEND imports with a depth prepass. A driver should remain visible
-	# through the front and side panes even when multiple panes overlap.
+	# The exterior uses front faces only, with no depth pre-pass. The driver's
+	# camera sees the windshield frame and road without a transparent overlay.
 	tint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	tint.cull_mode=BaseMaterial3D.CULL_DISABLED
+	tint.cull_mode=BaseMaterial3D.CULL_BACK
 	tint.depth_draw_mode=BaseMaterial3D.DEPTH_DRAW_DISABLED
-	tint.albedo_color=Color(.64,.79,.84,.16)
-	tint.roughness=.32
+	tint.albedo_color=Color(.76,.85,.87,.14)
+	tint.metallic=.03
+	tint.roughness=.58
+	tint.metallic_specular=.22
 	glass.set_surface_override_material(0,tint)
 
 	city.block(Vector3(0,.33,.02),Vector3(1.52,.09,2.02),"conduit",false,self)

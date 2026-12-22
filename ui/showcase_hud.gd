@@ -225,10 +225,10 @@ func add_touch_action(action: StringName, caption: String, row:HBoxContainer=nul
 		if not held: action_requested.emit(action))
 	press.released.connect(func(): style.bg_color=Color("#20384be6"))
 
-func set_advanced(parkour:bool,_slide:bool,shield:bool)->void:
-	if abilities_row!=null and parkour:
+func set_advanced(parkour:bool,_slide:bool,shield:bool,memory:=false)->void:
+	if abilities_row!=null and (parkour or memory):
 		add_touch_action(&"scan","SCAN",abilities_row)
-		add_touch_action(&"dodge","DODGE",abilities_row)
+		if parkour: add_touch_action(&"dodge","DODGE",abilities_row)
 		if shield: add_touch_action(&"shield","SHIELD",abilities_row)
 		abilities_row.show()
 
@@ -272,7 +272,7 @@ func combat_target(caption:String, value:float, maximum:float, boss:bool) -> voi
 	combat_health.custom_minimum_size.x=260 if boss else 142
 
 func settings(values: Dictionary, main_menu := false, tutorial := false, arena := false,
-		arena_map_disabled := false, roam_available := false) -> void:
+		arena_map_disabled := false, roam_available := false, survival_mode := false) -> void:
 	confined=arena_map_disabled
 	if confined:
 		if foot_help!=null: foot_help.text=foot_help.text.replace("  ·  M MAP","").replace("  ·  J TRACK","").replace("  ·  H CELL","")
@@ -322,7 +322,7 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 	if arena:
 		var controls:=HBoxContainer.new()
 		rows.add_child(controls)
-		for item in [["Next Encounter",&"enemy"],["Reset Arena",&"arena_reset"]]:
+		for item in ([["Restart Survival",&"arena_reset"]] if survival_mode else [["Next Encounter",&"enemy"],["Reset Arena",&"arena_reset"]]):
 			var control:=Button.new()
 			control.text=item[0]
 			control.pressed.connect(func(): action_requested.emit(item[1]))

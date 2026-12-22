@@ -11,7 +11,7 @@ var profile := SAVE.PATH
 
 func _ready() -> void:
 	var args:=OS.get_cmdline_user_args()
-	var practice_modes:={"--enemy-practice":"enemy","--practice":"combat","--vehicle-practice":"vehicle"}
+	var practice_modes:={"--enemy-practice":"enemy","--practice":"combat","--vehicle-practice":"vehicle","--survival":"survival"}
 	var training: String=practice_modes.get(args[0],"") if args.size()==1 else ""
 	if not args.is_empty() and training.is_empty():
 		world = WORLD.instantiate()

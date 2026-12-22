@@ -3,7 +3,7 @@ extends RefCounted
 const EXTERIOR_BODY := 1 << 18
 const INTERIOR_ARMS := 1 << 19
 const LIMBS: Array[StringName] = [
-	&"LeftArm", &"LeftForeArm", &"LeftHand", &"RightArm", &"RightForeArm", &"RightHand",
+	&"LeftForeArm", &"LeftHand", &"RightForeArm", &"RightHand",
 ]
 static var arm_mesh: ArrayMesh
 

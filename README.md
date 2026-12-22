@@ -11,6 +11,15 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 8B · Echo Memory and Survival
+
+- **Cockpit.** In Vehicle Practice, board the Bastion with **E** and cycle Chase, Close and Cockpit with **V** or **CAM**. Cockpit uses the DriverEye marker and a separate view of Raven’s hands, dashboard and windshield frame.
+- **Echo Memory.** Use **X** or **SCAN** at traces outside Relay Exchange, Bastion Freightworks and Glassline Research Annex. Each recording points to a follow-up objective. Read recovered logs under **Story Campaign → Echo Archive**. **Q** remains Suit Pulse.
+- **Survival.** Open **Practice Mode → Survival · Five Waves**. Read the attack cues, close the gap on ranged enemies, dodge the Stalker’s lunge, and flank the Titan or drop its shield with Pulse or THUNDER. Press **E** or **USE** between waves for one resupply. Clear all five waves to earn a reusable trauma kit for later runs at that difficulty.
+- **Transit Trial.** In Free Roam, use the beacon on the east side of Transit Spine, north of the Meridian Motor Pool, while driving either vehicle. Pass the three gates before time runs out to set a record and earn a first-clear reward.
+
+The [Phase 8B report](docs/PHASE_8B.md) has locations, manual verification, asset sources and test evidence.
+
 ## Phase 8 · Cockpit and presentation polish
 
 Use **Practice Mode → Vehicle Practice**, enter the Bastion with **E**, and press **V** twice for Cockpit. The revised eye point and windshield leave more road in view. The cockpit uses the same skinned hands on the steering wheel while exterior cameras show the full suit. **CAM** switches views on Android.

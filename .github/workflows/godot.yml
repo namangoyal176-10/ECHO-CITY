@@ -77,3 +77,6 @@ jobs:
           "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 3400 --script res://tools/polish_regression.gd 2>&1 | tee "$RUNNER_TEMP/polish.log"
           if grep -q 'ERROR:' "$RUNNER_TEMP/polish.log"; then exit 1; fi
           grep -q 'PHASE8_POLISH completed=true' "$RUNNER_TEMP/polish.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 3600 --script res://tools/phase8b_regression.gd 2>&1 | tee "$RUNNER_TEMP/phase8b.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/phase8b.log"; then exit 1; fi
+          grep -q 'PHASE8B_GAMEPLAY completed=true' "$RUNNER_TEMP/phase8b.log"

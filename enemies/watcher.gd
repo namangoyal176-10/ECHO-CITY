@@ -26,6 +26,7 @@ var nav_queries:=0
 var vision_checks:=0
 var attack_count:=0
 var ground:=false
+var melee_only:=false
 var difficulty:=1
 var base_health:=100
 var maximum_health:=100
@@ -91,7 +92,7 @@ func _ready() -> void:
 		if ground:
 			for index in route.size(): route[index].y=origin.y
 	clear_spot=global_position
-	var scene:PackedScene=SENTINEL_SHELL if ground else SHELL
+	var scene:=rig_scene()
 	shell=scene.instantiate()
 	shell.scale=Vector3.ONE*(.79 if ground else 1.02)
 	add_child(shell)
@@ -155,6 +156,18 @@ func _ready() -> void:
 	traffic_shape.position.y=.76 if ground else 0.
 	vehicle_contact.add_child(traffic_shape)
 	add_child(vehicle_contact)
+
+func rig_scene() -> PackedScene:
+	return SENTINEL_SHELL if ground else SHELL
+
+func motor_cue() -> StringName:
+	return &"servo" if ground else &"drone_scan"
+
+func strike_damage() -> int:
+	return 21 if melee else 17 if ground else 15
+
+func armor_hint() -> String:
+	return "Armor locked · disrupt with Suit Pulse"
 
 func encounter_name() -> String:
 	return "SENTINEL" if ground else "WATCHER"
@@ -240,6 +253,12 @@ func receive_energy(amount:int,disable:float, source:=Vector3.INF) -> void:
 		play_clip("Death" if animator.has_animation("Death") else "BackFlip" if not ground else "Dead")
 	elif disable>0:
 		apply_pulse(disable)
+	elif state==State.CHARGE and charge_left>.34 and amount>=40:
+		charge_left=0.
+		tracking=false
+		cooldown=maxf(cooldown,.75)
+		brain.transition(State.RECOVER)
+		if aim_marker!=null: aim_marker.hide()
 	elif source.is_finite():
 		hear(source,1.)
 
@@ -288,7 +307,9 @@ func perceive(target:Vector3,stealth:float) -> void:
 	var range_limit:float=brain.profile.sight_range*lerpf(1.,.66,stealth)
 	var cone:float=cos(deg_to_rad(brain.profile.half_fov))
 	have_seen=false
-	if not patrol_only and includes(target) and distance<range_limit and center>=cone:
+	# A Stalker can reacquire a target that brushed past its front sensors.
+	var in_cone:=center>=cone or (melee_only and distance<2.1)
+	if not patrol_only and includes(target) and distance<range_limit and in_cone:
 		vision_checks+=1
 		have_seen=clear_line(eye(),target)
 	var rate:float=lerpf(brain.profile.peripheral_rate,brain.profile.notice_rate,clampf((center-cone)/(1.-cone),0.,1.))
@@ -340,7 +361,7 @@ func step(dt:float,target:Vector3,stealth:=0.) -> void:
 			var reach:=attack_reach()
 			var distance:=horizontal_distance(brain.memory)
 			if ground:
-				if distance>(1.29 if cooldown>.25 and distance<3.1 else 2.15): goal=brain.memory
+				if distance>(1.12 if melee_only else 1.29 if cooldown>.25 and distance<3.1 else 2.15): goal=brain.memory
 			elif have_seen and cooldown>.50 and distance<reach and distance>1.6:
 				var lateral:=global_position.direction_to(brain.memory).cross(Vector3.UP)*flank_side
 				var step_goal:=global_position+lateral*1.45
@@ -349,7 +370,7 @@ func step(dt:float,target:Vector3,stealth:=0.) -> void:
 			elif distance>2.25: goal=brain.memory
 			if cooldown<=0. and have_seen and eye().distance_to(target)<reach:
 				shot_target=target
-				melee=ground and eye().distance_to(target)<1.64
+				melee=melee_only or (ground and eye().distance_to(target)<1.64)
 				tracking=not melee
 				charge_left=brain.profile.windup*DIFFICULTY.WINDUP[difficulty]
 				windup_fired=false
@@ -370,7 +391,7 @@ func step(dt:float,target:Vector3,stealth:=0.) -> void:
 				if (melee and close_contact) or (not melee and clear_line(eye(),shot_target)):
 					attack_count+=1
 					attack.emit()
-					var damage:=roundi((21. if melee else 17. if ground else 15.)*DIFFICULTY.DAMAGE[difficulty])
+					var damage:=roundi(strike_damage()*DIFFICULTY.DAMAGE[difficulty])
 					strike.emit(eye(),shot_target,damage,melee)
 				brain.transition(State.PURSUE if have_seen else State.SEARCH)
 		State.IDLE: facing=global_position+Vector3(sin(patrol_time),0,cos(patrol_time))
@@ -445,6 +466,7 @@ func navigate_to(goal:Vector3,speed:float,dt:float)->bool:
 
 func play_clip(clip:String) -> void:
 	if clip in ["Death","Dead"] and animator.has_animation("TurnOff"): clip="TurnOff"
+	if clip=="Charge" and not animator.has_animation(clip): clip="Look"
 	if not animator.has_animation(clip): clip="Idle"
 	if animator.current_animation!=clip or not animator.is_playing(): animator.play(clip,.12)
 
