@@ -11,6 +11,7 @@ const RELOAD := [1.05,.87,1.28]
 
 var owned := 0
 var amplified:=false
+var reserve_pouch:=false
 var equipped: bool:
 	get: return owns(slot)
 var slot:=0
@@ -34,7 +35,7 @@ signal armored(target:Node3D)
 signal emptied
 
 func refill() -> void:
-	reserve.assign([36,24,15])
+	reserve.assign([44,29,18] if reserve_pouch else [36,24,15])
 
 func _ready() -> void:
 	if DisplayServer.get_name()=="headless": return

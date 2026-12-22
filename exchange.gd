@@ -115,6 +115,10 @@ var memories:Node3D
 const OPENING=preload("res://campaign/relay_opening.gd")
 const CLINIC=preload("res://environments/relay_clinic.gd")
 var clinic:Node3D
+const FIELDWORK=preload("res://world/district_fieldwork.gd")
+var fieldwork:Node3D
+var tracked_activity:=&""
+const MARKET_TRADE=preload("res://world/market_exchange.gd")
 var enemy_practice:=false
 var enemy_practice_smoke:=false
 var practice_variant:=0
@@ -266,6 +270,8 @@ func _ready() -> void:
 	hud.action_requested.connect(request_action)
 	hud.option_changed.connect(set_option)
 	hud.city_map.waypoint_changed.connect(set_waypoint)
+	hud.city_map.activity_selected.connect(track_activity)
+	tracked_activity=StringName(config.get_value("Exploration","TrackedActivity",""))
 	runner=RUNNER.new()
 	if campaign!=null:
 		var appearance_file:=save.read(profile_path) if free_roam else config
@@ -307,6 +313,7 @@ func _ready() -> void:
 	add_child(armory)
 	armory.attach(runner.weapon_socket)
 	armory.amplified=chapter_clearance>=9
+	armory.reserve_pouch=free_roam and bool(config.get_value("Copperline","Pouch",false))
 	armory.emptied.connect(func(): hud.flash("Cell empty · recharging" if armory.reserve[armory.slot]>0 else "Cell and reserve empty · refill at the safehouse"))
 	armory.shot.connect(func(slot):
 		audio.play_at([&"shot_echo",&"shot_plasma",&"shot_thunder"][slot],runner.global_position)
@@ -335,6 +342,9 @@ func _ready() -> void:
 	pickup.visible=not practice and not free_roam and blackout.phase==BLACKOUT.Phase.ARMORY
 	issue_label.enabled=pickup.visible
 	if free_roam:
+		fieldwork=FIELDWORK.new()
+		add_child(fieldwork)
+		fieldwork.install(self)
 		unlock_armory()
 		armory.practice_refill()
 		inventory.reward()
@@ -433,6 +443,7 @@ func request_action(action: StringName) -> void:
 	match action:
 		&"vehicle_camera": fleet.cycle_vehicle_camera()
 		&"scan":
+			if fieldwork!=null and fieldwork.scan(runner.global_position+Vector3.UP*.6): return
 			if memories!=null and memories.scan(runner.global_position+Vector3.UP*.6): return
 			if chapter!=null: chapter.scan()
 		&"shield": if chapter!=null: chapter.shield()
@@ -534,8 +545,34 @@ func set_waypoint(point:Vector2)->void:
 		hud.flash("Pin must be on land or a bridge")
 		return
 	wide_state.waypoint=point
+	tracked_activity=&""
+	config.set_value("Exploration","TrackedActivity","")
 	save_wide()
 	hud.flash("Waypoint placed" if point.is_finite() else "Waypoint cleared")
+
+func activity_markers() -> Dictionary:
+	var markers:Dictionary=fieldwork.objectives() if fieldwork!=null else {}
+	if free_roam:
+		markers[&"copperline"]={"position":MARKET_TRADE.CONSOLE,"name":"Copperline exchange","done":false}
+		markers[&"repeater"]={"position":MARKET_TRADE.REPEATER,"name":"Meridian repeater","done":bool(config.get_value("Copperline","Repeater",false))}
+		var stock:bool=config.get_value("Copperline","Register",false)
+		markers[&"stockyard"]={"position":MARKET_TRADE.EQUIPMENT if stock else MARKET_TRADE.REGISTER,"name":"Guarded stockyard","done":bool(config.get_value("Copperline","Stock",false))}
+	if memories!=null:
+		for key in MEMORIES.SITES:
+			if not memories.found.has(key): continue
+			var entry:Dictionary=MEMORIES.SITES[key]
+			var done:bool=memories.resolved.has(key)
+			markers[StringName("echo_"+str(key))]={"position":entry.at if done else entry.destination,"name":entry.name,"done":done}
+	return markers
+
+func track_activity(id:StringName) -> void:
+	var markers:=activity_markers()
+	if not markers.has(id): return
+	tracked_activity=id
+	wide_state.waypoint=Vector2.INF
+	config.set_value("Exploration","TrackedActivity",str(id))
+	save_wide()
+	hud.flash("Tracking "+markers[id].name)
 
 func spawn_position()->Vector3:
 	if vehicle_practice: return FLEET.PRACTICE_START
@@ -598,6 +635,10 @@ func save_city() -> void:
 	city_progress.store(config)
 	if save_enabled and write_progress()!=OK: push_warning("Could not write the district save.")
 
+func market_services() -> Node3D:
+	var market:Node3D=streamer.active.get(&"market")
+	return market.services if is_instance_valid(market) else null
+
 func city_combat_enabled() -> bool:
 	return not practice and (campaign==null or campaign.id!=1)
 
@@ -619,6 +660,10 @@ func update_city(dt:float) -> void:
 			save_city()
 			hud.flash(CITY.NAMES[zone]+" discovered")
 	var inside:bool=is_interior(runner.position) or (clinic!=null and clinic.room(runner.position))
+	var market:Node3D=market_services()
+	if market!=null:
+		market.tick(dt)
+		inside=inside or (market.SHOP.has_point(point) and runner.position.y<3.1)
 	runner.camera_indoor=inside
 	weather.tick(dt,runner.position,lighting_quality,inside,not CITY.AREAS.has(zone))
 	audio.set_world(zone,weather.mode,inside,dt)
@@ -718,6 +763,9 @@ func unlock_armory(preferred := 0) -> void:
 func active_robot(robot:Node3D) -> bool:
 	if not is_instance_valid(robot) or robot.defeated or not robot.is_inside_tree() or robot.process_mode==Node.PROCESS_MODE_DISABLED: return false
 	if survival!=null: return not survival.ended and robot in survival.robots
+	var market:=market_services()
+	if market!=null and robot==market.sentry: return zone==&"market"
+	if fieldwork!=null and robot==fieldwork.stalker: return robot.origin.distance_squared_to(runner.position)<34.*34.
 	if clinic!=null and robot==clinic.stalker: return clinic.unit_active()
 	if chapter!=null and robot==chapter.hunter: return true
 	if practice: return robot==sentinel or robot==additional_target
@@ -1035,6 +1083,9 @@ func interact() -> void:
 	if not mounted() and campaign!=null and campaign.use(at): return
 	if memories!=null and memories.use(at): return
 	if not mounted() and clinic!=null and clinic.use(at): return
+	var market:=market_services()
+	if not mounted() and market!=null and market.use(at): return
+	if not mounted() and fieldwork!=null and fieldwork.use(at): return
 	if fleet.interact(): return
 	var recovered:=signal_trace.use(at)
 	if not recovered.is_empty():
@@ -1107,6 +1158,14 @@ func fire() -> bool:
 	if clinic!=null and clinic.unit_active():
 		var nearby:Node3D=clinic.pulse_target(runner.global_position+Vector3.UP*1.35)
 		if nearby!=null: receiver=nearby
+	var market:=market_services()
+	var pulse_eye:Vector3=runner.global_position+Vector3.UP*1.35
+	var local_units:Array[Node3D]=[]
+	if market!=null: local_units.append(market.sentry)
+	if fieldwork!=null: local_units.append(fieldwork.stalker)
+	for unit in local_units:
+		if not active_robot(unit) or unit.disrupted>0. or pulse_eye.distance_to(unit.eye())>=PULSE.RANGE or not unit.clear_line(pulse_eye,unit.eye()): continue
+		if not active_robot(receiver) or pulse_eye.distance_to(receiver.eye())>pulse_eye.distance_to(unit.eye()): receiver=unit
 	var guardian:Node3D=current_boss()
 	if enemy_practice and is_instance_valid(additional_target) and not additional_target.defeated and additional_target.disrupted<=0.:
 		var eye_height:Vector3=runner.global_position+Vector3.UP*1.35
@@ -1154,6 +1213,9 @@ func update_combat_hud() -> void:
 	else: hud.combat_target("",0,0,false)
 
 func encounter_state() -> int:
+	var market:=market_services()
+	if market!=null and active_robot(market.sentry) and market.sentry.state in [WATCHER.State.CHARGE,WATCHER.State.PURSUE]:
+		return market.sentry.state
 	if clinic!=null and clinic.unit_active() and zone==&"relay":
 		var state:int=clinic.stalker.state
 		if state in [WATCHER.State.CHARGE,WATCHER.State.PURSUE]: return state
@@ -1238,6 +1300,7 @@ func _physics_process(dt: float) -> void:
 		if fleet!=null: fleet.drive(dt)
 		update_city(dt)
 		if clinic!=null: clinic.tick(dt)
+		if fieldwork!=null: fieldwork.tick(dt)
 		if zone==&"relay" and city_combat_enabled(): guard.step(dt,combat_point(),.78 if runner.crouching else 0.)
 		if sentinel!=null and zone==&"relay":
 			sentinel.step(dt,Vector3(0,1.,25.) if practice and not enemy_practice else combat_point(),.78 if runner.crouching else 0.)
@@ -1282,6 +1345,8 @@ func _physics_process(dt: float) -> void:
 		map_overlay.heading=runner.yaw
 		map_overlay.zone=zone
 		map_overlay.discovered=city_progress.discovered
+		map_overlay.activities=activity_markers()
+		map_overlay.tracked=tracked_activity
 		map_overlay.goal=memories.goal() if memories!=null and memories.goal()!=Vector3.ZERO else map_goal()
 		map_overlay.waypoint=wide_state.waypoint
 		map_overlay.visits=wide_state.visited
@@ -1356,6 +1421,13 @@ func _physics_process(dt: float) -> void:
 		if not practice:
 			var motor_prompt:String=fleet.prompt(runner.position)
 			if not motor_prompt.is_empty(): text_now=motor_prompt
+		var market:=market_services()
+		if market!=null and not mounted():
+			var service_text:String=market.prompt(at)
+			if not service_text.is_empty(): text_now=service_text
+		if fieldwork!=null and not mounted():
+			var field_text:String=fieldwork.prompt(at)
+			if not field_text.is_empty(): text_now=field_text
 		if clinic!=null and not mounted():
 			var clinic_text:String=clinic.prompt(at)
 			if not clinic_text.is_empty(): text_now=clinic_text
@@ -1366,6 +1438,9 @@ func _physics_process(dt: float) -> void:
 		if mounted():
 			var ride:CharacterBody3D=fleet.current
 			var pin:Vector2=wide_state.waypoint
+			if map_overlay.activities.has(tracked_activity):
+				var tracked:Vector3=map_overlay.activities[tracked_activity].position
+				pin=Vector2(tracked.x,tracked.z)
 			var destination_for_ride:Vector3=memories.goal() if memories!=null and memories.driving else fleet.route_goal()
 			if destination_for_ride!=Vector3.ZERO and not pin.is_finite():
 				pin=Vector2(destination_for_ride.x,destination_for_ride.z)
@@ -1375,9 +1450,13 @@ func _physics_process(dt: float) -> void:
 			hud.objective.text="Deliver relief supplies to Glassline's service bay" if fleet.dispatch_phase==1 else "Vehicle practice · explore the north road" if vehicle_practice else hud.objective.text
 		if survival!=null:
 			text_now="Resupply · integrity, cells and ammunition" if not survival.ended and survival.wave>0 and survival.current_count==0 and not survival.resupplied else ""
+		if free_roam and map_overlay.activities.has(tracked_activity):
+			var tracked:Dictionary=map_overlay.activities[tracked_activity]
+			var distance:=roundi(runner.position.distance_to(tracked.position))
+			hud.objective.text=("%s  /  %s" % [tracked.name, "LOGGED" if tracked.done else "%d m" % distance])
 		if memories!=null and not memories.clue().is_empty(): hud.objective.text=memories.clue()
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
-		if text_now=="Echo trace nearby": hud.prompt.text=("[X]" if not OS.has_feature("mobile") else "SCAN")+"  Read Echo Memory"
+		if text_now in ["Echo trace nearby","Forensic Echo trace"]: hud.prompt.text=("[X]" if not OS.has_feature("mobile") else "SCAN")+"  Read Echo Memory"
 	if smoke:
 		if vehicle_range_smoke: test_vehicle_range()
 		elif vehicle_smoke: test_vehicle()

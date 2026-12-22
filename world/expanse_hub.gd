@@ -108,6 +108,14 @@ func update_near(player:Vector3,progress:int)->void:
 		for i in range(3):
 			var offset:=Vector3(-2.8 if i==1 else -6.1+i*5.4,.42,9.65)
 			city.solid_kit("Prop_Crate4" if i!=1 else "Prop_PipeHolder",door+offset,Vector3(1.1,.82,.75),.30*i,loaded_contents)
+		if code==&"freight":
+			prop("cargo_A_packed",door+Vector3(-8.61,1.08,6.7),Vector3(3.15,2.11,2.49),.15,loaded_contents)
+			prop("Column_MetalSupport",door+Vector3(8.72,2.32,3.92),Vector3(1.1,4.65,1.14),PI*.5,loaded_contents)
+			sign_at("RIG 02  /  LOAD SUSPENDED",door+Vector3(7.9,3.26,4.79),PI,Color("#ffc48a"),loaded_contents)
+		elif code==&"glassline":
+			prop("WallAstra_Straight_Window",door+Vector3(-8.8,1.65,6.01),Vector3(2.45,2.90,.23),PI*.5,loaded_contents)
+			prop("safehouse_relay",door+Vector3(7.66,.97,4.82),Vector3(2.31,1.93,1.38),-.32,loaded_contents)
+			sign_at("OPTICAL BUS  /  AUTHORIZATION LAB",door+Vector3(-5.14,2.89,2.42),PI,Color("#b9dcff"),loaded_contents)
 	elif loaded_contents!=null and not footprint.grow(24.).has_point(at):
 		loaded_contents.queue_free()
 		loaded_contents=null

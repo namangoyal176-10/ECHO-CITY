@@ -43,6 +43,23 @@ func build_interiors() -> void:
 	build_apartment()
 	build_shelter()
 	DRESSING.court(self)
+	build_resident_court()
+
+func build_resident_court() -> void:
+	# Leave the existing checkpoint, apartment route and roadway open.
+	deck(Rect2(-30.5,8.95,4.55,3.80),"pave",.025)
+	block(Vector3(-28.38,.25,9.60),Vector3(2.18,.44,1.07),"conduit")
+	prop("Platform_DarkPlates",Vector3(-28.38,.48,9.60),Vector3(2.11,.12,1.02))
+	prop("Prop_Rail_Round_Big",Vector3(-27.2,.48,11.18),Vector3(2.14,.96,.24),PI*.5)
+	block(Vector3(-26.18,.58,10.88),Vector3(.24,1.11,2.04),"steel")
+	city.solid_kit("Column_Astra",Vector3(-26.28,1.37,9.24),Vector3(.23,2.74,.24),0.,self)
+	prop("Platform_DarkPlates",Vector3(-28.51,2.76,10.80),Vector3(4.03,.19,2.66))
+	sign_at("LANTERN  /  COMMUNITY TABLE",Vector3(-28.48,2.51,10.09),PI,Color("#ffd296"))
+	if DisplayServer.get_name()!="headless":
+		prop("Pine_1",Vector3(-25.52,1.68,11.06),Vector3(1.72,3.36,1.51))
+		prop("Fern_1",Vector3(-26.09,.35,10.51),Vector3(.67,.71,.64))
+		DRESSING.pool(self,Vector3(-27.73,2.61,10.60),Color("#ffb681"),1.26,4.2)
+	city.obstacle(self,Vector3(-25.52,.54,11.06),Vector3(.28,1.08,.28),&"wood")
 
 func build_apartment() -> void:
 	wall_x(-54.6,19.2,28.6,3.45,"plaster")

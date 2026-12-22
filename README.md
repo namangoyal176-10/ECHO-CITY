@@ -11,6 +11,14 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 8D · District activities
+
+Start in **Free Roam**. In Meridian Market, find the **Copperline Equipment Exchange** just south of the Dispatch Depot. The vendor points to the abandoned repeater and the guarded stockyard. Their one-time salvage rewards pay for a persistent ammo reserve pouch.
+
+Open the city map with **M** or **MAP** and select an activity marker to track it. Lantern residents need a filter kit, the Floodline culvert hides supplies, and the Glassline forensic Echo contains a circuit clue. Freightworks has a Titan, and the Ashwood ranger locker draws a Stalker. The relief carrier faces a second pursuit on the Floodline bridge.
+
+The [Phase 8D report](docs/PHASE_8D.md) includes routes, controls, test coverage and asset notices.
+
 ## Phase 8C · Relay Night Clinic
 
 In **Free Roam**, look for the mint **Night Clinic** sign on the east side of Relay Exchange. Read the emergency dispatch, route **AIR → RELAY → DOORS**, and defeat or disrupt the Stalker before evacuating the ward survivor. The staff door opens onto the exterior service passage. Follow the outside service ramp to the roof survey cache and read its record in **Story Campaign → Echo Archive**.

@@ -4,6 +4,7 @@ const MAP=preload("res://world/expanse_layout.gd")
 const FOUNDATION=preload("res://world/expanse_foundation.gd")
 const CHUNK=preload("res://world/expanse_chunk.gd")
 const HUB=preload("res://world/expanse_hub.gd")
+const TITAN=preload("res://enemies/titan.gd")
 const WATCHER=preload("res://enemies/watcher.gd")
 const NAV=preload("res://enemies/patrol_navigation.gd")
 const PALETTE:="res://world/expanse_palette.tscn"
@@ -184,7 +185,12 @@ func field_near(at:Vector3)->StringName:
 	return &""
 
 func spawn_guard(id:StringName,sentry:Vector3,ground:bool)->Node3D:
-	var bot:=WATCHER.new()
+	var survey:bool=city.free_roam and id==&"glassline"
+	var bot:Node3D=TITAN.new() if city.free_roam and id==&"freight" else WATCHER.new()
+	if survey:
+		ground=false
+		bot.base_health=125
+		bot.callsign="WATCHER / GLASSLINE SURVEY"
 	bot.ground=ground
 	bot.position=sentry+Vector3.UP*(.04 if ground else 1.37)
 	bot.route=PackedVector3Array([bot.position,bot.position+Vector3(-4.1,0,-3.8),bot.position+Vector3(4.8,0,-5.5)])
@@ -194,8 +200,16 @@ func spawn_guard(id:StringName,sentry:Vector3,ground:bool)->Node3D:
 		var region:=NAV.install(self,[Rect2(sentry.x-5.4,sentry.z-10.2,10.8,10.)])
 		bot.tree_exiting.connect(func(): region.queue_free())
 	add_child(bot)
+	if survey:
+		bot.brain.profile.hearing_range=16.
+		bot.brain.profile.sight_range=18.
+		bot.brain.profile.windup=1.12
+		bot.brain.profile.attack_cooldown=2.25
+		city.hud.flash("Glassline survey Watcher · use the lab exterior as cover")
 	city.bind_robot(bot)
 	bot.destroyed.connect(func(): city.salvage_patrol(id))
+	if city.free_roam and id==&"freight":
+		city.hud.flash("Freightworks Titan · flank its shield or use Suit Pulse")
 	bots[id]=bot
 	return bot
 

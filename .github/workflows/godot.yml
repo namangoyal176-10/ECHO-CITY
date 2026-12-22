@@ -82,3 +82,6 @@ jobs:
           "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 5400 --script res://tools/phase8c_regression.gd 2>&1 | tee "$RUNNER_TEMP/phase8c.log"
           if grep -q 'ERROR:' "$RUNNER_TEMP/phase8c.log"; then exit 1; fi
           grep -q 'PHASE8C_CLINIC completed=true' "$RUNNER_TEMP/phase8c.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 8500 --script res://tools/phase8d_regression.gd 2>&1 | tee "$RUNNER_TEMP/phase8d.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/phase8d.log"; then exit 1; fi
+          grep -q 'PHASE8D_WORLD completed=true' "$RUNNER_TEMP/phase8d.log"

@@ -3,6 +3,7 @@ extends Control
 const MAP=preload("res://world/city_layout.gd")
 const WIDE=preload("res://world/expanse_layout.gd")
 signal waypoint_changed(point:Vector2)
+signal activity_selected(id:StringName)
 
 var player:=Vector3.ZERO
 var goal:=Vector3.ZERO
@@ -22,6 +23,8 @@ var zoom_out:Button
 var clear_pin:Button
 var vehicles:Dictionary={}
 var unavailable:Dictionary={}
+var activities:Dictionary={}
+var tracked:=&""
 var captions:Array[Dictionary]=[]
 const SAFEHOUSES := {"Relay Safehouse":Vector2(0.,5.6),"Market Station":Vector2(3.1,37.2),"Lantern Station":Vector2(-35.,14.)}
 const BUILDINGS := {"Relay Exchange":Vector2(0.,-5.),"Dispatch Depot":Vector2(16.,40.),"Lantern Apartment":Vector2(-49.65,19.2),"Lantern Shelter":Vector2(-46.6,14.4),"Maintenance Store":Vector2(-2.41,-16.98),"Relay Night Clinic":Vector2(8.48,-2.61)}
@@ -127,7 +130,23 @@ func pointer_button(pressed:bool,at:Vector2)->void:
 		travel=0.
 	elif dragging:
 		dragging=false
-		if travel<5. and viewport_region().has_point(at): waypoint_changed.emit(unproject(at))
+		if travel<5. and viewport_region().has_point(at):
+			var selected:=activity_at(at)
+			if selected!=&"": activity_selected.emit(selected)
+			else: waypoint_changed.emit(unproject(at))
+
+func activity_at(at:Vector2) -> StringName:
+	var closest:=8.5
+	var chosen:=&""
+	for id in activities:
+		var mark:Dictionary=activities[id]
+		var point:Vector3=mark.position
+		var projected:=project_point(Vector2(point.x,point.z))
+		var distance:=at.distance_to(projected)
+		if distance<closest and viewport_region().has_point(projected):
+			closest=distance
+			chosen=id
+	return chosen
 
 func pan(relative:Vector2)->void:
 	travel+=relative.length()
@@ -233,6 +252,14 @@ func _draw()->void:
 		marker(Vector2(-220,426),"FLOODLINE",Color("#a8c5ce"),1.4)
 		marker(Vector2(70,632),"GLASSLINE CORRIDOR",Color("#a8c5ce"),1.4)
 		marker(Vector2(-91,859),"ASHWOOD OUTSKIRTS",Color("#a8c5ce"),1.4)
+	for id in activities:
+		var mark:Dictionary=activities[id]
+		var spot:Vector3=mark.position
+		var focus:bool=id==tracked
+		var color:=Color("#a6f3fa") if focus else Color("#88a2ae") if mark.done else Color("#65cfe7")
+		var caption:String=("Tracking · " if focus else "")+mark.name
+		if mark.done and not focus: caption+=" · logged"
+		marker(Vector2(spot.x,spot.z),caption if focus or local_detail else "",color,5.1 if focus else 3.,8 if focus else 4)
 	if goal!=Vector3.ZERO: marker(Vector2(goal.x,goal.z),"Objective",Color("#f2bf76"),4.,6)
 	if waypoint.is_finite():
 		var pin_distance:=roundi(Vector2(player.x,player.z).distance_to(waypoint))
@@ -250,10 +277,10 @@ func _draw()->void:
 		draw_colored_polygon(PackedVector2Array([here+forward*8.,here+forward.rotated(2.4)*5.5,here+forward.rotated(-2.4)*5.5]),Color("#5bf8de"))
 	if large:
 		var font:=ThemeDB.fallback_font
-		var legend:=[["Safehouse","#8ee9b6"],["Building","#ffce91"],["Vehicle","#deb1ff"],["Story lock","#f18b9a"],["Closed / unfinished","#a299a4"]]
+		var legend:=[["Safehouse","#8ee9b6"],["Building","#ffce91"],["Vehicle","#deb1ff"],["Story lock","#f18b9a"],["Activity","#65cfe7"]]
 		var x:=13.
 		for entry in legend:
 			draw_circle(Vector2(x+3.,size.y-28.),3.,Color(entry[1]))
 			draw_string(font,Vector2(x+11.,size.y-24.),entry[0],HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#cee4ef"))
 			x+=font.get_string_size(entry[0],HORIZONTAL_ALIGNMENT_LEFT,-1.,12).x+25.
-		draw_string(font,Vector2(12,size.y-8.),"Drag to pan · Scroll or +/− to zoom · Click or tap to pin · × clears",HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#cee4ef"))
+		draw_string(font,Vector2(12,size.y-8.),"Drag to pan · Scroll or +/− to zoom · Tap an activity to track · × clears",HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#cee4ef"))

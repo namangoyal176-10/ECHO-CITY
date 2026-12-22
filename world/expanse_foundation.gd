@@ -23,7 +23,9 @@ static func build(city,parent:Node3D)->void:
 	soil.uv1_scale=Vector3.ONE*.43
 	city.materials.basin_north=soil
 	city.materials.arterial=city.RELAY_ART.road_finish(Color("#8996a6"),2.8)
-	city.finish("canal",Color("#203e56"),.28,.26)
+	var canal:=ShaderMaterial.new()
+	canal.shader=preload("res://environments/floodline_water.gdshader")
+	city.materials.canal=canal
 	city.finish("edge_rock",Color("#56646c"),.94)
 	city.finish("horizon_land",Color("#414c4e"),.96)
 	city.finish("horizon_ridge",Color("#38474c"),.94)

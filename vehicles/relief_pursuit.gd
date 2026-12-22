@@ -3,6 +3,8 @@ extends Node3D
 const DRONE=preload("res://assets/art6/essentials/Enemy_EyeDrone.glb")
 const FIRST_GATE:=176.
 const LAST_GATE:=337.
+const SPAN_START:=384.
+const SPAN_END:=463.
 const LOCK_TIME:=1.15
 const STRIKE_SPEED:=8.5
 
@@ -11,30 +13,40 @@ var drone:Node3D
 var clock:=4.
 var escaped:=false
 var strikes:=0
+var bridge_clear:=false
+var on_span:=false
 var tracking:=false
 
 func install(world:Node3D) -> void:
 	city=world
 	escaped=bool(city.config.get_value("Vehicles","ReliefLostPursuit",false))
+	bridge_clear=bool(city.config.get_value("Vehicles","ReliefBridgeClear",false))
 
 func tick(dt:float, carrier:CharacterBody3D) -> void:
 	var loaded:bool=carrier!=null and city.fleet.dispatch_phase==1 and carrier.variant==city.fleet.cargo_vehicle
-	if not loaded or escaped:
+	if not loaded or bridge_clear:
 		stop()
 		return
 	var at:=carrier.global_position
-	if tracking and at.z>=LAST_GATE:
-		escaped=true
-		city.config.set_value("Vehicles","ReliefLostPursuit",true)
+	if tracking and at.z>=(SPAN_END if on_span else LAST_GATE):
+		if on_span:
+			bridge_clear=true
+			city.config.set_value("Vehicles","ReliefBridgeClear",true)
+			city.hud.flash("Floodline bridge clear · deliver the load to Glassline")
+		else:
+			escaped=true
+			city.config.set_value("Vehicles","ReliefLostPursuit",true)
+			city.hud.flash("Freight Belt pursuit lost · watch the Floodline bridge")
 		city.write_progress()
-		city.hud.flash("Watcher lost at Floodline · continue to the Glassline depot")
 		stop()
 		return
-	if at.z<FIRST_GATE or absf(at.x-3.25)>22.:
+	var late:bool=at.z>=SPAN_START and at.z<SPAN_END
+	var early:bool=not escaped and at.z>=FIRST_GATE and at.z<LAST_GATE
+	if absf(at.x-3.25)>22. or not (early or late):
 		stop()
 		return
-	if at.z>=LAST_GATE: return
-	if not tracking:
+	if not tracking or on_span!=late:
+		on_span=late
 		begin(at)
 	var origin:Vector3=drone.global_position
 	var follow:=at+Vector3(0.,3.10,-6.0)
@@ -49,7 +61,7 @@ func tick(dt:float, carrier:CharacterBody3D) -> void:
 		city.hud.flash("WATCHER LOCK  /  Accelerate or break line of sight")
 		city.audio.play_at(&"warning",drone.global_position)
 	if clock>0.: return
-	clock=4.2
+	clock=3.7 if on_span else 4.2
 	if absf(carrier.speed)>=STRIKE_SPEED or drone.global_position.distance_to(aim)>12.: return
 	if clear(drone.global_position,aim,carrier):
 		strikes+=1
@@ -69,7 +81,7 @@ func begin(at:Vector3) -> void:
 		motion.play("Idle")
 	drone.position=at+Vector3(0.,3.45,-11.0)
 	drone.show()
-	city.hud.flash("A Watcher has the relief carrier · keep to Transit Spine")
+	city.hud.flash("FLOODLINE LOCK / Cross the span without stopping" if on_span else "A Watcher has the relief carrier · keep to Transit Spine")
 
 func stop() -> void:
 	if not tracking: return

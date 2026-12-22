@@ -1,5 +1,8 @@
 extends "res://world/district_geometry.gd"
 
+const EXCHANGE=preload("res://world/market_exchange.gd")
+var services:Node3D
+
 const DRESSING=preload("res://world/showcase_dressing.gd")
 const MAP=preload("res://world/city_layout.gd")
 
@@ -55,6 +58,9 @@ func dress_streets() -> void:
 func build_interiors() -> void:
 	build_depot()
 	DRESSING.market(self)
+	services=EXCHANGE.new()
+	add_child(services)
+	services.install(self)
 
 func build_depot() -> void:
 	# Offset rooms and corridor keep both public doors available.

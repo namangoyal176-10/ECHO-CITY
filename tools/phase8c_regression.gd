@@ -111,7 +111,7 @@ func run() -> void:
 	check(await walk(7.32,-5.51,260),"continuous descent to the street")
 	await drive_relief_route()
 	await open("free")
-	check(world.fleet.pursuit.escaped,"lost pursuit persists after reload")
+	check(world.fleet.pursuit.escaped and world.fleet.pursuit.bridge_clear,"road and bridge pursuit clears persist")
 	check(clinic.recorded and clinic.routed and clinic.evacuated and clinic.roof_found and clinic.secured,"clinic milestones survive reload")
 	check(world.integrity==110 and world.campaign.state.xp==40 and not clinic.unit_active(),"upgrade persists and a defeated robot stays cleared")
 	check(FileAccess.get_file_as_bytes(path)==original,"Free Roam leaves campaign bytes unchanged")
@@ -143,6 +143,12 @@ func drive_relief_route() -> void:
 		await physics_frame
 	check(fleet.pursuit.escaped and bike.position.z>=337.,"continuous motorcycle drive loses the Watcher")
 	check(fleet.pursuit.strikes<=prior+1,"vehicle speed avoids repeated pursuit strikes")
+	var crossed_under_lock:=false
+	for frame in range(1200):
+		crossed_under_lock=crossed_under_lock or (fleet.pursuit.tracking and fleet.pursuit.on_span and bike.position.z>393.)
+		if fleet.pursuit.bridge_clear: break
+		await physics_frame
+	check(crossed_under_lock and fleet.pursuit.bridge_clear and bike.position.z>=463.,"drive the real bridge during a second pursuit")
 
 func quit_with_result(roam_path:String) -> void:
 	for item in [path,roam_path]:

@@ -26,6 +26,7 @@ var nav_queries:=0
 var vision_checks:=0
 var attack_count:=0
 var ground:=false
+var callsign:=""
 var melee_only:=false
 var difficulty:=1
 var base_health:=100
@@ -170,6 +171,7 @@ func armor_hint() -> String:
 	return "Armor locked · disrupt with Suit Pulse"
 
 func encounter_name() -> String:
+	if not callsign.is_empty(): return callsign
 	return "SENTINEL" if ground else "WATCHER"
 
 func configure_difficulty(index: int) -> void:
