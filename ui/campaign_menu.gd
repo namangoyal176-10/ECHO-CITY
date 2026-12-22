@@ -1,6 +1,8 @@
 extends CanvasLayer
 
 const MEMORIES=preload("res://world/echo_memories.gd")
+const TOUCH=preload("res://mobile/touch_pad.gd")
+const MOBILE=preload("res://mobile/profile.gd")
 const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const CATALOG = preload("res://campaign/catalog.gd")
 const PROGRESS = preload("res://campaign/progress.gd")
@@ -61,7 +63,14 @@ func begin(title: String, kicker: String, navigation := true) -> void:
 	var outer := MarginContainer.new()
 	frame.add_child(outer)
 	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left","right","top","bottom"]: outer.add_theme_constant_override("margin_"+side,30)
+	var view:=get_viewport().get_visible_rect().size
+	var safe:=Rect2(Vector2.ZERO,view)
+	if OS.has_feature("mobile"):
+		safe=TOUCH.safe_view(view,Vector2(DisplayServer.window_get_size()),Rect2(DisplayServer.get_display_safe_area()))
+	outer.add_theme_constant_override("margin_left",30+roundi(safe.position.x))
+	outer.add_theme_constant_override("margin_right",30+roundi(view.x-safe.end.x))
+	outer.add_theme_constant_override("margin_top",30+roundi(safe.position.y))
+	outer.add_theme_constant_override("margin_bottom",30+roundi(view.y-safe.end.y))
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation",30)
 	outer.add_child(columns)
@@ -312,9 +321,28 @@ func show_settings() -> void:
 		content.add_child(slider)
 	var quality := OptionButton.new()
 	for option in ["Low","Balanced","High"]: quality.add_item(option)
-	quality.select(clampi(int(config.get_value("Player","Quality",1)),0,2))
-	quality.item_selected.connect(func(index: int): write_option("Player","Quality",index))
+	quality.select(clampi(int(config.get_value("Player","Quality",0 if OS.has_feature("mobile") else 1)),0,2))
+	quality.item_selected.connect(func(index: int):
+		for key in MOBILE.VIDEO:
+			if config.has_section_key("Mobile",key): config.erase_section_key("Mobile",key)
+		write_option("Player","Quality",index)
+		if OS.has_feature("mobile"): refresh("settings"))
 	content.add_child(quality)
+	if OS.has_feature("mobile"):
+		var values:Dictionary={&"Quality":quality.selected}
+		MOBILE.read_into(config,values)
+		for group:Dictionary in [MOBILE.CONTROL,MOBILE.VIDEO]:
+			for key in group:
+				var rule:Array=group[key]
+				line(content,rule[4],17)
+				var slider:=HSlider.new()
+				slider.custom_minimum_size.y=40.
+				slider.min_value=rule[0]
+				slider.max_value=rule[1]
+				slider.step=rule[2]
+				slider.value=values[key]
+				slider.value_changed.connect(func(value): write_option("Mobile",key,value))
+				content.add_child(slider)
 	line(content,"Combat difficulty",19,MINT)
 	var challenge := OptionButton.new()
 	for option in DIFFICULTY.NAMES: challenge.add_item(option)

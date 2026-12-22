@@ -114,7 +114,7 @@ func plant_groves()->void:
 			var fern_at:=at+Vector3(1.12,.02,-.81).rotated(Vector3.UP,yaw)
 			if index%2==0 and eligible_prop(fern_at):
 				understory.append(Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3.ONE*.15),fern_at))
-	if not transforms.is_empty(): vegetation.plant(self,transforms,understory,posmod(cell.x+cell.y,2),city.lighting_quality)
+	if not transforms.is_empty(): vegetation.plant(self,transforms,understory,posmod(cell.x+cell.y,2),int(city.choices[&"Vegetation"]) if city.mobile_session else city.lighting_quality,city.mobile_session)
 	else: grove.queue_free()
 	if not rocks.is_empty():
 		var rock:=SphereMesh.new()

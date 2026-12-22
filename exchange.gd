@@ -53,6 +53,14 @@ const ARMORY_BENCH:=Vector3(-2.1,.76,5.72)
 const PRACTICE_SPAWN:=Vector3(0,.05,7.4)
 const SPAWN=Vector3(0,.05,6.1)
 
+const TREE_DETAIL=preload("res://world/expanse_vegetation.gd")
+const MOBILE=preload("res://mobile/profile.gd")
+var mobile_session:=false
+var suspended:=false
+var app_foreground:=true
+var app_focused:=true
+var mobile_dirty:=false
+var input_resume_left:=0.
 var armory:Node3D
 var sentinel:Node3D
 var blackout:=BLACKOUT.new()
@@ -177,6 +185,7 @@ var hud_elapsed := 0.0
 
 func _ready() -> void:
 	INPUT.install()
+	mobile_session=OS.has_feature("mobile") or bool(launch_options.get("touch_test",false))
 	var args:=OS.get_cmdline_user_args()
 	combat_smoke="--combat-smoke" in args
 	district_smoke="--district-smoke" in args
@@ -209,7 +218,7 @@ func _ready() -> void:
 	config=save.read(save_path) if save_enabled or not launch_options.is_empty() else ConfigFile.new()
 	if free_roam:
 		var source:=save.read(profile_path)
-		for section in ["Player","Audio"]:
+		for section in ["Player","Audio","Mobile"]:
 			if not source.has_section(section): continue
 			for key in source.get_section_keys(section):
 				if not config.has_section_key(section,key): config.set_value(section,key,source.get_value(section,key))
@@ -234,8 +243,9 @@ func _ready() -> void:
 		&"Ambience":float(config.get_value("Audio","Ambience",.58)),
 		&"Effects":float(config.get_value("Audio","Effects",.74)),
 		&"Sensitivity":float(config.get_value("Player","Sensitivity",1.0)),
-		&"Quality":int(config.get_value("Player","Quality",1)),
+		&"Quality":int(config.get_value("Player","Quality",0 if mobile_session else 1)),
 	}
+	if mobile_session: MOBILE.read_into(config,choices)
 	build_exchange()
 	if not practice:
 		clinic=CLINIC.new()
@@ -264,6 +274,7 @@ func _ready() -> void:
 	for bus in [&"Music",&"Ambience",&"Effects"]: audio.volume(bus,choices[bus])
 	hud=HUD.new()
 	add_child(hud)
+	if mobile_session: hud.enable_mobile(choices)
 	hud.settings(choices,not launch_options.is_empty(),campaign!=null and campaign.id==1,enemy_practice,
 		practice,not launch_options.is_empty() and (practice or vehicle_practice),survival_mode)
 	hud.health.max_value=maximum_integrity()
@@ -284,6 +295,7 @@ func _ready() -> void:
 	runner.automated=smoke or capture_mode
 	runner.sensitivity=clampf(choices[&"Sensitivity"],.25,2.25)
 	runner.hud_touch=hud
+	runner.mobile_control=mobile_session
 	runner.parkour_enabled=enemy_practice or chapter_clearance>=6 or (campaign!=null and campaign.id>=6)
 	runner.slide_enabled=enemy_practice or chapter_clearance>=8 or (campaign!=null and campaign.id>=8)
 	add_child(runner)
@@ -388,6 +400,10 @@ func _ready() -> void:
 			shot.start(runner.view)
 	if not runner.automated and DisplayServer.get_name()!="headless" and not OS.has_feature("mobile"):
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+	if mobile_session:
+		hud.mobile_pad.view_drag.connect(mobile_look)
+		hud.refresh_mobile(armory.equipped,false)
+		apply_mobile()
 	if capture_mode: capture_review.call_deferred()
 
 static func roaming_path(profile: String) -> String:
@@ -410,11 +426,23 @@ func populate_campaign_district(section: Node3D, id: StringName) -> void:
 	if campaign!=null: campaign.decorate(section,id)
 
 func set_option(option: StringName,value: float) -> void:
+	if option in MOBILE.CONTROL or option in MOBILE.VIDEO:
+		choices[option]=MOBILE.bounded(option,value)
+		config.set_value("Mobile",option,choices[option])
+		hud.update_touch_settings(choices)
+		apply_mobile()
+		mobile_dirty=true
+		return
 	choices[option]=value
 	if option==&"Sensitivity":
 		runner.sensitivity=value
 	elif option==&"Quality":
 		apply_quality(int(value))
+		if mobile_session:
+			for key in MOBILE.VIDEO:
+				if config.has_section_key("Mobile",key): config.erase_section_key("Mobile",key)
+			MOBILE.read_into(config,choices)
+			apply_mobile()
 	elif option==&"Difficulty":
 		difficulty=clampi(int(value),0,2)
 		if survival!=null: reset_arena()
@@ -427,6 +455,7 @@ func set_option(option: StringName,value: float) -> void:
 	if save_enabled: write_progress()
 
 func request_action(action: StringName) -> void:
+	if suspended: return
 	if action==&"skip_tutorial":
 		if campaign!=null and campaign.id==1: campaign.finish()
 		return
@@ -468,6 +497,8 @@ func request_action(action: StringName) -> void:
 func toggle_settings() -> void:
 	if hud.city_map.large: toggle_city_map()
 	hud.panel.visible=not hud.panel.visible
+	cancel_mobile_input()
+	if not hud.panel.visible: flush_mobile_settings()
 	if hud.panel.visible: audio.update_motor(0.,0.,false)
 	hud.set_vehicle_mode(mounted())
 	runner.automated=hud.panel.visible or smoke or capture_mode or mounted()
@@ -484,10 +515,15 @@ func mounted()->bool:
 	return is_instance_valid(fleet) and fleet.current!=null
 
 func _input(event:InputEvent)->void:
+	if suspended: return
+	if mobile_session and hud!=null and not hud.panel.visible and (event is InputEventScreenTouch or event is InputEventScreenDrag):
+		if hud.mobile_pad.input_event(event): get_viewport().set_input_as_handled()
+		return
 	if mounted() and not hud.panel.visible and not hud.city_map.large:
 		fleet.ride_input(event,runner.sensitivity)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if suspended: return
 	if chapter!=null and chapter.paused(): return
 	if event.is_action_pressed("settings"):
 		toggle_settings()
@@ -527,6 +563,7 @@ func toggle_city_map() -> void:
 	if practice or hud.panel.visible: return
 	var opened:bool=not hud.city_map.large
 	hud.city_map.set_mode(opened)
+	cancel_mobile_input()
 	if opened and campaign!=null: campaign.note_map()
 	if opened: audio.update_motor(0.,0.,false)
 	runner.command=Vector2.ZERO
@@ -665,7 +702,7 @@ func update_city(dt:float) -> void:
 		market.tick(dt)
 		inside=inside or (market.SHOP.has_point(point) and runner.position.y<3.1)
 	runner.camera_indoor=inside
-	weather.tick(dt,runner.position,lighting_quality,inside,not CITY.AREAS.has(zone))
+	weather.tick(dt,runner.position,int(choices[&"EffectsQuality"]) if mobile_session else lighting_quality,inside,not CITY.AREAS.has(zone))
 	audio.set_world(zone,weather.mode,inside,dt)
 	for id in streamer.active:
 		var section:Node3D=streamer.active[id]
@@ -683,6 +720,10 @@ func update_city(dt:float) -> void:
 			step_district_robot(section.roof_guard,4,dt)
 
 func step_district_robot(robot:Node3D,mask:int,dt:float) -> void:
+	if mobile_session and not robot.defeated:
+		var awake:=robot.global_position.distance_squared_to(runner.global_position)<34.*34.
+		robot.animator.active=awake
+		if not awake: return
 	robot.step(dt,combat_point(),.78 if runner.crouching else 0.)
 	if robot.defeated:
 		city_progress.cleared|=mask
@@ -1032,6 +1073,103 @@ func shoot_at(target:Vector3) -> bool:
 			start=tip
 	return armory.launch(start,start.direction_to(target))
 
+func mobile_look(delta:Vector2) -> void:
+	if suspended: return
+	if mounted(): fleet.current.look(delta,runner.sensitivity)
+	else: runner.look(delta)
+
+func cancel_mobile_input() -> void:
+	if hud!=null and hud.mobile_pad!=null:
+		hud.mobile_pad.cancel()
+		hud.set_vehicle_mode(mounted())
+		hud.refresh_mobile(armory.equipped if armory!=null else false,not hud.prompt.text.is_empty())
+	if runner!=null:
+		runner.touch_move=-1
+		runner.touch_look=-1
+		runner.touch_vector=Vector2.ZERO
+		runner.touch_sprint=false
+		if mobile_session: runner.command=Vector2.ZERO
+
+func flush_mobile_settings() -> void:
+	if not mobile_dirty: return
+	if save_enabled:
+		if write_progress()==OK: mobile_dirty=false
+		return
+	if launch_options.has("path"):
+		var settings:=save.read(save_path)
+		for key in config.get_section_keys("Mobile"):
+			settings.set_value("Mobile",key,config.get_value("Mobile",key))
+		if save.write(settings,save_path)==OK: mobile_dirty=false
+
+func set_session_suspended(paused:bool) -> void:
+	if runner==null or audio==null or suspended==paused: return
+	suspended=paused
+	cancel_mobile_input()
+	aiming_toggle=false
+	runner.aiming=false
+	shooting=false
+	pulse_pending=false
+	interaction_pending=false
+	runner.jump_pending=false
+	runner.dodge_pending=false
+	runner.set_physics_process(not paused and not mounted() and not hud.panel.visible and not hud.city_map.large)
+	audio.set_suspended(paused)
+	if paused:
+		flush_mobile_settings()
+		if mounted(): fleet.save_state()
+		elif save_enabled: write_progress()
+		input_resume_left=.15
+
+func _notification(what:int) -> void:
+	if not mobile_session: return
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED: app_foreground=false
+		NOTIFICATION_APPLICATION_RESUMED: app_foreground=true
+		NOTIFICATION_APPLICATION_FOCUS_OUT: app_focused=false
+		NOTIFICATION_APPLICATION_FOCUS_IN: app_focused=true
+		_: return
+	set_session_suspended(not app_foreground or not app_focused)
+
+func apply_mobile() -> void:
+	if not mobile_session: return
+	Engine.max_fps=int(choices[&"FPS"])
+	get_viewport().scaling_3d_scale=choices[&"Resolution"]
+	get_viewport().msaa_3d=Viewport.MSAA_DISABLED
+	var shadows:int=int(choices[&"Shadows"])
+	sun.shadow_enabled=shadows>0
+	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if shadows==2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	for light in local_lamps: light.shadow_enabled=shadows==2
+	var effects:int=int(choices[&"EffectsQuality"])
+	var compatible:=RenderingServer.get_current_rendering_method()=="gl_compatibility"
+	probe.visible=effects==2 and not compatible
+	environment.glow_enabled=effects>0 and not compatible
+	for tree in get_tree().get_nodes_in_group(&"mobile_vegetation"):
+		TREE_DETAIL.apply_quality(tree,int(choices[&"Vegetation"]))
+	update_mobile_camera()
+
+func update_mobile_camera() -> void:
+	var camera:=get_viewport().get_camera_3d()
+	if camera!=null: camera.far=choices[&"Distance"]
+
+func mobile_aim(camera:Camera3D,middle:Vector2) -> Vector3:
+	var radius:float=choices[&"AimAssist"]*get_viewport().get_visible_rect().size.y*.065
+	var best:=Vector3.INF
+	var close:=radius
+	var candidates:=get_tree().get_nodes_in_group(&"city_robot")
+	var boss:=current_boss()
+	if is_instance_valid(boss): candidates.append(boss)
+	for unit in candidates:
+		if unit==boss:
+			if unit.defeated or unit.disrupted<=0.: continue
+		elif not active_robot(unit): continue
+		var point:Vector3=unit.weakpoint() if unit==boss else unit.eye()
+		if camera.global_position.distance_to(point)>25. or camera.is_position_behind(point): continue
+		var offset:=camera.unproject_position(point).distance_to(middle)
+		if offset>=close or not guard.clear_line(camera.global_position,point): continue
+		close=offset
+		best=point
+	return best
+
 func aim_target() -> Vector3:
 	var camera:Camera3D=get_viewport().get_camera_3d()
 	var middle:=get_viewport().get_visible_rect().size*.5
@@ -1040,6 +1178,10 @@ func aim_target() -> Vector3:
 	var query:=PhysicsRayQueryParameters3D.create(start,end,5)
 	query.collide_with_areas=true
 	var hit:=get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty() and hit.collider.has_meta("energy_target"): return hit.position
+	if mobile_session and aiming_toggle and choices[&"AimAssist"]>0.:
+		var assisted:=mobile_aim(camera,middle)
+		if assisted.is_finite(): return assisted
 	return end if hit.is_empty() else hit.position
 
 func restore_progress(from: ConfigFile) -> void:
@@ -1293,6 +1435,11 @@ func playable_at(at: Vector3) -> bool:
 	return CITY.valid(at) or WIDE.valid(at) or (chapter!=null and chapter.contains(at))
 
 func _physics_process(dt: float) -> void:
+	if suspended: return
+	if mobile_session:
+		input_resume_left=maxf(0.,input_resume_left-dt)
+		runner.touch_vector=hud.mobile_pad.move
+		runner.touch_sprint=hud.mobile_pad.held.has(&"sprint")
 	entrance_open=step_door(bulkhead,dt,entrance_open)
 	exit_open=step_door(service_door,dt,exit_open)
 	supply_gate.position.y=move_toward(supply_gate.position.y,2.3 if found_dispatch else 0.,dt*2.65)
@@ -1310,7 +1457,7 @@ func _physics_process(dt: float) -> void:
 				hud.flash("Sentinel offline  /  NEXUS access granted")
 		pulse_cooldown=maxf(0.,pulse_cooldown-dt)
 		runner.aiming=not mounted() and armory.equipped and (aiming_toggle or (not smoke and Input.is_action_pressed("aim")))
-		if not mounted() and armory.equipped and (shooting or (not smoke and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("fire"))):
+		if not mounted() and armory.equipped and (shooting or (mobile_session and input_resume_left==0. and hud.mobile_pad.held.has(&"shoot")) or (not smoke and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("fire"))):
 			shoot_at(aim_target())
 		if is_instance_valid(additional_target):
 			additional_target.step(dt,combat_point(),.78 if runner.crouching else 0.)
@@ -1456,6 +1603,9 @@ func _physics_process(dt: float) -> void:
 			hud.objective.text=("%s  /  %s" % [tracked.name, "LOGGED" if tracked.done else "%d m" % distance])
 		if memories!=null and not memories.clue().is_empty(): hud.objective.text=memories.clue()
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
+		if mobile_session:
+			hud.refresh_mobile(armory.equipped,not text_now.is_empty() and text_now not in ["Echo trace nearby","Forensic Echo trace"])
+			update_mobile_camera()
 		if text_now in ["Echo trace nearby","Forensic Echo trace"]: hud.prompt.text=("[X]" if not OS.has_feature("mobile") else "SCAN")+"  Read Echo Memory"
 	if smoke:
 		if vehicle_range_smoke: test_vehicle_range()

@@ -373,8 +373,8 @@ func tick(dt:float,inputs:Vector2,handbrake:bool)->void:
 	update_camera(dt)
 	physics_peak_us=maxi(physics_peak_us,Time.get_ticks_usec()-started)
 
-func cycle_view() -> Camera3D:
-	view_mode=(view_mode+1) % (3 if cockpit!=null else 2) as View
+func cycle_view(allow_cockpit:=true) -> Camera3D:
+	view_mode=(view_mode+1) % (3 if cockpit!=null and allow_cockpit else 2) as View
 	if view_mode==View.CLOSE:
 		orbit=-1.97 if variant==&"suv" else -1.62
 		manual_look=5.

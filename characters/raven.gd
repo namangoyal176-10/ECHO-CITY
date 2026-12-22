@@ -43,6 +43,8 @@ const FINISH=preload("res://characters/raven_finish.gd")
 var appearance:=Vector3i.ZERO
 var jump_pending := false
 var touch_crouch := false
+var mobile_control:=false
+var touch_sprint:=false
 var crouching := false
 var sensitivity := 1.0
 var capsule: CapsuleShape3D
@@ -160,7 +162,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look(event.relative)
-	elif event is InputEventScreenTouch:
+	elif not mobile_control and event is InputEventScreenTouch:
 		if event.pressed and hud_touch!=null and hud_touch.blocks_touch(event.position): return
 		if event.pressed and event.position.y > get_viewport().get_visible_rect().size.y * 0.34:
 			if event.position.x < get_viewport().get_visible_rect().size.x * 0.42 and touch_move < 0:
@@ -174,7 +176,7 @@ func _input(event: InputEvent) -> void:
 				touch_vector = Vector2.ZERO
 			if event.index == touch_look:
 				touch_look = -1
-	elif event is InputEventScreenDrag:
+	elif not mobile_control and event is InputEventScreenDrag:
 		if event.index == touch_look:
 			look(event.relative * 0.85)
 		elif event.index == touch_move:
@@ -239,7 +241,7 @@ func _physics_process(dt: float) -> void:
 	if not automated:
 		var keyboard := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 		command = (keyboard + touch_vector).limit_length()
-		sprint = Input.is_action_pressed("sprint") or touch_vector.length() > 0.92
+		sprint = Input.is_action_pressed("sprint") or touch_sprint or (not mobile_control and touch_vector.length() > 0.92)
 		walk_only=Input.is_action_pressed("walk")
 	var wants_crouch := touch_crouch or (not automated and Input.is_action_pressed("crouch"))
 	slide_left=maxf(0.,slide_left-dt)

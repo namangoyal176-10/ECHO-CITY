@@ -231,6 +231,7 @@ func enter(ride:CharacterBody3D)->void:
 	ride.arm.spring_length=minf(runner.boom.spring_length,float(ride.tuning.camera))
 	ride.view.fov=runner.view.fov
 	ride.set_driver(true)
+	city.cancel_mobile_input()
 	handoff_camera(ride.view,ride.pivot,ride.get_rid())
 	runner.automated=true
 	runner.set_physics_process(false)
@@ -246,7 +247,7 @@ func enter(ride:CharacterBody3D)->void:
 func cycle_vehicle_camera() -> void:
 	if current==null: return
 	var from_cockpit:bool=current.view_mode==DRIVE.View.COCKPIT
-	var selected: Camera3D=current.cycle_view()
+	var selected: Camera3D=current.cycle_view(not city.mobile_session)
 	var into_cockpit:bool=current.view_mode==DRIVE.View.COCKPIT
 	if into_cockpit: driver_view.equip(runner.suit)
 	elif from_cockpit: driver_view.release()
@@ -271,6 +272,7 @@ func exit()->bool:
 	old.speed=0.
 	old.velocity=Vector3.ZERO
 	current=null
+	city.cancel_mobile_input()
 	runner.position=point
 	runner.velocity=Vector3.ZERO
 	runner.yaw=wrapf(old.rotation.y+old.orbit,-PI,PI)
@@ -376,6 +378,9 @@ func drive(dt:float)->void:
 		return
 	var axes:=test_axes if automated else Input.get_vector("move_left","move_right","move_up","move_down")
 	var brake:=test_brake if automated else Input.is_action_pressed("jump")
+	if not automated and city.hud.mobile_pad!=null:
+		axes=(axes+city.hud.mobile_pad.drive_axes()).limit_length()
+		brake=brake or city.hud.mobile_pad.held.has(&"handbrake")
 	current.tick(dt,axes,brake)
 	rider.tick(runner,current,dt)
 	sync_player()
@@ -407,12 +412,12 @@ func ride_input(event:InputEvent,sensitivity:float)->void:
 	if current==null or automated: return
 	if event is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
 		current.look(event.relative,sensitivity)
-	elif event is InputEventScreenTouch:
+	elif not city.mobile_session and event is InputEventScreenTouch:
 		if event.pressed and look_finger<0 and not city.hud.blocks_touch(event.position):
 			look_finger=event.index
 		elif not event.pressed and look_finger==event.index:
 			look_finger=-1
-	elif event is InputEventScreenDrag and event.index==look_finger:
+	elif not city.mobile_session and event is InputEventScreenDrag and event.index==look_finger:
 		current.look(event.relative,sensitivity)
 
 func route_goal()->Vector3:

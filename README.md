@@ -11,6 +11,12 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 9 · Android
+
+The Android build starts on **Low at 30 FPS**. Open **Settings** to adjust resolution, shadows, view distance, vegetation, effects, the frame cap, touch size and position, opacity, camera sensitivity and aim assistance. Move with the left thumb and drag the right side to look. Driving shows separate steering, acceleration, brake/reverse and handbrake controls. **CAM** cycles exterior views on Android.
+
+See the [Phase 9 report](docs/PHASE_9.md) for signed upgrade instructions, the release bundle build and the consolidated Android test route.
+
 ## Phase 8D · District activities
 
 Start in **Free Roam**. In Meridian Market, find the **Copperline Equipment Exchange** just south of the Dispatch Depot. The vendor points to the abandoned repeater and the guarded stockyard. Their one-time salvage rewards pay for a persistent ammo reserve pouch.
@@ -38,7 +44,7 @@ The [Phase 8B report](docs/PHASE_8B.md) has locations, manual verification, asse
 
 ## Phase 8 · Cockpit and presentation polish
 
-Use **Practice Mode → Vehicle Practice**, enter the Bastion with **E**, and press **V** twice for Cockpit. The revised eye point and windshield leave more road in view. The cockpit uses the same skinned hands on the steering wheel while exterior cameras show the full suit. **CAM** switches views on Android.
+Use **Practice Mode → Vehicle Practice**, enter the Bastion with **E**, and press **V** twice for Cockpit. The revised eye point and windshield leave more road in view. The cockpit uses the same skinned hands on the steering wheel while exterior cameras show the full suit. **CAM** switches exterior views on Android.
 
 The city has clearer default weather, a soil surface in Ashwood and updated streets and entrances. The HUD has a dedicated vehicle readout. All ten missions open with a short dispatch from Vale. See the [Phase 8 report](docs/PHASE_8.md) for test evidence, remaining art work and the manual review route.
 

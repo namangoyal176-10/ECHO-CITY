@@ -10,6 +10,7 @@ var menu
 var profile := SAVE.PATH
 
 func _ready() -> void:
+	if OS.has_feature("mobile"): Engine.max_fps=30
 	var args:=OS.get_cmdline_user_args()
 	var practice_modes:={"--enemy-practice":"enemy","--practice":"combat","--vehicle-practice":"vehicle","--survival":"survival"}
 	var training: String=practice_modes.get(args[0],"") if args.size()==1 else ""
@@ -38,6 +39,7 @@ func launch(mode: String, level: int, start: bool, replay: bool) -> void:
 
 func drop_world() -> void:
 	if not is_instance_valid(world): return
+	world.flush_mobile_settings()
 	world.audio.update_motor(0.,0.,false)
 	if world.save_enabled and world.mounted(): world.fleet.save_state()
 	remove_child(world)
@@ -76,6 +78,11 @@ func switch_profile(path: String) -> void:
 		return
 	profile=path
 	menu.refresh("settings")
+
+func _notification(what:int) -> void:
+	if what!=NOTIFICATION_WM_GO_BACK_REQUEST or not OS.has_feature("mobile"): return
+	if is_instance_valid(world): world.request_action(&"settings")
+	elif is_instance_valid(menu): menu.show_page("quit")
 
 func quit() -> void:
 	get_tree().quit()

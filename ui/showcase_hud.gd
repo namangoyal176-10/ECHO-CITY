@@ -1,6 +1,8 @@
 extends CanvasLayer
 
 const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
+const TOUCH=preload("res://mobile/touch_pad.gd")
+const MOBILE=preload("res://mobile/profile.gd")
 const CITY_MAP=preload("res://ui/city_map.gd")
 var city_map:Control
 
@@ -27,9 +29,9 @@ var status: Label
 var prompt: Label
 var toast: Label
 var panel: PanelContainer
-var touch_row: HBoxContainer
-var drive_row:HBoxContainer
-var abilities_row:HBoxContainer
+var game_margin:MarginContainer
+var mobile_pad:Control
+var touch_layout_key:Array=[]
 var foot_help:Label
 var drive_help:Label
 var camera_veil: ColorRect
@@ -50,6 +52,7 @@ func frame_label(text: String, size: int, tint: Color) -> Label:
 
 func _ready() -> void:
 	var margin:=MarginContainer.new()
+	game_margin=margin
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	for edge in ["left","right","top","bottom"]:
@@ -123,27 +126,7 @@ func _ready() -> void:
 	prompt.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	prompt.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(prompt)
-	if OS.has_feature("mobile"):
-		touch_row=HBoxContainer.new()
-		touch_row.alignment=BoxContainer.ALIGNMENT_END
-		touch_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		rows.add_child(touch_row)
-		abilities_row=HBoxContainer.new()
-		abilities_row.alignment=BoxContainer.ALIGNMENT_END
-		abilities_row.hide()
-		rows.add_child(abilities_row)
-		for item in [[&"settings","SET"],[&"map","MAP"],[&"log","TRACK"],[&"field_cell","CELL"],[&"jump","JUMP"],[&"crouch","CROUCH"],[&"interact","USE"],[&"pulse","PULSE"],[&"aim","AIM"],[&"shoot","FIRE"],[&"reload","LOAD"],[&"swap","SWAP"]]:
-			add_touch_action(item[0],item[1])
-		drive_row=HBoxContainer.new()
-		drive_row.alignment=BoxContainer.ALIGNMENT_END
-		drive_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		rows.add_child(drive_row)
-		for control in [[&"move_left","LEFT"],[&"move_right","RIGHT"],[&"move_up","GO"],[&"move_down","REV"],[&"jump","BRAKE"]]:
-			add_touch_action(control[0],control[1],drive_row,true)
-		for control in [[&"interact","EXIT"],[&"vehicle_recover","RESET"],[&"vehicle_camera","CAM"],[&"map","MAP"],[&"settings","SET"]]:
-			add_touch_action(control[0],control[1],drive_row)
-		drive_row.hide()
-	else:
+	if not OS.has_feature("mobile"):
 		foot_help=frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  M MAP  ·  J TRACK  ·  H CELL  ·  F2 SETTINGS",13,Color("#cad7e2"))
 		drive_help=frame_label("W ACCELERATE   ·   S BRAKE / REVERSE   ·   A/D STEER   ·   SPACE HANDBRAKE   ·   E EXIT   ·   V VIEW   ·   R RECOVER   ·   M MAP",13,Color("#cad7e2"))
 		rows.add_child(foot_help)
@@ -195,48 +178,54 @@ func add_meter(parent:Container,title:String,maximum:float,tint:Color) -> Progre
 	item.add_child(meter)
 	return meter
 
-func add_touch_action(action: StringName, caption: String, row:HBoxContainer=null,held:=false) -> void:
-	var cell:=PanelContainer.new()
-	cell.custom_minimum_size=Vector2(74,48)
-	cell.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var style:=StyleBoxFlat.new()
-	style.bg_color=Color("#20384be6")
-	style.border_color=Color("#598297")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(6)
-	cell.add_theme_stylebox_override("panel",style)
-	var target:=touch_row if row==null else row
-	target.add_child(cell)
-	cell.set_meta(&"action",action)
-	var label:=frame_label(caption,15,Color("#ebf8ff"))
-	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	cell.add_child(label)
-	var press:=TouchScreenButton.new()
-	var hit:=RectangleShape2D.new()
-	hit.size=cell.custom_minimum_size
-	press.shape=hit
-	press.shape_centered=false
-	press.position=hit.size*.5
-	cell.add_child(press)
-	if held: press.action=action
-	press.pressed.connect(func():
-		style.bg_color=Color("#28667e")
-		if not held: action_requested.emit(action))
-	press.released.connect(func(): style.bg_color=Color("#20384be6"))
+func enable_mobile(values:Dictionary) -> void:
+	mobile_pad=TOUCH.new()
+	mobile_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	mobile_pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mobile_pad.z_index=4
+	add_child(mobile_pad)
+	mobile_pad.action_pressed.connect(func(action): action_requested.emit(action))
+	update_touch_settings(values)
+
+func update_touch_settings(values:Dictionary) -> void:
+	if mobile_pad==null: return
+	mobile_pad.scale_buttons=values[&"TouchSize"]
+	mobile_pad.opacity=values[&"TouchOpacity"]
+	mobile_pad.offset=values[&"TouchPosition"]
+	touch_layout_key=[]
+
+func refresh_mobile(armed:bool,nearby:bool) -> void:
+	if mobile_pad==null: return
+	mobile_pad.visible=not panel.visible
+	var size:=get_viewport().get_visible_rect().size
+	var safe:=Rect2(Vector2.ZERO,size)
+	if OS.has_feature("mobile"):
+		safe=TOUCH.safe_view(size,Vector2(DisplayServer.window_get_size()),Rect2(DisplayServer.get_display_safe_area()))
+	var next:=&"map" if city_map.large else &"drive" if vehicle_mode else &"foot"
+	var key:=[safe,next,armed,nearby,mobile_pad.parkour,mobile_pad.shield,mobile_pad.scan,confined]
+	if touch_layout_key==key: return
+	if mobile_pad.mode!=next: mobile_pad.cancel()
+	touch_layout_key=key
+	mobile_pad.mode=next
+	mobile_pad.confined=confined
+	mobile_pad.armed=armed
+	mobile_pad.context=nearby
+	mobile_pad.layout(safe)
+	game_margin.add_theme_constant_override("margin_left",23+roundi(safe.position.x))
+	game_margin.add_theme_constant_override("margin_right",23+roundi(size.x-safe.end.x))
+	game_margin.add_theme_constant_override("margin_top",23+roundi(safe.position.y))
+	game_margin.add_theme_constant_override("margin_bottom",26+roundi(size.y-safe.end.y))
 
 func set_advanced(parkour:bool,_slide:bool,shield:bool,memory:=false)->void:
-	if abilities_row!=null and (parkour or memory):
-		add_touch_action(&"scan","SCAN",abilities_row)
-		if parkour: add_touch_action(&"dodge","DODGE",abilities_row)
-		if shield: add_touch_action(&"shield","SHIELD",abilities_row)
-		abilities_row.show()
+	if mobile_pad==null: return
+	mobile_pad.parkour=parkour
+	mobile_pad.shield=shield
+	mobile_pad.scan=memory or parkour
 
-func blocks_touch(at: Vector2) -> bool:
-	for row in [drive_row if vehicle_mode else touch_row,abilities_row]:
-		if row==null or not row.visible: continue
-		for cell: Control in row.get_children():
-			if cell.get_global_rect().has_point(at): return true
+func blocks_touch(at:Vector2) -> bool:
+	if mobile_pad==null: return false
+	for entry in mobile_pad.buttons.values():
+		if entry.rect.has_point(at): return true
 	return false
 
 func update_suit(integrity:int, cells:int) -> void:
@@ -250,15 +239,11 @@ func update_vehicle(kph:int, reverse:bool, camera_name:String, condition:int, ch
 	vehicle_detail.text="%s   ·   CHASSIS %d%%   ·   CHARGE %d%%%s" % [camera_name,condition,charge,pin]
 
 func set_vehicle_mode(mounted:bool)->void:
-	if abilities_row!=null: abilities_row.visible=abilities_row.get_child_count()>0 and not mounted and not panel.visible and not city_map.large
 	vehicle_mode=mounted
 	speed_panel.visible=mounted and not panel.visible and not city_map.large
 	weapon.visible=not mounted
 	health.get_parent().visible=not mounted
 	energy.get_parent().visible=not mounted
-	if touch_row!=null:
-		touch_row.visible=not mounted and not panel.visible
-		drive_row.visible=mounted and not panel.visible
 	if foot_help!=null:
 		foot_help.visible=not mounted
 		drive_help.visible=mounted
@@ -276,9 +261,6 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 	confined=arena_map_disabled
 	if confined:
 		if foot_help!=null: foot_help.text=foot_help.text.replace("  ·  M MAP","").replace("  ·  J TRACK","").replace("  ·  H CELL","")
-		if touch_row!=null:
-			for cell in touch_row.get_children():
-				if cell.get_meta(&"action",&"") in [&"map",&"log",&"field_cell"]: cell.hide()
 	var backdrop:=StyleBoxFlat.new()
 	backdrop.bg_color=Color("#0b1925f5")
 	backdrop.border_color=Color("#376b76")
@@ -313,6 +295,22 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 	for name in ["Low","Balanced","High"]: quality.add_item(name)
 	quality.select(int(values[&"Quality"]))
 	quality.item_selected.connect(func(index): option_changed.emit(&"Quality",float(index)))
+	quality.custom_minimum_size.y=36
+	if mobile_pad!=null:
+		for group:Dictionary in [MOBILE.CONTROL,MOBILE.VIDEO]:
+			for key in group:
+				var rule:Array=group[key]
+				rows.add_child(frame_label(rule[4],15,Color.WHITE))
+				var slider:=HSlider.new()
+				slider.custom_minimum_size=Vector2(324,40)
+				slider.min_value=rule[0]
+				slider.max_value=rule[1]
+				slider.step=rule[2]
+				slider.set_value_no_signal(values[key])
+				slider.value_changed.connect(func(value): option_changed.emit(key,value))
+				if key in MOBILE.VIDEO:
+					quality.item_selected.connect(func(index): slider.set_value_no_signal(MOBILE.PRESETS[index][MOBILE.VIDEO.keys().find(key)]))
+				rows.add_child(slider)
 	rows.add_child(quality)
 	var challenge:=OptionButton.new()
 	for option in DIFFICULTY.NAMES: challenge.add_item("Combat · "+option)

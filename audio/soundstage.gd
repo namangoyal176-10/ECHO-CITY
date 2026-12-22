@@ -16,6 +16,7 @@ var voices: Array[AudioStreamPlayer3D] = []
 var next_voice := 0
 var events_sent := 0
 var can_play := false
+var suspended:=false
 var score: Dictionary={}
 var intensity:=0.
 var boss_intensity:=0.
@@ -78,7 +79,7 @@ func _ready() -> void:
 		tire.stream=road_noise
 		tire.bus=&"Effects"
 		add_child(tire)
-	for index in range(8 if can_play else 0):
+	for index in range((6 if OS.has_feature("mobile") else 8) if can_play else 0):
 		var voice:=AudioStreamPlayer3D.new()
 		voice.bus=&"Effects"
 		voice.unit_size=2.2
@@ -95,7 +96,7 @@ func volume(bus: StringName,value: float) -> void:
 func play_at(cue: StringName, at: Vector3) -> void:
 	if not streams.has(cue): return
 	events_sent+=1
-	if voices.is_empty(): return
+	if suspended or voices.is_empty(): return
 	var voice:=voices[next_voice]
 	next_voice=(next_voice+1)%voices.size()
 	voice.stop()
@@ -103,6 +104,14 @@ func play_at(cue: StringName, at: Vector3) -> void:
 	voice.global_position=at
 	voice.play()
 
+
+func set_suspended(paused:bool) -> void:
+	if suspended==paused: return
+	suspended=paused
+	for node in get_children():
+		if node is AudioStreamPlayer: node.stream_paused=paused
+		elif node is AudioStreamPlayer3D and paused: node.stop()
+	if paused: update_motor(0.,0.,false)
 
 func set_combat(active:bool,dt:float,boss:=false) -> void:
 	intensity=move_toward(intensity,1. if active else 0.,dt*.64)
