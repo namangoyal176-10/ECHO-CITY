@@ -35,11 +35,11 @@ var first_requested:Dictionary={}
 var forward_requests:=0
 var visits_dirty:=false
 
-func install(root:Node3D,state,force_threads:bool)->void:
+func install(root:Node3D,state)->void:
 	city=root
 	progress=state
 	chunk_size=state.chunk_meters
-	use_threads=force_threads or DisplayServer.get_name()!="headless"
+	use_threads=DisplayServer.get_name()!="headless"
 	FOUNDATION.build(city,self)
 
 func prepare_palette()->bool:

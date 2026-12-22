@@ -38,8 +38,10 @@ The cockpit visuals, balance across all difficulties and Android hardware FPS re
 
 ## Verification results
 
+The first Linux CI run reported a Godot resource initialization error during the forced threaded headless traversal, although the traversal itself completed. CI now uses the same main-thread resource loader as other headless runs, with the same traversal and streaming assertions. Graphical builds retain background loading.
+
 All 24 workflow test invocations passed on macOS with Godot 4.7. The suite includes the original smoke routes, all ten missions, vehicle and cockpit checks, streaming and collision checks, plus the new survival, Echo Memory and driven Transit Trial regression.
 
 The 1,800-tick headless showcase benchmark took a median of 1.66 s CPU and 405.20 MiB peak process memory at 0.9.3, and 1.74 s CPU and 407.03 MiB at 0.9.4. Each median uses three runs on the same Mac. This measures the original showcase simulation. It provides no rendered FPS measurement.
 
-The signed 0.9.4 ARM64 upgrade APK preserves the 0.9.3 application ID `com.namangoyal.echocity.evaluation.phase3i` and signer certificate. Signature v2/v3, ZIP integrity and 16 KiB shared library alignment passed. Android SDK inspection reports the existing themed-icon resource warning. APK SHA-256 is `1dc01cdde905c6403b45ed73f0b456bf10d9c25baea852c52fe1d899d8a41ada`.
+The signed 0.9.4 ARM64 upgrade APK preserves the 0.9.3 application ID `com.namangoyal.echocity.evaluation.phase3i` and signer certificate. Signature v2/v3, ZIP integrity and 16 KiB shared library alignment passed. Android SDK inspection reports the existing themed-icon resource warning.

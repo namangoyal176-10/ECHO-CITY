@@ -17,6 +17,8 @@ var use_threads:=true
 
 func install(world: Node3D) -> void:
 	city=world
+	# The headless renderer can race when worker-loaded scenes share materials.
+	# Keep stage-by-stage construction active with main-thread resource loads.
 	use_threads=DisplayServer.get_name()!="headless"
 	city.block(Vector3(2.85,-.13,19.25),Vector3(6.40,.26,2.5),"road",true,self)
 	city.block(Vector3(-12.0,-.13,6.11),Vector3(8.4,.26,4.05),"pave",true,self)

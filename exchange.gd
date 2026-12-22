@@ -240,8 +240,7 @@ func _ready() -> void:
 	add_child(wide)
 	if not practice:
 		streamer.install(self)
-		if "--threaded-city" in args: streamer.use_threads=true
-		wide.install(self,wide_state,"--threaded-city" in args)
+		wide.install(self,wide_state)
 	weather=WEATHER.new()
 	add_child(weather)
 	weather.bind(environment,sun,materials.road)

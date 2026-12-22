@@ -32,7 +32,6 @@ jobs:
           for index in "${!modes[@]}"; do
             mode="${modes[$index]}"
             args=("--$mode")
-            if [[ "$mode" == city-smoke || "$mode" == wide-smoke || "$mode" == vehicle-smoke ]]; then args+=(--threaded-city); fi
             ticks=5300
             if [[ "$mode" == wide-smoke ]]; then ticks=12000; fi
             "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after "$ticks" -- "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/$mode.log"
