@@ -35,9 +35,12 @@ static func apply(suit: Node3D, chosen: Vector3i) -> bool:
 		armor.emission=VISORS[chosen.y][1]
 		armor.emission_texture=load(visor_path)
 		armor.emission_operator=BaseMaterial3D.EMISSION_OP_MULTIPLY
-		armor.emission_energy_multiplier=1.16
-		armor.normal_scale=.91
-		armor.roughness=.87
+		armor.emission_energy_multiplier=1.38
+		armor.metallic=.74
+		armor.normal_scale=1.04
+		armor.roughness=.98
+		armor.roughness_texture=preload("res://assets/art6/raven_surface.jpg")
+		armor.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GRAYSCALE
 		surface.set_surface_override_material(0,armor)
 		painted=armor.albedo_texture!=null and armor.emission_texture!=null and armor.normal_enabled and armor.roughness_texture!=null
 	return painted

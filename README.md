@@ -11,6 +11,12 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 8 · Cockpit and presentation polish
+
+Use **Practice Mode → Vehicle Practice**, enter the Bastion with **E**, and press **V** twice for Cockpit. The revised eye point and windshield leave more road in view. The cockpit uses the same skinned hands on the steering wheel while exterior cameras show the full suit. **CAM** switches views on Android.
+
+The city has clearer default weather, a soil surface in Ashwood and updated streets and entrances. The HUD has a dedicated vehicle readout. All ten missions open with a short dispatch from Vale. See the [Phase 8 report](docs/PHASE_8.md) for test evidence, remaining art work and the manual review route.
+
 ## Phase 7C · Bastion cabin and combat repairs
 
 Open **Practice Mode → Vehicle Practice**, board the Bastion with **E**, and press **V** to cycle Chase, Close and Cockpit. Android uses **CAM**. In **Robot Encounters**, **T** still cycles Sentinel, Watcher, Mixed Patrol and Guardian. The patrols now engage across the main approaches and mark their shot lock before firing. See the [Phase 7C report](docs/PHASE_7C.md) for the root causes, test evidence and controls.

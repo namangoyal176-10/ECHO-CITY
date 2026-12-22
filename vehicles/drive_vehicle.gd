@@ -1,5 +1,6 @@
 extends CharacterBody3D
 
+const COCKPIT_ARMS=preload("res://characters/cockpit_arms.gd")
 const CABIN=preload("res://vehicles/bastion_cabin.gd")
 enum View { CHASE, CLOSE, COCKPIT }
 const VIEWS := ["Chase", "Close", "Cockpit"]
@@ -45,7 +46,7 @@ var cockpit_anchor:Node3D
 var cockpit:Camera3D
 var view_mode:=View.CHASE
 var cabin_yaw:=0.
-var cabin_pitch:=-.08
+var cabin_pitch:=-.13
 var pitch:=-.22
 var orbit:=0.
 var manual_look:=0.
@@ -84,16 +85,18 @@ func assemble(city:Node3D,id:StringName)->void:
 	view=Camera3D.new()
 	view.fov=65.
 	view.near=.10
+	view.cull_mask&=~COCKPIT_ARMS.INTERIOR_ARMS
 	arm.add_child(view)
 	if variant==&"suv":
 		cabin=CABIN.new()
 		cabin.assemble(city,self)
 		cockpit_anchor=Node3D.new()
-		cockpit_anchor.position=Vector3(-.43,1.68,-.19)
+		cockpit_anchor.position=Vector3(-.38,1.66,.16)
 		add_child(cockpit_anchor)
 		cockpit=Camera3D.new()
-		cockpit.near=.042
-		cockpit.fov=72.
+		cockpit.near=.06
+		cockpit.fov=76.
+		cockpit.cull_mask&=~COCKPIT_ARMS.EXTERIOR_BODY
 		cockpit.rotation.x=cabin_pitch
 		cockpit_anchor.add_child(cockpit)
 
@@ -265,7 +268,7 @@ func set_driver(enabled:bool)->void:
 	if enabled:
 		view_mode=View.CHASE
 		cabin_yaw=0.
-		cabin_pitch=-.08
+		cabin_pitch=-.13
 	if not enabled:
 		stop_material.emission_energy_multiplier=.55
 		sprung.rotation=Vector3.ZERO
@@ -393,8 +396,8 @@ func update_camera(dt:float)->void:
 
 func look(relative:Vector2,sensitivity:float)->void:
 	if view_mode==View.COCKPIT:
-		cabin_yaw=clampf(cabin_yaw-relative.x*.004*sensitivity,-.60,.60)
-		cabin_pitch=clampf(cabin_pitch-relative.y*.0036*sensitivity,-.42,.18)
+		cabin_yaw=clampf(cabin_yaw-relative.x*.004*sensitivity,-.48,.48)
+		cabin_pitch=clampf(cabin_pitch-relative.y*.0036*sensitivity,-.36,.13)
 		return
 	orbit=wrapf(orbit-relative.x*.0040*sensitivity,-PI,PI)
 	pitch=clampf(pitch-relative.y*.0036*sensitivity,-.73,-.055)

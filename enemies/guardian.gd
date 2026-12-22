@@ -5,6 +5,7 @@ signal defeated_core
 const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const SHELL=preload("res://assets/art6/essentials/Enemy_Trilobite.glb")
 const MAX_HEALTH:=450
+const CLOSED_CORE := [Color("#ffa14f"),Color("#ff896b"),Color("#ffb1e7")]
 enum Attack { SWEEP, RUPTURE, RINGS }
 
 var city:Node3D
@@ -27,6 +28,9 @@ var core:MeshInstance3D
 var warning_shapes:Array[MeshInstance3D]=[]
 var weak_material:StandardMaterial3D
 var warning_material:StandardMaterial3D
+var warning_lane:BoxMesh
+var warning_rupture:CylinderMesh
+var warning_ring:CylinderMesh
 var target:Area3D
 
 func assemble(world:Node3D) -> void:
@@ -70,6 +74,24 @@ func assemble(world:Node3D) -> void:
 	core.rotation.x=PI*.5
 	target.add_child(core)
 	warning_material=new_finish(Color("#ff59478f"),true)
+	var rim:=TorusMesh.new()
+	rim.inner_radius=.57
+	rim.outer_radius=.612
+	rim.rings=18
+	rim.ring_segments=7
+	var frame_finish:=StandardMaterial3D.new()
+	frame_finish.albedo_color=Color("#5b6875")
+	frame_finish.metallic=.60
+	frame_finish.roughness=.44
+	rim.material=frame_finish
+	var core_rim:=MeshInstance3D.new()
+	core_rim.mesh=rim
+	core_rim.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	core.add_child(core_rim)
+	warning_lane=BoxMesh.new()
+	warning_lane.size=Vector3(2.4,.03,18.)
+	warning_rupture=warning_disc(3.25)
+	warning_ring=warning_disc(2.10)
 	for index in range(3):
 		var projection:=MeshInstance3D.new()
 		projection.top_level=true
@@ -129,7 +151,10 @@ func step(dt:float) -> void:
 	if defeated: return
 	if not animator.is_playing(): animator.play("Idle",.16)
 	disrupted=maxf(0.,disrupted-dt)
-	var visible_color:=Color("#79f9ff") if disrupted>0. else Color("#ffa14f")
+	var visible_color:=Color("#79f9ff") if disrupted>0. else CLOSED_CORE[phase] as Color
+	var tilt := -.058 if warning_left>0. else .035 if disrupted>0. else 0.
+	shell.rotation.x=lerpf(shell.rotation.x,tilt,1.-exp(-dt*9.))
+	core.scale=Vector3.ONE*(1.+.037*sin(float(Time.get_ticks_msec()%1000)*TAU*.001)) if disrupted>0. else Vector3.ONE
 	weak_material.albedo_color=visible_color
 	weak_material.emission=visible_color
 	if disrupted>0.: return
@@ -162,23 +187,24 @@ func start_warning() -> void:
 	city.audio.play_at(&"guardian_warning",position+Vector3.UP*1.4)
 	match attack:
 		Attack.SWEEP:
-			var line:=BoxMesh.new()
-			line.size=Vector3(2.4,.03,18.)
 			var shape:=warning_shapes[0]
-			shape.mesh=line
+			shape.mesh=warning_lane
 			shape.position=position+axis*9.+Vector3.UP*.035
 			shape.rotation.y=atan2(axis.x,axis.z)
 			shape.show()
-		Attack.RUPTURE: circle(0,locked_at,3.25)
+		Attack.RUPTURE: circle(0,locked_at,warning_rupture)
 		Attack.RINGS:
-			for index in range(3): circle(index,locked_at+axis*float(index-1)*2.9,2.10)
+			for index in range(3): circle(index,locked_at+axis*float(index-1)*2.9,warning_ring)
 
-func circle(index:int,at:Vector3,radius:float) -> void:
+func warning_disc(radius:float) -> CylinderMesh:
 	var disc:=CylinderMesh.new()
 	disc.top_radius=radius
 	disc.bottom_radius=radius
 	disc.height=.025
 	disc.radial_segments=32
+	return disc
+
+func circle(index:int,at:Vector3,disc:CylinderMesh) -> void:
 	var shape:=warning_shapes[index]
 	shape.mesh=disc
 	shape.position=at

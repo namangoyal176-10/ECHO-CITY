@@ -50,7 +50,7 @@ func tick(dt:float, at:Vector3, quality:int, indoors:bool, outdoor_distance:=fal
 	if particles!=null:
 		position=at+Vector3.UP*5.3
 		particles.emitting=storm and quality>0 and not indoors
-	var fog:=.040 if mode==2 else .024 if storm else .011 if outdoor_distance and not indoors else .018
+	var fog:=.040 if mode==2 else .005 if indoors else .016 if storm else .007 if outdoor_distance else .010
 	mist.fog_density=lerpf(mist.fog_density,fog,minf(1.,dt*2.))
-	road.roughness=lerpf(road.roughness,.24 if storm else .38,minf(1.,dt*2.))
+	road.roughness=lerpf(road.roughness,.43 if storm else .84,minf(1.,dt*2.))
 	sun.light_energy=lerpf(sun.light_energy,(.89 if storm else 1.08)+bolt*2.1,minf(1.,dt*8.))

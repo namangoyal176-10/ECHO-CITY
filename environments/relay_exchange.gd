@@ -166,15 +166,15 @@ func build_exchange() -> void:
 	environment.sky=procedural_sky
 	environment.background_mode = Environment.BG_SKY
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#a4c0d7")
-	environment.ambient_light_energy = 0.59
+	environment.ambient_light_color = Color("#b6c9d7")
+	environment.ambient_light_energy = 0.67
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("#576980")
-	environment.fog_density = 0.018
-	environment.fog_light_energy=.42
+	environment.fog_density = 0.010
+	environment.fog_light_energy=.34
 	environment.adjustment_enabled=true
-	environment.adjustment_contrast=1.065
+	environment.adjustment_contrast=1.045
 	environment.adjustment_saturation=.99
 	environment.glow_intensity=.38
 	environment.glow_bloom=.05
@@ -338,7 +338,7 @@ func apply_quality(level: int) -> void:
 	var compatible:=RenderingServer.get_current_rendering_method()=="gl_compatibility"
 	environment.sky=panorama_sky if level>=1 and not compatible else procedural_sky
 	environment.glow_enabled=level>=1 and not compatible
-	environment.glow_intensity=.25 if level==1 else .36
+	environment.glow_intensity=.22 if level==1 else .30
 	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if level==2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance=53. if level==2 else 37.
 	sun.shadow_enabled=level>=1

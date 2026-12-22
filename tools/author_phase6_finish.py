@@ -49,3 +49,14 @@ for name, base, stripe in [
     coated = np.array(base) + tone[:,:,None]*np.array([92,92,93]) + wear[:,:,None]
     coated[trim] = np.array(stripe) + tone[trim,None]*34
     Image.fromarray(coated.clip(0,255).astype("uint8")).save(out / f"raven_{name}.jpg", quality=88,optimize=True)
+
+# Retain fine-grained source wear and give leather contacts a wider highlight.
+rough = Image.open(root / "assets/marine_rig_metallic-rig_roughness.jpg").convert("RGB").resize(atlas.size, Image.Resampling.LANCZOS)
+rough = np.asarray(rough, dtype=float)[:, :, 1]
+fabric = Image.new("L", atlas.size)
+paint = ImageDraw.Draw(fabric)
+for face in faces[(center[:, 1] < .21) | ((abs(center[:, 0]) > .46) & (center[:, 1] < 1.37))]:
+    paint.polygon([tuple(point * 1023) for point in uv[face]], fill=245)
+covered = np.asarray(fabric.filter(ImageFilter.GaussianBlur(.55)), dtype=float) / 255.
+rough = rough * .61 + 31. + covered * 49. - wear
+Image.fromarray(rough.clip(28, 238).astype("uint8")).convert("RGB").save(out / "raven_surface.jpg", quality=90, optimize=True)

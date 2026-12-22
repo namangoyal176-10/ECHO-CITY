@@ -347,7 +347,8 @@ func _ready() -> void:
 		hud.set_advanced(runner.parkour_enabled,runner.slide_enabled,chapter_clearance>=8 or (campaign!=null and campaign.id>=9))
 	if mission.phase>=MISSION.Phase.DISRUPT: cache_visual.visible=false
 	if campaign!=null and campaign.id>0:
-		hud.start_briefing(campaign.id,CATALOG.level(campaign.id).name)
+		var briefing_topic:=CATALOG.level(campaign.id)
+		hud.start_briefing(campaign.id,briefing_topic.name,briefing_topic.comms)
 	if campaign!=null and campaign.id==1:
 		hud.flash("VALE / 2087. NEXUS owns the grid. If you can hear this, find my beacon.")
 		campaign.setup_training()
@@ -1256,13 +1257,12 @@ func _physics_process(dt: float) -> void:
 			WATCHER.State.SUSPICIOUS:"SUSPICIOUS", WATCHER.State.INVESTIGATE:"INVESTIGATING",
 			WATCHER.State.DISRUPTED:"ROBOT DISABLED"}
 		var warning_text:String="  /  "+sensor_label.get(detection,"CLEAR")
-		hud.status.text="INTEGRITY %d   /   PULSE %d   /   %d FPS%s" % [integrity,inventory.pulse_cells,Engine.get_frames_per_second(),warning_text]
+		hud.status.text="%d FPS%s" % [Engine.get_frames_per_second(),warning_text]
 		hud.crosshair.visible=not mounted() and armory.equipped and not hud.panel.visible and not hud.city_map.large
 		hud.crosshair.text="×" if hit_marker_left>0. else "+"
 		hud.crosshair.modulate.a=1. if runner.aiming or hit_marker_left>0. else .58
 		update_combat_hud()
-		hud.health.value=integrity
-		hud.energy.value=float(inventory.pulse_cells)
+		hud.update_suit(integrity,inventory.pulse_cells)
 		hud.weapon.text=("%s   %d / %d%s" % [ARMORY.NAMES[armory.slot],armory.cells[armory.slot],armory.reserve[armory.slot],"   RECHARGING" if armory.reload_left>0 else ""]) if armory.equipped else "SUIT PULSE"
 		if pulse_cooldown>0.: hud.weapon.text+="   ·   PULSE %.1fs" % pulse_cooldown
 		if chapter!=null and chapter.echo_left>0.: hud.weapon.text+="   ·   SCAN %.1fs" % chapter.echo_left
@@ -1298,7 +1298,8 @@ func _physics_process(dt: float) -> void:
 			if destination_for_ride!=Vector3.ZERO and not pin.is_finite():
 				pin=Vector2(destination_for_ride.x,destination_for_ride.z)
 			var pin_text: String="   ·   PIN %d m" % roundi(Vector2(runner.position.x,runner.position.z).distance_to(pin)) if pin.is_finite() else ""
-			hud.weapon.text="%s   ·   %d km/h   ·   CHASSIS %d%%   ·   ENERGY %d%%%s" % [ride.tuning.name,roundi(absf(ride.speed)*3.6),roundi(ride.condition),roundi(ride.energy),pin_text]+ "   ·   "+FLEET.DRIVE.VIEWS[ride.view_mode]
+			hud.update_vehicle(roundi(absf(ride.speed)*3.6),ride.speed<-.15,FLEET.DRIVE.VIEWS[ride.view_mode],
+				roundi(ride.condition),roundi(ride.energy),pin_text)
 			hud.objective.text="Deliver relief supplies to Glassline's service bay" if fleet.dispatch_phase==1 else "Vehicle practice · explore the north road" if vehicle_practice else hud.objective.text
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
 	if smoke:

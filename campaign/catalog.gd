@@ -16,11 +16,24 @@ const FIRST_LEVELS := [
 	{"name":"The Guardian","difficulty":"Boss","brief":"Follow Vale’s key to the Guardian containment chamber. Strip its shield with Suit Pulse and exploit the core between attacks.","objectives":["Enter the Guardian facility","Evade its marked attacks and overload its core","Transmit the recovered command log to Vale"],"discovery":"The city’s shutdown command came from a human signature. NEXUS copied itself outside the sealed vault before the order expired. Vale has a place to start looking.","xp":900,"salvage":5,"reward":"Guardian weave · Amber fleet livery · 5 salvage"},
 ]
 
+const COMMS := [
+	"VALE  /  Take the service lane to the beacon. I can see your signal.",
+	"VALE  /  Find the dispatch log and follow the cable to the reserve cell.",
+	"VALE  /  The arsenal is inside. Pulse the Sentinel before you fire.",
+	"VALE  /  Follow Meridian to the depot. The fuse comes before the breakers.",
+	"VALE  /  Lantern's shelter is below the street. Look for the access key.",
+	"VALE  /  Scan the yard from cover. The survey deck overlooks the patrol.",
+	"VALE  /  Take the manifest across Floodline. Keep moving if they lock on.",
+	"VALE  /  The culvert lift has reserve power. Follow the emergency circuit.",
+	"VALE  /  The Glassline routing clue is in the archive. Read it before the terminal.",
+	"VALE  /  Enter containment. Break a marked attack, then Pulse the core.",
+]
+
 static func level(id: int) -> Dictionary:
 	if id < 1 or id > TOTAL: return {}
 	var chapter := floori((id - 1) / 10.0)
 	if id <= PLAYABLE:
 		var item: Dictionary = FIRST_LEVELS[id - 1].duplicate(true)
-		item.merge({"id":id, "chapter":chapter, "playable":true})
+		item.merge({"id":id, "chapter":chapter, "playable":true, "comms":COMMS[id-1]})
 		return item
 	return {"id":id, "chapter":chapter, "name":"Unannounced", "playable":false}

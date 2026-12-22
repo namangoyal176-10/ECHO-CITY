@@ -12,7 +12,16 @@ static func build(city,parent:Node3D)->void:
 	var south:=MAP.RIVER_SOUTH
 	var north:=MAP.RIVER_NORTH
 	city.finish("basin_south",Color("#606571"),.88,.03,"worn_concrete_floor",Vector2.ONE*70.)
-	city.finish("basin_north",Color("#556358"),.92,.01,"worn_concrete_floor",Vector2.ONE*76.)
+	var soil:=StandardMaterial3D.new()
+	soil.albedo_texture=preload("res://assets/art6/ashwood_soil.jpg")
+	soil.normal_texture=preload("res://assets/art6/ashwood_normal.jpg")
+	soil.normal_enabled=true
+	soil.normal_scale=.46
+	soil.roughness=.94
+	soil.uv1_triplanar=true
+	soil.uv1_world_triplanar=true
+	soil.uv1_scale=Vector3.ONE*.43
+	city.materials.basin_north=soil
 	city.materials.arterial=city.RELAY_ART.road_finish(Color("#8996a6"),2.8)
 	city.finish("canal",Color("#203e56"),.28,.26)
 	city.finish("edge_rock",Color("#56646c"),.94)
@@ -62,6 +71,7 @@ static func build(city,parent:Node3D)->void:
 	for z in [137.,329.,521.]:
 		for x in [bounds.position.x+1.28,bounds.end.x-1.28]:
 			city.marker("BASIN EDGE",Vector3(x,2.71,z),Color("#fbd8ac"),23,-PI*.5 if x>0. else PI*.5,parent,true,34.)
+	build_road_edges(city,parent)
 	build_skyline(city,parent)
 	build_horizon(city,parent)
 
@@ -102,6 +112,18 @@ static func split_at(openings:Array,widths:Array)->Array[Vector2]:
 		start=slot.y
 	spans.append(Vector2(start,MAP.BOUNDS.end.x))
 	return spans
+
+static func build_road_edges(city: Node3D, parent: Node3D) -> void:
+	var paint:=BoxMesh.new()
+	paint.size=Vector3.ONE
+	paint.material=city.materials.paint
+	var marks: Array[Transform3D]=[]
+	for x:float in MAP.BRIDGES:
+		for side:float in [-1.,1.]:
+			for z:float in [75.,136.,325.,475.,516.,770.,978.]:
+				for offset:float in [0.,2.6,5.2]:
+					marks.append(Transform3D(Basis.IDENTITY.scaled(Vector3(.12,.007,1.32)),Vector3(x+side*4.51,.035,z+offset)))
+	batch(parent,paint,marks)
 
 static func build_skyline(city,parent:Node3D)->void:
 	var boxes:Array[Transform3D]=[]

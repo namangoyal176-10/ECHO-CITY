@@ -145,6 +145,13 @@ func show_page(page: String) -> void:
 			begin("The city went silent.","2087  /  RELAY EXCHANGE")
 			line(content,"NEXUS locked the gates. A single emergency transmission made it through. Follow it into the city.",26)
 			line(content,"Chapter 1 · The Blackout   /   %d of 10 missions completed" % progress.completed,19,MUTED)
+			var completion:=ProgressBar.new()
+			completion.max_value=CATALOG.PLAYABLE
+			completion.value=progress.completed
+			completion.show_percentage=false
+			completion.custom_minimum_size.y=9.
+			completion.add_theme_stylebox_override("fill",surface(MINT,MINT,0))
+			content.add_child(completion)
 			if next_playable()>0:
 				action(content,"Continue  /  "+str(CATALOG.level(next_playable()).name),shell.play.bind("story",next_playable(),false,false))
 			else:
@@ -161,7 +168,8 @@ func level_card(id: int) -> void:
 	content.add_child(card)
 	var body := VBoxContainer.new()
 	card.add_child(body)
-	var name_button := action(body,"%02d  %s   /   %s" % [id,entry.name,status],select_level.bind(id))
+	var name_button := action(body,"%02d   %s" % [id,entry.name],select_level.bind(id))
+	line(body,"  "+status,16,MINT if progress.available(id) else MUTED)
 	name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	line(body,"  %s · %d XP · %s" % [entry.difficulty,entry.xp,entry.reward],16,MUTED)
 
@@ -174,6 +182,7 @@ func select_level(id: int) -> void:
 func level_detail(id: int) -> void:
 	var entry := CATALOG.level(id)
 	line(content,entry.brief,22)
+	if progress.available(id): line(content,entry.comms,17,MINT)
 	for item: String in entry.objectives: line(content,"• "+item,18)
 	line(content,"%s   /   %d XP   /   %s" % [entry.difficulty,entry.xp,entry.reward],17,MINT)
 	if progress.available(id):
@@ -325,8 +334,12 @@ func results(id: int, replay: bool, state) -> void:
 	begin("Chapter One Complete" if id==10 else str(entry.name),"THE BLACKOUT  /  GUARDIAN SIGNAL RECOVERED" if id==10 else "MISSION COMPLETE  /  LEVEL %02d" % id,false)
 	for item: String in entry.objectives: line(content,"✓  "+item,21)
 	line(content,entry.discovery,20,MUTED)
-	line(content,"Replay complete" if replay else "+%d XP   ·   %s" % [entry.xp,entry.reward],22,MINT)
-	line(content,"%s  /  %d total XP" % [state.rank(),state.xp],20,MUTED)
+	var ledger:=PanelContainer.new()
+	content.add_child(ledger)
+	var rewards:=VBoxContainer.new()
+	ledger.add_child(rewards)
+	line(rewards,"Replay complete" if replay else "+%d XP   ·   %s" % [entry.xp,entry.reward],22,MINT)
+	line(rewards,"%s  /  %d total XP" % [state.rank(),state.xp],20,MUTED)
 	var next: int = id+1 if id<CATALOG.PLAYABLE and state.available(id+1) else 0
 	line(content,"Next unlocked · "+str(CATALOG.level(next).name) if next>0 else "End of the playable campaign. Explore the city in Free Roam.",20)
 	action(content,"Continue",shell.play.bind("story" if next>0 else "free",next,true,next>0 and state.completed>=next))

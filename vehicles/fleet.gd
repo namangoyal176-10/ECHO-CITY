@@ -18,6 +18,7 @@ var traffic:Dictionary={}
 var current:CharacterBody3D
 var impact_fx:Node3D
 var rider:=POSE.new()
+var driver_view:=DRIVE.COCKPIT_ARMS.new()
 var blend_view:Camera3D
 var blend_target:Camera3D
 var blend_pivot:Node3D
@@ -51,6 +52,7 @@ func install(world:Node3D,player:CharacterBody3D,isolated:bool,scripted:bool)->v
 	add_child(impact_fx)
 	blend_view=Camera3D.new()
 	blend_view.near=.10
+	blend_view.cull_mask&=~DRIVE.COCKPIT_ARMS.INTERIOR_ARMS
 	add_child(blend_view)
 	var clearance:=SphereShape3D.new()
 	clearance.radius=.19
@@ -237,8 +239,13 @@ func enter(ride:CharacterBody3D)->void:
 
 func cycle_vehicle_camera() -> void:
 	if current==null: return
+	var from_cockpit:bool=current.view_mode==DRIVE.View.COCKPIT
 	var selected: Camera3D=current.cycle_view()
-	# The cockpit cuts directly to its seated camera, so the transition cannot fly through the roof.
+	var into_cockpit:bool=current.view_mode==DRIVE.View.COCKPIT
+	if into_cockpit: driver_view.equip(runner.suit)
+	elif from_cockpit: driver_view.release()
+	# A brief dissolve conceals the cut across the windshield.
+	if into_cockpit or from_cockpit: city.hud.camera_transition()
 	blend_target=null
 	selected.make_current()
 	city.hud.flash("Vehicle camera · "+DRIVE.VIEWS[current.view_mode])
@@ -253,6 +260,8 @@ func exit()->bool:
 	var point:=exit_position(current)
 	if not point.is_finite(): return false
 	var old:=current
+	var from_cockpit:bool=old.view_mode==DRIVE.View.COCKPIT
+	if from_cockpit: driver_view.release()
 	old.speed=0.
 	old.velocity=Vector3.ZERO
 	current=null
@@ -269,7 +278,11 @@ func exit()->bool:
 	runner.collision_mask=original_mask
 	runner.set_process_input(true)
 	runner.set_physics_process(true)
-	handoff_camera(runner.view,runner.pivot,old.get_rid())
+	if from_cockpit:
+		blend_target=null
+		city.hud.camera_transition()
+		runner.view.make_current()
+	else: handoff_camera(runner.view,runner.pivot,old.get_rid())
 	city.audio.update_motor(0.,0.,false)
 	city.audio.play_at(&"vehicle_latch",point)
 	save_state()

@@ -27,8 +27,12 @@ func prepare(owner_city:Node3D) -> void:
 	sign_at("INDUSTRIAL ACCESS / LOCKED",Vector3(23.52,3.1,52.9),-PI*.5,Color("#ffb081"))
 
 func dress_streets() -> void:
-	for at in [Vector3(-9,0,23.4),Vector3(-10,0,42.0),Vector3(-10,0,59.3),Vector3(16.5,0,61.5)]:
-		tower(at,8.85,12.0+fmod(absf(at.z),4.),7.1,false)
+	for entry in [[Vector3(-9,0,23.4),15.4,false],[Vector3(-10,0,42.0),14.0,true],
+			[Vector3(-10,0,59.3),15.3,false],[Vector3(16.5,0,61.5),13.5,true]]:
+		tower(entry[0],8.85,entry[1],7.1,entry[2])
+	for z:float in [26.5,41.,56.,68.]:
+		stripe(Rect2(5.85,z,.12,1.24))
+		stripe(Rect2(.15,z,.12,1.24))
 	for z in [23.,28.,38.,46.9,56.3,65.5]:
 		streetlamp(Vector3(-1.26,0.,z),PI)
 	for z in [36.4,42.6,58.5]:

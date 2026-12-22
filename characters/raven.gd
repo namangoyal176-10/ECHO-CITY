@@ -1,6 +1,9 @@
 extends CharacterBody3D
 
+const COCKPIT_ARMS = preload("res://characters/cockpit_arms.gd")
 const POSES = preload("res://animations/raven_pose_library.gd")
+const WEAPONS=preload("res://weapons/energy_armory.gd")
+const LOCOMOTION := ["walk","run","stance/sprint"]
 const SUPPORT_GRIPS = preload("res://weapons/weapon_models.gd").SUPPORT_GRIPS
 const SUIT = preload("res://assets/marine.glb")
 
@@ -102,6 +105,7 @@ func _ready() -> void:
 	view = Camera3D.new()
 	view.fov = 66.0
 	view.near = 0.06
+	view.cull_mask&=~COCKPIT_ARMS.INTERIOR_ARMS
 	boom.add_child(view)
 	view.current = true
 
@@ -308,12 +312,18 @@ func _physics_process(dt: float) -> void:
 	elif armed and horizontal<.26 and is_on_floor():
 		clip="stance/reload" if reloading else "stance/fire" if weapon_pose>.32 else "stance/aim" if aiming else "stance/hold"
 	if animator.current_animation!=clip:
+		var previous:=String(animator.current_animation)
+		var gait_phase:=-1.
+		if previous in LOCOMOTION and clip in LOCOMOTION:
+			gait_phase=fposmod(animator.current_animation_position,animator.current_animation_length)/animator.current_animation_length
 		animator.play(clip,.09 if clip in ["stance/fire","stance/land","stance/hit"] else .18)
+		if gait_phase>=0.: animator.seek(gait_phase*animator.current_animation_length)
 	var cycle_rate := 1.0
 	match clip:
 		"walk": cycle_rate=clampf(horizontal/(1.6 if crouching else 2.6),.48,1.4)
 		"run": cycle_rate=clampf(horizontal/4.7,.65,1.4)
 		"stance/sprint": cycle_rate=clampf(horizontal/5.9,.90,1.32)
+		"stance/reload": cycle_rate=animator.current_animation_length/WEAPONS.RELOAD[weapon_slot]
 	animator.speed_scale=lerpf(animator.speed_scale,cycle_rate,1.-exp(-17.*dt))
 	if is_on_floor() and horizontal>.25:
 		footstep_timer-=dt
@@ -324,7 +334,7 @@ func _physics_process(dt: float) -> void:
 		footstep_timer=0.0
 	pivot.position.y=lerpf(pivot.position.y,1.04 if crouching else 1.52,1.0-exp(-10.0*dt))
 	pivot.rotation=Vector3(pitch,yaw,0.)
-	var indoor := absf(position.x)<3.7 and position.z< -5.0 and position.z> -15.0
+	var indoor := camera_indoor or (absf(position.x)<3.7 and position.z< -5.0 and position.z> -15.0)
 	boom.spring_length=lerpf(boom.spring_length,2.10 if aiming else 2.72 if indoor else 4.05,1.0-exp(-8.0*dt))
 	var shoulder:=0.
 	if aiming:

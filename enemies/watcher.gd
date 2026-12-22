@@ -466,12 +466,17 @@ func animate(moved:bool,dt:float) -> void:
 	elif hit_flash>.06: play_clip("Hit")
 	elif not ground: play_clip("Idle")
 	else: play_clip(("Run" if alert else "Walk") if moved else "Idle")
-	if not ground: shell.position.y=lerpf(shell.position.y,sin(patrol_time*3.3)*.11,dt*5.)
+	if not ground:
+		shell.position.y=lerpf(shell.position.y,sin(patrol_time*3.3)*.11,dt*5.)
+		var pitch_goal:=.092 if moved else -.075 if charging else 0.
+		shell.rotation.x=lerpf(shell.rotation.x,pitch_goal,1.-exp(-dt*9.))
 	shell.rotation.z=lerpf(shell.rotation.z,.11*sin(patrol_time*7.0) if moved and not ground else -.12 if hit_flash>0. else 0.,dt*9.)
 	if scan_mesh!=null:
 		scan_mesh.visible=not ground and (searching or state==State.PATROL) and not patrol_only
 		scan_mesh.rotation.z=.14*sin(patrol_time*2.)
-	if impact!=null: impact.visible=hit_flash>0.
+	if impact!=null:
+		impact.visible=hit_flash>0.
+		if impact.visible: impact.scale=Vector3.ONE*(1.+(.20-hit_flash)*2.4)
 	if moved or searching:
 		noise_time-=dt
 		if noise_time<=0.:

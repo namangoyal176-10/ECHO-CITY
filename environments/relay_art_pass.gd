@@ -53,6 +53,12 @@ static func install(city: Node3D) -> void:
 			city.block(Vector3(side*5.90,.042,z),Vector3(.13,.035,1.72),"paint",false,street)
 	for at in [Vector3(-4.32,.018,11.78),Vector3(4.02,.018,6.2),Vector3(4.13,.018,-7.7)]:
 		city.block(at,Vector3(1.02,.019,.68),"steel",false,street)
+	for lane in [-1.,1.]:
+		for z in [2.65,2.96,3.27,3.58]:
+			city.block(Vector3(lane*3.87,.024,z),Vector3(1.26,.009,.14),"paint",false,street)
+	# Pavement insets sit above the original collision decks.
+	for at in [Vector3(-6.25,.017,-3.1),Vector3(6.28,.017,3.3),Vector3(6.29,.017,11.4)]:
+		city.block(at,Vector3(.82,.010,1.52),"pave",false,street)
 	for entry in [
 		[Vector3(-7.67,3.25,8.6),"EXCHANGE / HOLD FOR RELIEF",PI*.5],
 		[Vector3(7.8,3.60,-12.2),"SERVICE ACCESS", -PI*.5],

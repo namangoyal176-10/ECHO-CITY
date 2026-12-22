@@ -47,6 +47,12 @@ func assemble(owner_city:Node3D,key:StringName,hub:Dictionary)->void:
 		var park:=Vector3(x+2.1,0,z-8.2)
 		crash_vehicle("electric-delivery-van",park,Vector3(2.12,2.24,4.75),.12)
 		add_parking_marker(park+Vector3(4.1,0,1.1))
+	var notices:={&"freight":"RELIEF FREIGHT  /  HOLD FOR INSPECTION",
+		&"floodline":"HIGH WATER  /  SERVICE CREW ONLY",
+		&"glassline":"LAB ACCESS  /  CHECK IN WITH DISPATCH"}
+	city.marker(notices[code],Vector3(x-half*.50,2.68,z-.28),tint,17,PI,self,true,24.)
+	for side:float in [-1.,1.]:
+		block(Vector3(x+side*1.24,.022,z-.73),Vector3(.115,.012,1.55),material,false)
 	var station:Vector3=spec.checkpoint
 	prop("signal_terminal",station+Vector3(-1.06,1.05,0),Vector3(.67,1.30,.49),PI)
 	block(station+Vector3(-1.06,.44,0),Vector3(.59,.84,.43),"steel")

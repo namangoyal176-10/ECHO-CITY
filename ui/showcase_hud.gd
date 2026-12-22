@@ -11,6 +11,12 @@ var combat_name: Label
 var combat_health: ProgressBar
 var objective: Label
 var briefing: Label
+var radio: Label
+var speed_panel: VBoxContainer
+var speed_label: Label
+var vehicle_detail: Label
+var integrity_caption: Label
+var pulse_caption: Label
 var briefing_timer := 0.
 var health:ProgressBar
 var energy:ProgressBar
@@ -26,6 +32,8 @@ var drive_row:HBoxContainer
 var abilities_row:HBoxContainer
 var foot_help:Label
 var drive_help:Label
+var camera_veil: ColorRect
+var camera_fade: Tween
 var vehicle_mode:=false
 var confined:=false
 var toast_timer := 0.0
@@ -54,6 +62,10 @@ func _ready() -> void:
 	rows.add_child(frame_label("ECHO CITY",19,Color("#6ceada")))
 	briefing=frame_label("",15,Color("#8ee8de"))
 	rows.add_child(with_map_margin(briefing))
+	radio=frame_label("",16,Color("#b9d0da"))
+	radio.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	rows.add_child(with_map_margin(radio))
+	radio.hide()
 	combat_line=HBoxContainer.new()
 	combat_line.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	combat_name=frame_label("",15,Color("#ffca9c"))
@@ -77,7 +89,19 @@ func _ready() -> void:
 	health=add_meter(meters,"INTEGRITY",100.,Color("#ff9870"))
 	energy=add_meter(meters,"SUIT CELLS",4.,Color("#68ebea"))
 	weapon=frame_label("",18,Color("#d9f7fa"))
-	rows.add_child(weapon)
+	rows.add_child(with_map_margin(weapon))
+	integrity_caption=health.get_parent().get_child(0)
+	pulse_caption=energy.get_parent().get_child(0)
+	speed_panel=VBoxContainer.new()
+	speed_panel.add_theme_constant_override("separation",1)
+	speed_label=frame_label("",35,Color("#d6f8f9"))
+	speed_panel.add_child(speed_label)
+	vehicle_detail=frame_label("",14,Color("#a9c4d0"))
+	vehicle_detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	speed_panel.add_child(vehicle_detail)
+	rows.add_child(speed_panel)
+	speed_panel.hide()
+	weapon.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	armory_stats=frame_label("",16,Color("#99dbe3"))
 	armory_stats.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(with_map_margin(armory_stats))
@@ -135,6 +159,18 @@ func _ready() -> void:
 	add_child(panel)
 	city_map=CITY_MAP.new()
 	add_child(city_map)
+	camera_veil=ColorRect.new()
+	camera_veil.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	camera_veil.color=Color("#09162000")
+	camera_veil.z_index=1
+	add_child(camera_veil)
+	camera_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+func camera_transition() -> void:
+	if camera_fade!=null: camera_fade.kill()
+	camera_veil.color.a=.78
+	camera_fade=create_tween()
+	camera_fade.tween_property(camera_veil,"color:a",0.,.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func with_map_margin(label:Label) -> MarginContainer:
 	var wrap:=MarginContainer.new()
@@ -203,9 +239,21 @@ func blocks_touch(at: Vector2) -> bool:
 			if cell.get_global_rect().has_point(at): return true
 	return false
 
+func update_suit(integrity:int, cells:int) -> void:
+	health.value=integrity
+	energy.value=cells
+	integrity_caption.text="INTEGRITY   %d / %d" % [integrity,roundi(health.max_value)]
+	pulse_caption.text="PULSE CELLS   %d" % cells
+
+func update_vehicle(kph:int, reverse:bool, camera_name:String, condition:int, charge:int, pin:String) -> void:
+	speed_label.text="%s  %02d km/h" % ["R" if reverse else "D",kph]
+	vehicle_detail.text="%s   ·   CHASSIS %d%%   ·   CHARGE %d%%%s" % [camera_name,condition,charge,pin]
+
 func set_vehicle_mode(mounted:bool)->void:
 	if abilities_row!=null: abilities_row.visible=abilities_row.get_child_count()>0 and not mounted and not panel.visible and not city_map.large
 	vehicle_mode=mounted
+	speed_panel.visible=mounted and not panel.visible and not city_map.large
+	weapon.visible=not mounted
 	health.get_parent().visible=not mounted
 	energy.get_parent().visible=not mounted
 	if touch_row!=null:
@@ -231,9 +279,25 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 		if touch_row!=null:
 			for cell in touch_row.get_children():
 				if cell.get_meta(&"action",&"") in [&"map",&"log",&"field_cell"]: cell.hide()
+	var backdrop:=StyleBoxFlat.new()
+	backdrop.bg_color=Color("#0b1925f5")
+	backdrop.border_color=Color("#376b76")
+	backdrop.set_border_width_all(1)
+	backdrop.set_corner_radius_all(9)
+	backdrop.content_margin_left=16
+	backdrop.content_margin_right=16
+	backdrop.content_margin_top=12
+	backdrop.content_margin_bottom=12
+	panel.add_theme_stylebox_override("panel",backdrop)
+	var scroll:=ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size=Vector2(364,455)
+	panel.offset_top=-244
+	panel.add_child(scroll)
 	var rows:=VBoxContainer.new()
+	rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation",8)
-	panel.add_child(rows)
+	scroll.add_child(rows)
 	rows.add_child(frame_label("SETTINGS",22,Color("#77efe3")))
 	for name in [&"Music",&"Ambience",&"Effects",&"Sensitivity"]:
 		rows.add_child(frame_label(str(name),15,Color.WHITE))
@@ -298,11 +362,16 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 		full.pressed.connect(func(): action_requested.emit(&"fullscreen"))
 		rows.add_child(full)
 
-func start_briefing(id: int, name: String) -> void:
+func start_briefing(id: int, name: String, comms: String) -> void:
 	announce("LEVEL %02d   /   %s" % [id,name.to_upper()])
+	radio.text=comms
+	radio.modulate.a=1.
+	radio.show()
+	briefing_timer=7.8
 
 func announce(caption: String) -> void:
 	briefing.text=caption
+	radio.hide()
 	briefing.modulate.a=1.
 	briefing.show()
 	briefing_timer=6.
@@ -315,7 +384,10 @@ func _process(delta: float) -> void:
 	if briefing_timer>0.:
 		briefing_timer=maxf(0.,briefing_timer-delta)
 		briefing.modulate.a=minf(briefing_timer,1.)
-		if briefing_timer==0.: briefing.hide()
+		radio.modulate.a=briefing.modulate.a
+		if briefing_timer==0.:
+			briefing.hide()
+			radio.hide()
 	if toast_timer>0:
 		toast_timer-=delta
 		if toast_timer<=0.: toast.text=""

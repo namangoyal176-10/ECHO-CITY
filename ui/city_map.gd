@@ -205,7 +205,7 @@ func _draw()->void:
 	for z in [137.,329.,521.]:
 		road(Vector2(WIDE.BOUNDS.position.x,z),Vector2(WIDE.BOUNDS.end.x,z),Color("#638088"),2.)
 	road(Vector2(-34.,38.),Vector2(-34.,137.),Color("#668b8e"),1.95)
-	var local_detail:=zoom>=2. or not large
+	var local_detail:=large and zoom>=2.
 	for point in SAFEHOUSES:
 		marker(SAFEHOUSES[point],point if local_detail else "",Color("#8ee9b6"),2.8,3)
 	for point in BUILDINGS:
@@ -238,6 +238,12 @@ func _draw()->void:
 		var pin_distance:=roundi(Vector2(player.x,player.z).distance_to(waypoint))
 		marker(waypoint,"Pin · %d m" % pin_distance,Color("#b8a7fa"),4.8,7)
 	draw_captions()
+	if not large:
+		var font:=ThemeDB.fallback_font
+		draw_string(font,Vector2(size.x-22.,21.),"N",HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#a3f5dd"))
+		var scale_end:=Vector2(size.x-13.,size.y-10.)
+		draw_line(scale_end-Vector2(units()*25.,0),scale_end,Color("#a7bcc7"),1.5,true)
+		draw_string(font,scale_end-Vector2(65.,-4.),"25 m",HORIZONTAL_ALIGNMENT_LEFT,-1.,10,Color("#bcd0d6"))
 	var here:=project_point(Vector2(player.x,player.z))
 	if viewport_region().has_point(here):
 		var forward:=Vector2(-sin(heading),cos(heading))
