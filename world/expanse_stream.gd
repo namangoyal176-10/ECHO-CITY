@@ -218,7 +218,7 @@ func update_robots(at:Vector3,dt:float)->void:
 		if bot.defeated: continue
 		var near:bool=bot.origin.distance_squared_to(at)<54.*54.
 		bot.animator.active=near
-		if near: bot.step(dt,city.combat_point(),.78 if city.runner.crouching else 0.)
+		if near: bot.step(dt,city.combat_point(),city.detection_stealth())
 
 func closest_robot(at:Vector3)->Node3D:
 	var nearest:Node3D

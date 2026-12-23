@@ -46,7 +46,7 @@ func tick(dt:float) -> void:
 	if not announced and at.z>16.2 and distance<13.*13.:
 		announced=true
 		city.hud.flash("RELAY ROAD PATROL / Pulse interrupts the Sentinel. Aim before you fire.")
-	unit.step(dt,city.combat_point(),.78 if city.runner.crouching else 0.)
+	unit.step(dt,city.combat_point(),city.detection_stealth())
 
 func spawn() -> void:
 	unit=ROBOT.new()

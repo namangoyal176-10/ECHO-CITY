@@ -1,5 +1,16 @@
 extends "res://enemies/watcher.gd"
 
+const RUNNER_RIG=preload("res://assets/art6/essentials/Enemy_QuadShell.glb")
+
+func rig_scene() -> PackedScene:
+	return RUNNER_RIG
+
+func optics_kind() -> StringName:
+	return &"stalker"
+
+func optic_position() -> Vector3:
+	return Vector3(0,.58,-.48)
+
 func _ready() -> void:
 	ground=true
 	melee_only=true

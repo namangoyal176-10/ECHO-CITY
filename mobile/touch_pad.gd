@@ -9,6 +9,8 @@ const DRIVE_LEFT=[[&"move_left","LEFT"],[&"move_right","RIGHT"]]
 const DRIVE_RIGHT=[[&"move_up","GO"],[&"move_down","BRAKE / REV"],[&"handbrake","HANDBRAKE"],[&"interact","EXIT"]]
 const ICONS={
 	&"field_cell":[[-6,0],[6,0],[0,-6],[0,6]],
+	&"cloak":[[-7,0],[0,-5],[0,-5],[7,0],[7,0],[0,5],[0,5],[-7,0],[-7,5],[7,-5]],
+	&"crouch":[[-6,4],[5,4],[-4,1],[2,1],[2,1],[5,-3]],
 	&"shoot":[[-5,0],[5,0],[0,0],[0,5]],
 	&"aim":[[-6,0],[-3,0],[3,0],[6,0],[0,-6],[0,-3],[0,3],[0,6]],
 	&"jump":[[-5,2],[0,-4],[0,-4],[5,2],[0,-4],[0,6]],
@@ -44,6 +46,7 @@ var armed:=false
 var context:=false
 var parkour:=false
 var shield:=false
+var cloak:=false
 var scan:=false
 var recovery:=false
 var scale_buttons:=1.
@@ -98,7 +101,7 @@ func layout(safe:Rect2) -> void:
 			var key:StringName=item[0]
 			if (key in [&"shoot",&"aim",&"reload",&"swap"] and not armed) or (key==&"interact" and not context): continue
 			if (key==&"scan" and not scan) or (key==&"dodge" and not parkour) or (key==&"shield" and not shield): continue
-			put(key,item[1],right-Vector2(stride.x*(i%4),stride.y*floori(i/4.0)),cell)
+			put(key,"CLOAK" if key==&"shield" and cloak else item[1],right-Vector2(stride.x*(i%4),stride.y*floori(i/4.0)),cell)
 		if recovery:
 			put(&"field_cell","HEAL",Vector2(safe.position.x+safe.size.x*.30,right.y),cell)
 		axis_radius=clampf(cell.y*1.35,38.,90.)
@@ -165,7 +168,7 @@ func _draw() -> void:
 		var font:=ThemeDB.fallback_font
 		var size_px:=maxi(10,mini(14,roundi(box.size.y*.27)))
 		var span:=font.get_string_size(entry.caption,HORIZONTAL_ALIGNMENT_LEFT,-1.,size_px)
-		var glyph:Array=ICONS.get(action,[])
+		var glyph:Array=ICONS.get(&"cloak" if action==&"shield" and cloak else action,[])
 		var ink:=Color(.91,1.,1.,maxf(opacity,.74))
 		var center:=box.get_center()
 		if not glyph.is_empty() and box.size.y>=42.:

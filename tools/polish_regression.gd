@@ -44,7 +44,10 @@ func run() -> void:
 	expect(city.hud.integrity_caption.text.contains("100") and city.hud.pulse_caption.text.contains("3"),"HUD receives actual values")
 	var skin:MeshInstance3D=city.runner.suit.find_children("*","MeshInstance3D",true,false).front()
 	var material:=skin.get_active_material(0) as BaseMaterial3D
-	expect(city.runner.finish_ready and material.roughness_texture.resource_path.ends_with("raven_surface.jpg"),"new PBR atlas is applied")
+	expect(city.runner.finish_ready and material.normal_enabled and
+		material.albedo_texture.resource_path.ends_with("raven_mk2_rig_basecolor.jpg") and
+		material.roughness_texture.resource_path.ends_with("raven_mk2_rig_metallic-rig_roughness.jpg"),
+		"Mk II base color, normal and roughness atlases are applied")
 	var soil:StandardMaterial3D=city.materials.basin_north
 	expect(soil.normal_enabled and soil.uv1_world_triplanar and soil.albedo_texture.resource_path.ends_with("ashwood_soil.jpg"),"Ashwood terrain uses shared soil material")
 	city.weather.mode=0

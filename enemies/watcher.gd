@@ -1,7 +1,8 @@
 extends Node3D
 
 const SHELL = preload("res://assets/art6/essentials/Enemy_EyeDrone.glb")
-const SENTINEL_SHELL = preload("res://assets/art6/essentials/Enemy_QuadShell.glb")
+const SENTINEL_SHELL = preload("res://assets/blackout/sentinel.glb")
+const OPTICS=preload("res://enemies/optics.gd")
 const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const BRAIN=preload("res://enemies/robot_brain.gd")
 const State=BRAIN.State
@@ -95,7 +96,7 @@ func _ready() -> void:
 	clear_spot=global_position
 	var scene:=rig_scene()
 	shell=scene.instantiate()
-	shell.scale=Vector3.ONE*(.79 if ground else 1.02)
+	shell.scale=Vector3.ONE*(1.24 if optics_kind()==&"sentinel" else .79 if ground else 1.02)
 	add_child(shell)
 	animator=shell.find_children("*","AnimationPlayer",true,false).front()
 	for clip in ["Idle","Walk","Run"]:
@@ -116,18 +117,15 @@ func _ready() -> void:
 	scanner.light_energy=.68
 	scanner.position.y=-.23
 	add_child(scanner)
-	var sphere:=SphereMesh.new()
-	sphere.radius=.135
-	sphere.height=.27
-	sphere.radial_segments=12
-	sphere.rings=6
-	optic=MeshInstance3D.new()
-	optic.mesh=sphere
-	optic.position=Vector3(0,.90,-.39) if ground else Vector3(0,-.035,-.50)
+	scanner.distance_fade_enabled=true
+	scanner.distance_fade_begin=14.
+	scanner.distance_fade_length=8.
 	optic_finish=StandardMaterial3D.new()
 	optic_finish.emission_enabled=true
-	optic_finish.emission_energy_multiplier=1.6 if ground else 2.2
-	optic.material_override=optic_finish
+	optic_finish.cull_mode=BaseMaterial3D.CULL_DISABLED
+	optic_finish.emission_energy_multiplier=1.4 if ground else 1.8
+	optic=OPTICS.mount(optics_kind(),optic_finish)
+	optic.position=optic_position()
 	add_child(optic)
 	update_signal(Color("#83d7de"))
 	if DisplayServer.get_name()!="headless":
@@ -157,6 +155,12 @@ func _ready() -> void:
 	traffic_shape.position.y=.76 if ground else 0.
 	vehicle_contact.add_child(traffic_shape)
 	add_child(vehicle_contact)
+
+func optics_kind() -> StringName:
+	return &"sentinel" if ground else &"watcher"
+
+func optic_position() -> Vector3:
+	return Vector3(0,.79,-.28) if ground else Vector3(0,-.035,-.48)
 
 func rig_scene() -> PackedScene:
 	return SENTINEL_SHELL if ground else SHELL
@@ -306,7 +310,7 @@ func perceive(target:Vector3,stealth:float) -> void:
 	var planar:=Vector3(offset.x,0,offset.z).normalized()
 	var forward:=-global_basis.z
 	var center:=Vector3(forward.x,0,forward.z).normalized().dot(planar)
-	var range_limit:float=brain.profile.sight_range*lerpf(1.,.66,stealth)
+	var range_limit:float=brain.profile.sight_range*(.36 if stealth>.9 else lerpf(1.,.66,stealth))
 	var cone:float=cos(deg_to_rad(brain.profile.half_fov))
 	have_seen=false
 	# A Stalker can reacquire a target that brushed past its front sensors.
@@ -468,9 +472,10 @@ func navigate_to(goal:Vector3,speed:float,dt:float)->bool:
 
 func play_clip(clip:String) -> void:
 	if clip in ["Death","Dead"] and animator.has_animation("TurnOff"): clip="TurnOff"
-	if clip=="Charge" and not animator.has_animation(clip): clip="Look"
+	var speed:=1.28 if clip=="Run" else 1.
+	if clip=="Charge" and not animator.has_animation(clip): clip="Look" if animator.has_animation("Look") else "Idle"
 	if not animator.has_animation(clip): clip="Idle"
-	if animator.current_animation!=clip or not animator.is_playing(): animator.play(clip,.12)
+	if animator.current_animation!=clip or not animator.is_playing(): animator.play(clip,.12,speed)
 
 func animate(moved:bool,dt:float) -> void:
 	var charging:=state==State.CHARGE
@@ -510,6 +515,9 @@ func animate(moved:bool,dt:float) -> void:
 	update_signal(Color("#e4ffff") if hit_flash>0. else status_color)
 
 func update_signal(color: Color) -> void:
-	scanner.light_color=color
-	optic_finish.albedo_color=color
-	optic_finish.emission=color
+	var identity:Color={&"sentinel":Color("#8dcbe6"),&"watcher":Color("#9cebe1"),
+		&"stalker":Color("#d2abfa"),&"titan":Color("#ffc784")}[optics_kind()]
+	var signal_color:=color.lerp(identity,.55) if state in [State.IDLE,State.PATROL,State.RETURN] else color
+	scanner.light_color=signal_color
+	optic_finish.albedo_color=signal_color
+	optic_finish.emission=signal_color

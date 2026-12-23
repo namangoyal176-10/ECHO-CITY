@@ -43,6 +43,12 @@ func _ready() -> void:
 	barrier.material_override=barrier_material
 	add_child(barrier)
 
+func optics_kind() -> StringName:
+	return &"titan"
+
+func optic_position() -> Vector3:
+	return Vector3(0,1.12,-.63)
+
 func rig_scene() -> PackedScene:
 	return RIG
 

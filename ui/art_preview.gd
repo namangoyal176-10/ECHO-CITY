@@ -1,13 +1,14 @@
 extends SubViewportContainer
 
-const RAVEN = preload("res://assets/marine.glb")
+const POSES=preload("res://animations/raven_pose_library.gd")
+const OPERATIVES=preload("res://characters/operatives.gd")
 var turntable:Node3D
 var rotating:=false
 
 const FINISH = preload("res://characters/raven_finish.gd")
 
 func present(model: Node3D, size := 1., center := Vector3.ZERO, armor := Vector3i(-1,0,0), inspect:=false) -> void:
-	custom_minimum_size.y=280. if inspect else 225.
+	custom_minimum_size.y=326. if inspect else 225.
 	stretch = true
 	mouse_filter=Control.MOUSE_FILTER_STOP if inspect else Control.MOUSE_FILTER_IGNORE
 	var stage := SubViewport.new()
@@ -28,14 +29,26 @@ func present(model: Node3D, size := 1., center := Vector3.ZERO, armor := Vector3
 		var players:=model.find_children("*","AnimationPlayer",true,false)
 		if not players.is_empty():
 			var player:AnimationPlayer=players.front()
-			for clip in player.get_animation_list():
-				if "idle" in clip.to_lower():
-					player.get_animation(clip).loop_mode=Animation.LOOP_LINEAR
-					player.play(clip,.15)
-					break
+			var rig:Skeleton3D=model.find_children("*","Skeleton3D",true,false).front()
+			POSES.install(player,rig,model.scene_file_path==OPERATIVES.RAVEN_MK2.resource_path)
+			player.play("stance/idle")
+		var deck:=MeshInstance3D.new()
+		var podium:=CylinderMesh.new()
+		podium.top_radius=.64
+		podium.bottom_radius=.69
+		podium.height=.08
+		podium.radial_segments=32
+		podium.rings=1
+		var floor_finish:=StandardMaterial3D.new()
+		floor_finish.albedo_color=Color("#214253")
+		floor_finish.roughness=.72
+		podium.material=floor_finish
+		deck.mesh=podium
+		deck.position.y=-center.y*size-.043
+		stage.add_child(deck)
 	var camera := Camera3D.new()
 	stage.add_child(camera)
-	camera.position = Vector3(2.8,1.15,3.65)
+	camera.position = Vector3(1.22,.47,3.63) if inspect else Vector3(2.8,1.15,3.65)
 	camera.look_at(Vector3.ZERO)
 	camera.fov = 35.
 	camera.make_current()

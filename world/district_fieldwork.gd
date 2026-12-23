@@ -55,7 +55,7 @@ func tick(dt:float) -> void:
 		ghost_left=maxf(0.,ghost_left-dt)
 		if ghost_left==0. and is_instance_valid(ghost): ghost.hide()
 	if is_instance_valid(stalker) and not stalker.defeated:
-		stalker.step(dt,city.combat_point(),.78 if city.runner.crouching else 0.)
+		stalker.step(dt,city.combat_point(),city.detection_stealth())
 	refresh_left-=dt
 	if refresh_left>0.: return
 	refresh_left=.20

@@ -224,7 +224,7 @@ func refresh_mobile(armed:bool,nearby:bool,recovery:=false) -> void:
 	if OS.has_feature("mobile"):
 		safe=TOUCH.safe_view(size,Vector2(DisplayServer.window_get_size()),Rect2(DisplayServer.get_display_safe_area()))
 	var next:=&"map" if city_map.large else &"drive" if vehicle_mode else &"foot"
-	var key:=[safe,next,armed,nearby,mobile_pad.parkour,mobile_pad.shield,mobile_pad.scan,confined,recovery]
+	var key:=[safe,next,armed,nearby,mobile_pad.parkour,mobile_pad.shield,mobile_pad.scan,mobile_pad.cloak,confined,recovery]
 	if touch_layout_key==key: return
 	if mobile_pad.mode!=next: mobile_pad.cancel()
 	touch_layout_key=key
@@ -241,10 +241,11 @@ func refresh_mobile(armed:bool,nearby:bool,recovery:=false) -> void:
 	game_margin.add_theme_constant_override("margin_top",23+roundi(safe.position.y))
 	game_margin.add_theme_constant_override("margin_bottom",roundi(size.y-mobile_pad.controls_top+8.))
 
-func set_advanced(parkour:bool,_slide:bool,shield:bool,memory:=false)->void:
+func set_advanced(parkour:bool,_slide:bool,shield:bool,memory:=false,cloak:=false)->void:
 	if mobile_pad==null: return
 	mobile_pad.parkour=parkour
-	mobile_pad.shield=shield
+	mobile_pad.shield=shield or cloak
+	mobile_pad.cloak=cloak
 	mobile_pad.scan=memory or parkour
 
 func blocks_touch(at:Vector2) -> bool:

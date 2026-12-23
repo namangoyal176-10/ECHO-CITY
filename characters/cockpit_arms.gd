@@ -5,7 +5,7 @@ const INTERIOR_ARMS := 1 << 19
 const LIMBS: Array[StringName] = [
 	&"LeftForeArm", &"LeftHand", &"RightForeArm", &"RightHand",
 ]
-static var arm_mesh: ArrayMesh
+static var arm_meshes:Dictionary={}
 
 var source: MeshInstance3D
 var arms: MeshInstance3D
@@ -19,7 +19,10 @@ func equip(suit: Node3D) -> void:
 				source=candidate
 				break
 		if source==null: return
-		if arm_mesh==null: arm_mesh=build_mesh(source,skeleton)
+		var arm_mesh:ArrayMesh=arm_meshes.get(source.mesh)
+		if arm_mesh==null:
+			arm_mesh=build_mesh(source,skeleton)
+			arm_meshes[source.mesh]=arm_mesh
 		if arm_mesh.get_surface_count()==0: return
 		arms=MeshInstance3D.new()
 		arms.name="CockpitArms"

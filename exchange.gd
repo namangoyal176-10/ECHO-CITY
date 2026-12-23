@@ -21,10 +21,13 @@ var campaign
 var save_path := "user://phase-one.cfg"
 var launch_zone := &""
 var free_roam := false
+const OPERATIVES=preload("res://characters/operatives.gd")
+const AID_POINT=preload("res://world/relay_checkpoint_art.gd")
 const ROAD_PATROL=preload("res://world/relay_patrol.gd")
 var road_patrol:Node3D
 var chapter:Node3D
 var chapter_clearance:=0
+var scout_xp:=0
 
 const RUNNER=preload("res://characters/raven.gd")
 const NAV=preload("res://enemies/patrol_navigation.gd")
@@ -217,6 +220,7 @@ func _ready() -> void:
 	capture_expanse="--expanse-review" in args
 	capture_mode="--review-capture" in args or capture_city or capture_expanse
 	var profile_path:=str(launch_options.get("path",SAVE.PATH))
+	var operative_profile:=save.read(profile_path)
 	free_roam=mode=="free"
 	save_path=roaming_path(profile_path) if free_roam else profile_path
 	save_enabled=not (smoke or capture_mode or practice or vehicle_practice or launch_options.get("replay",false))
@@ -269,6 +273,9 @@ func _ready() -> void:
 	add_child(wide)
 	if not practice:
 		streamer.install(self)
+		var crossing:=AID_POINT.new()
+		streamer.add_child(crossing)
+		crossing.install(self)
 		wide.install(self,wide_state)
 	weather=WEATHER.new()
 	add_child(weather)
@@ -299,6 +306,15 @@ func _ready() -> void:
 		if launch_zone!=&"": streamer.ready_at(launch_zone,runner.position)
 		elif wide_state.checkpoint!=&"": wide.build_hub(wide_state.checkpoint)
 		else: streamer.ready_at(city_progress.checkpoint,runner.position)
+	var operative_clearance:=int(operative_profile.get_value("Campaign","Completed",0))
+	if not smoke and not capture_mode and mode in ["free","combat","enemy","vehicle","survival"]:
+		runner.operative=OPERATIVES.selected(operative_profile,operative_clearance)
+	runner.model_scene=OPERATIVES.model(operative_profile,runner.operative)
+	if free_roam: campaign.state.nova_active=runner.operative==OPERATIVES.NOVA
+	if runner.operative==OPERATIVES.NOVA and hud.foot_help!=null:
+		hud.foot_help.text=hud.foot_help.text.replace("H CELL","G CLOAK  ·  H CELL")
+	scout_xp=int(save.read(roaming_path(profile_path)).get_value("Campaign","NovaXP",0)) if runner.operative==OPERATIVES.NOVA else 0
+	runner.scout_outfit=bool(operative_profile.get_value("Operatives","ScoutOutfit",false)) and OPERATIVES.nova_level(scout_xp)>=2
 	runner.automated=smoke or capture_mode
 	runner.sensitivity=clampf(choices[&"Sensitivity"],.25,2.25)
 	runner.hud_touch=hud
@@ -332,10 +348,12 @@ func _ready() -> void:
 	add_child(armory)
 	armory.attach(runner.weapon_socket)
 	armory.amplified=chapter_clearance>=9
+	armory.coating=MODELS.finish(operative_profile,operative_clearance)
 	if campaign!=null: armory.calibrated=campaign.state.calibrated_weapons
 	armory.reserve_pouch=free_roam and bool(config.get_value("Copperline","Pouch",false))
 	armory.emptied.connect(func(): hud.flash("Cell empty · recharging" if armory.reserve[armory.slot]>0 else "Cell and reserve empty · refill at the safehouse"))
 	armory.shot.connect(func(slot):
+		runner.break_cloak()
 		audio.play_at([&"shot_echo",&"shot_plasma",&"shot_thunder"][slot],runner.global_position)
 		broadcast_noise(runner.position+Vector3.UP*.92,1.15))
 	armory.confirmed.connect(func(target):
@@ -403,7 +421,7 @@ func _ready() -> void:
 			memories=MEMORIES.new()
 			add_child(memories)
 			memories.install(self)
-		hud.set_advanced(runner.parkour_enabled,runner.slide_enabled,chapter_clearance>=8 or (campaign!=null and campaign.id>=9),memories!=null)
+		hud.set_advanced(runner.parkour_enabled,runner.slide_enabled,chapter_clearance>=8 or (campaign!=null and campaign.id>=9),memories!=null,runner.operative==OPERATIVES.NOVA)
 	if mission.phase>=MISSION.Phase.DISRUPT: cache_visual.visible=false
 	if campaign!=null and campaign.id>0:
 		var briefing_topic:=CATALOG.level(campaign.id)
@@ -505,7 +523,9 @@ func request_action(action: StringName) -> void:
 			if fieldwork!=null and fieldwork.scan(runner.global_position+Vector3.UP*.6): return
 			if memories!=null and memories.scan(runner.global_position+Vector3.UP*.6): return
 			if chapter!=null: chapter.scan()
-		&"shield": if chapter!=null: chapter.shield()
+		&"shield":
+			if runner.operative==OPERATIVES.NOVA: engage_cloak()
+			elif chapter!=null: chapter.shield()
 		&"dodge": runner.dodge_pending=true
 		&"jump": runner.request_jump()
 		&"crouch": runner.touch_crouch=not runner.touch_crouch
@@ -758,7 +778,7 @@ func step_district_robot(robot:Node3D,mask:int,dt:float) -> void:
 		var awake:=robot.global_position.distance_squared_to(runner.global_position)<34.*34.
 		robot.animator.active=awake
 		if not awake: return
-	robot.step(dt,combat_point(),.78 if runner.crouching else 0.)
+	robot.step(dt,combat_point(),detection_stealth())
 	if robot.defeated:
 		city_progress.cleared|=mask
 		save_city()
@@ -871,6 +891,7 @@ func bind_robot(robot:Node3D, harmless:=false) -> void:
 				audio.play_at(&"robot_fire",start))
 
 func broadcast_noise(at:Vector3,loudness:float) -> void:
+	if runner.cloak_left>0.: loudness*=.38
 	for member in get_tree().get_nodes_in_group(&"city_robot"):
 		if active_robot(member): member.hear(at,loudness)
 
@@ -954,6 +975,22 @@ func switch_objective() -> void:
 	signal_trace.tracked=not signal_trace.tracked
 	save_trace()
 	hud.flash("Tracking Signal Trace" if signal_trace.tracked else "Tracking local mission")
+
+func aid_point_available() -> bool:
+	return free_roam and not campaign.state.collected.has(AID_POINT.KEY)
+
+func take_aid_cache(at:Vector3) -> bool:
+	if not aid_point_available() or at.distance_to(AID_POINT.CACHE)>1.47: return false
+	if not guard.clear_line(at+Vector3.UP*.22,AID_POINT.CACHE+Vector3.UP*.32): return false
+	if signal_trace.cells>=2:
+		hud.flash("Field cell pouch is full")
+		return true
+	signal_trace.cells+=1
+	signal_trace.record(config)
+	if campaign.state.collect(AID_POINT.KEY): campaign.persist()
+	audio.play_at(&"reward",AID_POINT.CACHE)
+	hud.flash("RELAY AID POINT  /  Field cell · 20 XP · 1 salvage")
+	return true
 
 func use_field_cell() -> void:
 	if practice or signal_trace.cells<=0: return
@@ -1290,6 +1327,7 @@ func interact() -> void:
 	if practice:
 		interact_district(at)
 		return
+	if not mounted() and take_aid_cache(at): return
 	if not mounted() and campaign!=null and campaign.use(at): return
 	if memories!=null and memories.use(at): return
 	if not mounted() and clinic!=null and clinic.use(at): return
@@ -1393,6 +1431,7 @@ func fire() -> bool:
 		hud.flash("Target out of pulse range or behind cover.")
 		return false
 	if not inventory.spend_pulse(): return false
+	runner.break_cloak()
 	receiver.apply_pulse(PULSE.DISRUPTION+(.30*campaign.state.pulse_tier if campaign!=null else 0.))
 	pulse_cooldown=1.24
 	if not practice and receiver==sentinel and not blackout.disabled:
@@ -1462,6 +1501,17 @@ func combat_point() -> Vector3:
 	if mounted(): return fleet.current.global_position+Vector3.UP*.71
 	return runner.global_position+Vector3.UP*(.64 if runner.crouching else .96)
 
+func detection_stealth() -> float:
+	return .995 if runner.cloak_left>0. else .78 if runner.crouching else 0.
+
+func engage_cloak() -> void:
+	var earned:int=campaign.state.nova_xp if campaign!=null else scout_xp
+	if not runner.activate_cloak(OPERATIVES.cloak_duration(earned)):
+		hud.flash("Cloak recharging · %ds" % ceili(runner.cloak_cooldown))
+		return
+	hud.flash("NOVA CLOAK  /  Reduced detection until you fire or use Pulse")
+	audio.play_at(&"pulse",runner.global_position)
+
 func damage_player(damage:int, source:=Vector3.INF) -> void:
 	if survival!=null and survival.ended: return
 	if mounted():
@@ -1525,14 +1575,16 @@ func _physics_process(dt: float) -> void:
 	exit_open=step_door(service_door,dt,exit_open)
 	supply_gate.position.y=move_toward(supply_gate.position.y,2.3 if found_dispatch else 0.,dt*2.65)
 	if not capture_mode and not hud.panel.visible and not hud.city_map.large and (chapter==null or not chapter.paused()):
+		if mounted(): runner.break_cloak()
+		runner.tick_cloak(dt)
 		if fleet!=null: fleet.drive(dt)
 		update_city(dt)
 		if clinic!=null: clinic.tick(dt)
 		if fieldwork!=null: fieldwork.tick(dt)
 		if road_patrol!=null: road_patrol.tick(dt)
-		if zone==&"relay" and city_combat_enabled(): guard.step(dt,combat_point(),.78 if runner.crouching else 0.)
+		if zone==&"relay" and city_combat_enabled(): guard.step(dt,combat_point(),detection_stealth())
 		if sentinel!=null and zone==&"relay":
-			sentinel.step(dt,Vector3(0,1.,25.) if practice and not enemy_practice else combat_point(),.78 if runner.crouching else 0.)
+			sentinel.step(dt,Vector3(0,1.,25.) if practice and not enemy_practice else combat_point(),detection_stealth())
 			if sentinel.defeated and blackout.phase==BLACKOUT.Phase.SENTINEL and blackout.disabled:
 				blackout.phase=BLACKOUT.Phase.NEXUS
 				record_blackout()
@@ -1542,7 +1594,7 @@ func _physics_process(dt: float) -> void:
 		if not mounted() and armory.equipped and (shooting or (mobile_session and input_resume_left==0. and hud.mobile_pad.held.has(&"shoot")) or (not smoke and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("fire"))):
 			shoot_at(aim_target())
 		if is_instance_valid(additional_target):
-			additional_target.step(dt,combat_point(),.78 if runner.crouching else 0.)
+			additional_target.step(dt,combat_point(),detection_stealth())
 		if is_instance_valid(arena_boss): arena_boss.step(dt)
 		if survival!=null: survival.tick(dt)
 		enemy_bolts.step(dt)
@@ -1585,6 +1637,8 @@ func _physics_process(dt: float) -> void:
 				if runner.position.z<turn.y-.45:
 					map_overlay.tracked_route.append(turn)
 		map_overlay.loot.clear()
+		if aid_point_available() and AID_POINT.CACHE.distance_squared_to(runner.position)<45.*45.:
+			map_overlay.loot.append(Vector2(AID_POINT.CACHE.x,AID_POINT.CACHE.z))
 		for key in wide.current:
 			var cache:Vector3=wide.current[key].reserve_at
 			if cache.is_finite() and not wide_state.fields.get(WIDE.field_key(key),false):
@@ -1637,6 +1691,8 @@ func _physics_process(dt: float) -> void:
 		update_combat_hud()
 		hud.update_suit(integrity,inventory.pulse_cells)
 		hud.weapon.text=("%s   %d / %d%s" % [ARMORY.NAMES[armory.slot],armory.cells[armory.slot],armory.reserve[armory.slot],"   RECHARGING" if armory.reload_left>0 else ""]) if armory.equipped else "SUIT PULSE"
+		if runner.cloak_left>0.: hud.weapon.text+="   ·   CLOAK %.1fs" % runner.cloak_left
+		elif runner.cloak_cooldown>0.: hud.weapon.text+="   ·   CLOAK RECHARGING %ds" % ceili(runner.cloak_cooldown)
 		if pulse_cooldown>0.: hud.weapon.text+="   ·   PULSE %.1fs" % pulse_cooldown
 		if chapter!=null and chapter.echo_left>0.: hud.weapon.text+="   ·   SCAN %.1fs" % chapter.echo_left
 		if chapter!=null and chapter.shield_left>0.: hud.weapon.text+="   ·   SHIELD %.1fs" % chapter.shield_left
@@ -1646,6 +1702,8 @@ func _physics_process(dt: float) -> void:
 		if story_active(3) and mission.phase==MISSION.Phase.COMPLETE:
 			text_now=blackout.prompt(runner.global_position+Vector3.UP*.60)
 		if text_now.is_empty(): text_now=district_prompt(at)
+		if not mounted() and aid_point_available() and at.distance_to(AID_POINT.CACHE)<1.47:
+			text_now="Recover field cell"
 		if text_now.is_empty() and inventory.pulse_cells==0 and runner.global_position.distance_to(MISSION.OUTSIDE)<1.75:
 			text_now="Recharge pulse cells"
 		if not CITY.AREAS.has(zone):

@@ -154,4 +154,4 @@ func tick(dt:float) -> void:
 		sentry.destroyed.connect(func():
 			save("Clear")
 			city.hud.flash("Stockyard Sentinel offline · claim the guarded case"))
-	sentry.step(dt,city.combat_point(),.78 if city.runner.crouching else 0.)
+	sentry.step(dt,city.combat_point(),city.detection_stealth())

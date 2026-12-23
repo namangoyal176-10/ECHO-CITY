@@ -2,7 +2,7 @@ extends CanvasLayer
 
 const MEMORIES=preload("res://world/echo_memories.gd")
 const BOARD=preload("res://campaign/dispatch_board.gd")
-const RAVEN=preload("res://assets/marine.glb")
+const OPERATIVES=preload("res://characters/operatives.gd")
 const TOUCH=preload("res://mobile/touch_pad.gd")
 const MOBILE=preload("res://mobile/profile.gd")
 const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
@@ -183,6 +183,20 @@ func show_page(page: String) -> void:
 			action(content,"Read Asset and License Notices",show_notices)
 		_: show_lobby()
 
+func nova_xp() -> int:
+	return maxi(0,int(roam_profile().get_value("Campaign","NovaXP",0)))
+
+func operative_preview(operative:StringName) -> void:
+	var exhibit:=PREVIEW.new()
+	content.add_child(exhibit)
+	var model:PackedScene=OPERATIVES.model(config,operative)
+	var center:=Vector3(0.,.84 if operative==OPERATIVES.NOVA else .92,0.)
+	var finish:Vector3i=PREVIEW.FINISH.selection(config,progress.completed)
+	var instance:=model.instantiate()
+	if operative==OPERATIVES.NOVA and bool(config.get_value("Operatives","ScoutOutfit",false)) and OPERATIVES.nova_level(nova_xp())>=2:
+		OPERATIVES.apply_scout_finish(instance)
+	exhibit.present(instance,1.,center,finish,true)
+
 func show_lobby() -> void:
 	begin("Field Operations","ECHO CITY  /  2087")
 	var modes:=OptionButton.new()
@@ -208,11 +222,12 @@ func show_lobby() -> void:
 	xp.custom_minimum_size.y=10.
 	content.add_child(xp)
 	line(content,"%d / %d XP to next level   ·   %d salvage" % [progress.xp%200,200,progress.salvage],16,MUTED)
-	var showcase:=PREVIEW.new()
-	content.add_child(showcase)
-	var finish:Vector3i=preload("res://characters/raven_finish.gd").selection(config,progress.completed)
-	showcase.present(RAVEN.instantiate(),1.,Vector3(0,.92,0),finish,true)
-	line(content,"RAVEN  /  Echo Pulse   ·   %s" % ARMORY.NAMES[clampi(int(config.get_value("Progress","EquippedWeapon",0)),0,2)],16,MINT)
+	var active:=OPERATIVES.selected(config,progress.completed)
+	operative_preview(active)
+	line(content,"%s  /  %s   ·   %s" % [OPERATIVES.title(active).to_upper(),
+		"Optical cloak" if active==OPERATIVES.NOVA else "Echo Pulse",
+		ARMORY.NAMES[clampi(int(config.get_value("Progress","EquippedWeapon",0)),0,2)]],16,MINT)
+	action(content,"Choose Operative",show_page.bind("suit"))
 
 func start_selected_mode() -> void:
 	match mode_choice:
@@ -311,15 +326,51 @@ func preview(model: Node3D, size: float, center: Vector3, suit := Vector3i(-1,0,
 	exhibit.present(model,size,center,suit)
 
 func show_suit() -> void:
-	begin("Raven","SUIT CUSTOMIZATION")
-	preview(PREVIEW.RAVEN.instantiate(),1.35,Vector3(0,.91,0),PREVIEW.FINISH.selection(config,progress.completed))
-	cosmetics("Outfit",PREVIEW.FINISH.OUTFITS)
-	cosmetics("Visor",PREVIEW.FINISH.VISORS)
-	cosmetics("Helmet",PREVIEW.FINISH.HELMETS)
-	action(content,"Back to Armory",show_page.bind("armory"))
+	var active:=OPERATIVES.selected(config,progress.completed)
+	begin("Operatives","FIELD OPERATIONS  /  WARDROBE")
+	var roster:=HBoxContainer.new()
+	content.add_child(roster)
+	action(roster,"Raven · Assault",select_operative.bind(0)).disabled=active==OPERATIVES.RAVEN
+	action(roster,"Nova · Scout",select_operative.bind(1)).disabled=active==OPERATIVES.NOVA or progress.completed<OPERATIVES.NOVA_UNLOCK
+	if progress.completed<OPERATIVES.NOVA_UNLOCK: line(content,"Complete Operation Blackout to unlock Nova.",17,MUTED)
+	operative_preview(active)
+	if active==OPERATIVES.NOVA:
+		var xp:=nova_xp()
+		var level:=OPERATIVES.nova_level(xp)
+		line(content,"Nova  /  Level %d  ·  %d XP" % [level,xp],22,MINT)
+		line(content,"Sprint %.2f m/s · Optical cloak %.2fs · Recharges in %ds" % [6.65*OPERATIVES.NOVA_SPEED,OPERATIVES.cloak_duration(xp),int(OPERATIVES.CLOAK_COOLDOWN)],18)
+		line(content,"Earn Nova XP through first-time Free Roam rewards. Cloak upgrades at 60 and 120 XP.",17,MUTED)
+		line(content,"Available in Free Roam, Survival and Practice. Raven leads story missions.",17,MUTED)
+		var expedition:bool=bool(config.get_value("Operatives","ScoutOutfit",false))
+		action(content,"Switch to Field Uniform" if expedition else "Equip Night Survey Uniform",scout_finish.bind(not expedition)).disabled=level<2
+		if level<2: line(content,"Night Survey unlocks at Nova Level 2.",16,MUTED)
+	else:
+		line(content,"Raven  /  Level %d  ·  %d XP" % [progress.player_level(),progress.xp],22,MINT)
+		line(content,"Sprint 6.65 m/s · %d integrity · Echo Pulse level %d" % [progress.maximum_integrity(),progress.pulse_tier+1],18)
+		var legacy:bool=bool(config.get_value("Operatives","LegacyRaven",false))
+		action(content,"Equip Mk II Armor and Helmet" if legacy else "Equip Heritage Armor and Helmet",raven_armor.bind(not legacy))
+		cosmetics("Outfit",PREVIEW.FINISH.OUTFITS)
+		cosmetics("Visor",PREVIEW.FINISH.VISORS)
+		cosmetics("Helmet optics",PREVIEW.FINISH.HELMETS,"Helmet")
+		action(content,"Upgrade Echo Pulse",show_page.bind("rewards"))
+	action(content,"Weapon Appearances",show_page.bind("armory"))
 
-func cosmetics(key: String, options: Array) -> void:
-	line(content,key,18)
+func select_operative(index:int) -> void:
+	if index==1 and progress.completed<OPERATIVES.NOVA_UNLOCK: return
+	config.set_value("Operatives","Selected","nova" if index==1 else "raven")
+	write_then_refresh("suit")
+
+func raven_armor(legacy:bool) -> void:
+	config.set_value("Operatives","LegacyRaven",legacy)
+	write_then_refresh("suit")
+
+func scout_finish(active:bool) -> void:
+	config.set_value("Operatives","ScoutOutfit",active)
+	write_then_refresh("suit")
+
+func cosmetics(label:String,options:Array,setting:="") -> void:
+	line(content,label,18)
+	var key:=label if setting.is_empty() else setting
 	var picker := OptionButton.new()
 	for item: Array in options:
 		var locked: bool = progress.completed<int(item[2])
@@ -337,7 +388,14 @@ var viewed_vehicle := 0
 
 func show_armory() -> void:
 	begin("Armory","WEAPON AND SUIT LOADOUT")
-	preview(MODELS.create(viewed_weapon),2.4,Vector3(0,.05,-.38))
+	preview(MODELS.create(viewed_weapon,MODELS.finish(config,progress.completed)),2.4,Vector3(0,.05,-.38))
+	var paint:=OptionButton.new()
+	for entry:Array in MODELS.FINISHES:
+		paint.add_item(entry[0] if progress.completed>=entry[2] else "%s · Clear Level %d" % [entry[0],entry[2]])
+		paint.set_item_disabled(paint.item_count-1,progress.completed<entry[2])
+	paint.selected=MODELS.finish(config,progress.completed)
+	paint.item_selected.connect(weapon_finish)
+	content.add_child(paint)
 	action(content,"Preview · "+ARMORY.NAMES[viewed_weapon],cycle_weapon)
 	action(content,"Suit Customization",show_page.bind("suit"))
 	var owned: bool = progress.completed>=3 or int(config.get_value("Progress","Blackout",0))>=1
@@ -351,6 +409,10 @@ func show_armory() -> void:
 	if progress.completed>=9: line(content,"Glassline capacitors · +15% weapon damage",18,MINT)
 	line(content,"Suit integrity %d · %d salvage available" % [progress.maximum_integrity(),progress.salvage],20,MINT)
 	action(content,"Reinforce Suit  /  4 Salvage",upgrade_suit).disabled = progress.suit_tier>=2 or progress.salvage<4
+
+func weapon_finish(index:int) -> void:
+	config.set_value("Appearance","WeaponFinish",index)
+	write_then_refresh("armory")
 
 func buy_calibration(slot:int) -> void:
 	if progress.calibrate_weapon(slot): write_then_refresh("armory")

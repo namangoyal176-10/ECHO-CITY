@@ -12,6 +12,7 @@ const RELOAD := [1.05,.87,1.28]
 var owned := 0
 var amplified:=false
 var calibrated:=0
+var coating:=0
 
 static func damage(slot:int,boosted:bool,tuned:int) -> int:
 	return roundi(DAMAGE[slot]*(1.15 if boosted else 1.)*(1.08 if tuned & (1 << slot) else 1.))
@@ -86,7 +87,7 @@ func present() -> void:
 	model=null
 	if not equipped or socket==null: return
 	if not displays.has(slot):
-		var mounted:=MODELS.create(slot)
+		var mounted:=MODELS.create(slot,coating)
 		socket.add_child(mounted)
 		displays[slot]=mounted
 	model=displays[slot]

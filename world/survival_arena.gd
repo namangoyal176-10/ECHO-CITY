@@ -61,7 +61,7 @@ func tick(dt:float) -> void:
 	if ended: return
 	for unit in robots:
 		if not unit.defeated:
-			unit.step(dt,city.combat_point(),.78 if city.runner.crouching else 0.)
+			unit.step(dt,city.combat_point(),city.detection_stealth())
 	if current_count>0: return
 	left=maxf(0.,left-dt)
 	if left>0.: return

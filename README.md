@@ -11,6 +11,12 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 9D · Operative wardrobe and North Crossing
+
+Raven's Mk II rig replaces the default mesh, and the original armor remains selectable. Complete Operation Blackout to unlock Nova for Free Roam, Survival, and Practice. Nova trades the shield input for a short optical cloak and earns character XP from first-time Free Roam rewards. The Armory adds earned weapon coatings. North Crossing adds physical cover, a visible aid point and a one-time field cell reward.
+
+See the [Phase 9D report](docs/PHASE_9D.md) for asset credits, scope and the Mac and OPPO test route.
+
 ## Phase 9C · Field operations
 
 Cold starts open a lobby with an inspectable 3D Raven, mode selection, and mission dispatch. In Free Roam, the Relay Road Patrol offers an early Sentinel encounter on the north road past the safehouse. The mission board links directly to story, rescue, exploration, combat, hacking, and driving objectives. The map shows surveyed structures, nearby robots, supplies, and tracked destinations. Settings include optional automatic sprint and a rotating minimap. Earned salvage can upgrade Echo Pulse and calibrate each weapon.

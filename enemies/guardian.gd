@@ -2,6 +2,7 @@ extends Node3D
 
 signal defeated_core
 
+const OPTICS=preload("res://enemies/optics.gd")
 const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
 const SHELL=preload("res://assets/art6/essentials/Enemy_Trilobite.glb")
 const MAX_HEALTH:=450
@@ -63,31 +64,16 @@ func assemble(world:Node3D) -> void:
 	hit.shape=volume
 	target.add_child(hit)
 	weak_material=new_finish(Color("#ff995a"),false)
-	var socket:=TorusMesh.new()
-	socket.inner_radius=.39
-	socket.outer_radius=.58
-	socket.rings=20
-	socket.ring_segments=10
-	socket.material=weak_material
-	core=MeshInstance3D.new()
-	core.mesh=socket
-	core.rotation.x=PI*.5
+	weak_material.cull_mode=BaseMaterial3D.CULL_DISABLED
+	core=OPTICS.mount(&"guardian",weak_material)
 	target.add_child(core)
 	warning_material=new_finish(Color("#ff59478f"),true)
-	var rim:=TorusMesh.new()
-	rim.inner_radius=.57
-	rim.outer_radius=.612
-	rim.rings=18
-	rim.ring_segments=7
-	var frame_finish:=StandardMaterial3D.new()
-	frame_finish.albedo_color=Color("#5b6875")
-	frame_finish.metallic=.60
-	frame_finish.roughness=.44
-	rim.material=frame_finish
-	var core_rim:=MeshInstance3D.new()
-	core_rim.mesh=rim
-	core_rim.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	core.add_child(core_rim)
+	for side in [-1.,1.]:
+		var relay:=OPTICS.mount(&"titan",weak_material)
+		shell.add_child(relay)
+		relay.position=Vector3(side*.63,1.65,-.65)
+		relay.rotation.y=side*.47
+
 	warning_lane=BoxMesh.new()
 	warning_lane.size=Vector3(2.4,.03,18.)
 	warning_rupture=warning_disc(3.25)
@@ -148,6 +134,7 @@ func receive_energy(amount:int,_disable:float,_source:=Vector3.INF) -> void:
 			flare.tween_callback(core.hide)
 		else: core.hide()
 		animator.play("TurnOff",.16)
+		weak_material.emission_energy_multiplier=.12
 		city.audio.play_at(&"guardian_impact",global_position)
 		city.audio.play_at(&"robot_offline",global_position)
 		city.hud.announce("GUARDIAN OFFLINE   /   CONTAINMENT SECURED")

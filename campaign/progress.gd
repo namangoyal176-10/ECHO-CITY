@@ -14,6 +14,8 @@ var salvage := 0
 var suit_tier := 0
 var pulse_tier := 0
 var calibrated_weapons := 0
+var nova_active:=false
+var nova_xp:=0
 var finish := false
 var equipped_finish := false
 var equipped_amber := false
@@ -45,6 +47,7 @@ func load_from(config: ConfigFile, legacy_profile := false) -> void:
 	suit_tier = clampi(int(data.get_value(SECTION,"Suit",0)),0,3)
 	pulse_tier = clampi(int(data.get_value(SECTION,"PulseTier",0)),0,2)
 	calibrated_weapons = int(data.get_value(SECTION,"CalibratedWeapons",0)) & 7
+	nova_xp=maxi(0,int(data.get_value(SECTION,"NovaXP",0)))
 	finish = bool(data.get_value(SECTION,"Finish",false))
 	equipped_finish = finish and bool(data.get_value(SECTION,"EquippedFinish",false))
 	equipped_amber = completed>=10 and bool(data.get_value(SECTION,"EquippedAmber",false))
@@ -58,7 +61,7 @@ func load_from(config: ConfigFile, legacy_profile := false) -> void:
 
 func store() -> void:
 	var values := {"Completed":completed,"XP":xp,"Salvage":salvage,"Suit":suit_tier,
-		"PulseTier":pulse_tier,"CalibratedWeapons":calibrated_weapons,
+		"PulseTier":pulse_tier,"CalibratedWeapons":calibrated_weapons,"NovaXP":nova_xp,
 		"Finish":finish,"EquippedFinish":equipped_finish,"EquippedAmber":equipped_amber,"Tutorial":tutorial,"TutorialChecks":tutorial_checks,"Routing":routing,
 		"Rescue":rescue,"OriginalVehicleAccess":legacy_access,"Collected":collected}
 	for key: String in values: data.set_value(SECTION,key,values[key])
@@ -84,6 +87,7 @@ func collect(key: StringName) -> bool:
 	collected[key] = true
 	salvage += 1
 	xp += 20
+	if nova_active: nova_xp+=20
 	store()
 	return true
 

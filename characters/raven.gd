@@ -3,9 +3,17 @@ extends CharacterBody3D
 const COCKPIT_ARMS = preload("res://characters/cockpit_arms.gd")
 const POSES = preload("res://animations/raven_pose_library.gd")
 const WEAPONS=preload("res://weapons/energy_armory.gd")
-const LOCOMOTION := ["walk","run","stance/sprint"]
+const LOCOMOTION := ["walk","run","stance/sprint","stance/aim_walk","stance/reload_walk"]
 const SUPPORT_GRIPS = preload("res://weapons/weapon_models.gd").SUPPORT_GRIPS
-const SUIT = preload("res://assets/marine.glb")
+const OPERATIVES=preload("res://characters/operatives.gd")
+var model_scene:PackedScene=OPERATIVES.RAVEN_MK2
+var operative:=OPERATIVES.RAVEN
+var cloak_left:=0.
+var activation_left:=0.
+var cloak_cooldown:=0.
+var body_mesh:MeshInstance3D
+var cloak_finish:BaseMaterial3D
+var scout_outfit:=false
 
 var command := Vector2.ZERO
 var automated := false
@@ -74,15 +82,16 @@ func _ready() -> void:
 	body_shape.shape = capsule
 	body_shape.position.y = capsule.height * 0.5
 	add_child(body_shape)
-	suit = SUIT.instantiate()
+	suit = model_scene.instantiate()
 	suit.rotation.y = PI
 	add_child(suit)
 	animator = suit.find_children("*", "AnimationPlayer", true, false).front()
 	for clip in ["walk", "run"]:
 		animator.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	apply_finish()
-	POSES.install(animator)
+	if operative==OPERATIVES.NOVA: prepare_cloak()
 	var skeleton:Skeleton3D=suit.find_children("*","Skeleton3D",true,false).front()
+	POSES.install(animator,skeleton,model_scene==OPERATIVES.RAVEN_MK2)
 	hand=BoneAttachment3D.new()
 	hand.bone_name="RightHand"
 	skeleton.add_child(hand)
@@ -142,6 +151,38 @@ func update_weapon_mount() -> void:
 
 func apply_finish() -> void:
 	finish_ready=FINISH.apply(suit,appearance)
+
+func prepare_cloak() -> void:
+	if scout_outfit: OPERATIVES.apply_scout_finish(suit)
+	for mesh:MeshInstance3D in suit.find_children("*","MeshInstance3D",true,false):
+		if mesh.skin==null: continue
+		var surface:=mesh.get_active_material(0) as BaseMaterial3D
+		if surface==null: continue
+		body_mesh=mesh
+		cloak_finish=surface.duplicate() as BaseMaterial3D
+		cloak_finish.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+		cloak_finish.albedo_color=Color(.42,.83,.93,.42)
+		return
+
+func activate_cloak(duration:float) -> bool:
+	if operative!=OPERATIVES.NOVA or cloak_cooldown>0.: return false
+	cloak_left=duration
+	activation_left=.48
+	cloak_cooldown=OPERATIVES.CLOAK_COOLDOWN
+	if body_mesh!=null: body_mesh.material_override=cloak_finish
+	return true
+
+func break_cloak() -> void:
+	if cloak_left<=0.: return
+	cloak_left=0.
+	if body_mesh!=null: body_mesh.material_override=null
+
+func tick_cloak(dt:float) -> void:
+	cloak_cooldown=maxf(0.,cloak_cooldown-dt)
+	activation_left=maxf(0.,activation_left-dt)
+	if cloak_left>0.:
+		if cloak_left<=dt: break_cloak()
+		else: cloak_left-=dt
 
 func request_jump() -> void:
 	jump_pending=true
@@ -268,6 +309,7 @@ func _physics_process(dt: float) -> void:
 	var fast:=sprint and not crouching and not walk_only and command.length()>.80
 	var speed := 1.65 if crouching else 6.65 if fast else 4.05 if command.length()>.66 and not walk_only else 2.35
 	if aiming: speed=minf(speed,2.65)
+	elif operative==OPERATIVES.NOVA and not crouching: speed*=OPERATIVES.NOVA_SPEED
 	dodge_recovery=maxf(0.,dodge_recovery-dt)
 	if (dodge_pending or (not automated and Input.is_action_just_pressed("dodge"))) and is_on_floor() and dodge_recovery==0.:
 		dodge_heading=direction.normalized() if direction.length_squared()>.05 else Vector3.FORWARD.rotated(Vector3.UP,yaw)
@@ -311,6 +353,11 @@ func _physics_process(dt: float) -> void:
 	elif landing_pose>0 and is_on_floor(): clip="stance/land"
 	elif pickup_pose>0. and is_on_floor():
 		clip="stance/pickup"
+	elif activation_left>0. and horizontal<.28 and is_on_floor():
+		clip="stance/cloak"
+	elif armed and not crouching and is_on_floor() and horizontal>=.26:
+		if reloading: clip="stance/reload_walk"
+		elif aiming: clip="stance/aim_walk"
 	elif armed and horizontal<.26 and is_on_floor():
 		clip="stance/reload" if reloading else "stance/fire" if weapon_pose>.32 else "stance/aim" if aiming else "stance/hold"
 	if animator.current_animation!=clip:
@@ -319,13 +366,13 @@ func _physics_process(dt: float) -> void:
 		if previous in LOCOMOTION and clip in LOCOMOTION:
 			gait_phase=fposmod(animator.current_animation_position,animator.current_animation_length)/animator.current_animation_length
 		animator.play(clip,.09 if clip in ["stance/fire","stance/land","stance/hit"] else .18)
-		if gait_phase>=0.: animator.seek(gait_phase*animator.current_animation_length)
+		if gait_phase>=0. and clip!="stance/reload_walk": animator.seek(gait_phase*animator.current_animation_length)
 	var cycle_rate := 1.0
 	match clip:
-		"walk": cycle_rate=clampf(horizontal/(1.6 if crouching else 2.6),.48,1.4)
+		"walk","stance/aim_walk": cycle_rate=clampf(horizontal/(1.6 if crouching else 2.6),.48,1.4)
 		"run": cycle_rate=clampf(horizontal/4.7,.65,1.4)
 		"stance/sprint": cycle_rate=clampf(horizontal/5.9,.90,1.32)
-		"stance/reload": cycle_rate=animator.current_animation_length/WEAPONS.RELOAD[weapon_slot]
+		"stance/reload","stance/reload_walk": cycle_rate=animator.current_animation_length/WEAPONS.RELOAD[weapon_slot]
 	animator.speed_scale=lerpf(animator.speed_scale,cycle_rate,1.-exp(-17.*dt))
 	if is_on_floor() and horizontal>.25:
 		footstep_timer-=dt
