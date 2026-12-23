@@ -135,11 +135,24 @@ Bounds Door::collider() const {
     return panel;
 }
 
+void Door::update_approach(Vec3 feet) {
+    if (!automatic) return;
+    const Vec3 span=closed.max-closed.min;
+    const Vec3 offset=feet-(closed.min+closed.max)*.5f;
+    const bool east_west=span.x>span.z;
+    const float cross=std::abs(east_west ? offset.x:offset.z);
+    const float travel=std::abs(east_west ? offset.z:offset.x);
+    const float width=east_west ? span.x:span.z;
+    const float margin=open ? .65f:.26f;
+    open=std::abs(feet.y-closed.min.y)<.65f && cross<width*.5f+margin &&
+         travel<(open ? 3.2f:2.35f);
+}
+
 bool Door::near(Vec3 feet) const { return near_marker(feet,(closed.min+closed.max)*.5f,2.65f,2.2f); }
 
 bool Door::toggle(Vec3 feet) {
     if (!near(feet)) return false;
-    open=!open;
+    open=automatic || !open;
     return true;
 }
 

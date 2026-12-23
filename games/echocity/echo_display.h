@@ -26,6 +26,6 @@ void draw_echo_world(const EchoVision &vision,const lam::three::PerspectiveView 
 unsigned draw_echo_markers(const EchoVision &vision,const SecurityCrew &crew,const Expedition &expedition,
                            const lam::three::PerspectiveView &view,int top,int bottom);
 void draw_echo_hud(const EchoVision &vision,const SecurityCrew &crew,const Expedition &expedition,
-                   const lam::three::PerspectiveView &view,const OperatorState &player,float energy_cost,std::string_view notice);
+                   const lam::three::PerspectiveView &view,const OperatorState &player,float energy_cost,std::string_view ability);
 
 } // namespace echo

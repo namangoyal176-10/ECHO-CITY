@@ -38,6 +38,7 @@ float sweep(Bounds body, int axis, float distance, std::span<const Bounds> solid
 float camera_fraction(Vec3 start, Vec3 offset, Bounds bounds) {
     const auto origin = coordinates(start);
     const auto direction = coordinates(offset);
+    const auto faces_min=coordinates(bounds.min), faces_max=coordinates(bounds.max);
     const auto low = coordinates(bounds.min - Vec3{0.12f, 0.12f, 0.12f});
     const auto high = coordinates(bounds.max + Vec3{0.12f, 0.12f, 0.12f});
     float near = 0;
@@ -52,6 +53,14 @@ float camera_fraction(Vec3 start, Vec3 offset, Bounds bounds) {
         near = std::max(near, std::min(a, b));
         far = std::min(far, std::max(a, b));
         if (near > far) return 1;
+    }
+    if (near==0.f) {
+        // A shoulder can start inside the padding next to a jamb or wall.
+        // Let it move away from the solid while retaining the buffered hit on entry.
+        for (int axis=0;axis<3;++axis) {
+            if ((origin[axis]<faces_min[axis] && direction[axis]<=0.f) ||
+                (origin[axis]>faces_max[axis] && direction[axis]>=0.f)) return 1.f;
+        }
     }
     return near;
 }

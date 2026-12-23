@@ -166,7 +166,7 @@ void draw_wardrobe_touch(const TouchLayout &layout,const TouchFrame &input,Chara
 
 void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &input,const MobileSettings &settings,
                  const City &city,const Exploration &exploration,const Expedition &expedition,const OperatorState &player,
-                 const EchoVision &vision,Detection detection,Vec3 feet,float yaw,std::string_view notice,const Action *action,unsigned hostiles,bool first_person,const MobileTutorial &tutorial) {
+                 const EchoVision &vision,Detection detection,Vec3 feet,float yaw,std::string_view ability_status,std::string_view notice,const Action *action,unsigned hostiles,bool first_person,const MobileTutorial &tutorial) {
     const auto r=layout.safe;
     const float s=layout.scale;
     const int small=std::max(10,static_cast<int>(13*s)),large=std::max(16,static_cast<int>(25*s));
@@ -203,6 +203,7 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
         };
         bar(left+10*s,player.health,rose,"HEALTH");
         bar(left+122*s,player.energy,cyan,"ENERGY");
+        compact(ability_status,left+10*s,top+67*s,211*s,cyan);
         constexpr std::array threat{"HIDDEN","SUSPICIOUS","DETECTED","PURSUED"};
         text(threat[static_cast<unsigned>(detection)],left+10*s,top+85*s,small,
              detection==Detection::Hidden ? cyan:rose);
@@ -224,7 +225,7 @@ void draw_mobile(const TouchLayout &layout,TouchScreen screen,const TouchFrame &
             const char *hint=expedition.allowed(*action) ? action->label.data():"CLEARANCE REQUIRED";
             text(hint,cx-static_cast<float>(MeasureText(hint,small))*.5f,r.y+r.height-51*s,small,white);
         }
-        if (!notice.empty()) text(notice.data(),left,top+111*s,small,cyan);
+        if (!notice.empty()) compact(notice,left,top+111*s,std::max(0.f,right-left-151*s),cyan);
         if (tutorial.active) {
             const auto prompt=tutorial.prompt();
             panel({left,top+132*s,425*s,25*s});

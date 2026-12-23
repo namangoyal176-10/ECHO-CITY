@@ -70,6 +70,40 @@ TEST_CASE("district grid retains boundary walls without duplicating spanning col
     CHECK(walker.grounded);
 }
 
+TEST_CASE("Helix showcase enters and exits the expanded city through real door colliders") {
+    Fixture fixture(false,true);
+    const auto &city=fixture.city;
+    std::vector<Bounds> solids=city.solids;
+    for (const auto &door:city.doors) solids.push_back(door.motion.collider());
+    CharacterBody raven{{34,-.01f,30.8f}};
+    const auto main=select_action(city.actions,{},raven.feet,3.14159265f,solids);
+    REQUIRE(main);
+    CHECK(city.actions[*main].label=="Main entrance");
+    auto entrance=city.doors[city.actions[*main].target].motion;
+    REQUIRE(entrance.toggle(raven.feet));
+    for (int tick=0;tick<40;++tick) entrance.step(1.f/60,raven.feet);
+    REQUIRE(entrance.opening==1.f);
+    const auto entrance_index=city.solids.size()+city.actions[*main].target;
+    solids[entrance_index]=entrance.collider();
+    REQUIRE(walk(raven,{34,ground_level,34.0f},solids));
+    CHECK(locate_interior(raven.feet).indoors);
+    REQUIRE(walk(raven,{34,ground_level,48.9f},solids));
+    const auto rear=select_action(city.actions,{},raven.feet,3.14159265f,solids);
+    REQUIRE(rear);
+    REQUIRE(city.actions[*rear].label=="Emergency exit");
+    auto exit=city.doors[city.actions[*rear].target].motion;
+    REQUIRE(exit.toggle(raven.feet));
+    for (int tick=0;tick<40;++tick) exit.step(1.f/60,raven.feet);
+    REQUIRE(exit.opening==1.f);
+    solids[city.solids.size()+city.actions[*rear].target]=exit.collider();
+    REQUIRE(walk(raven,{34,-.01f,51.6f},solids));
+    CHECK_FALSE(locate_interior(raven.feet).indoors);
+    REQUIRE(walk(raven,{34,ground_level,47.2f},solids));
+    REQUIRE(walk(raven,{34,ground_level,33.1f},solids));
+    REQUIRE(walk(raven,{34,-.01f,30.8f},solids));
+    CHECK_FALSE(locate_interior(raven.feet).indoors);
+}
+
 TEST_CASE("metro descent, tunnel and staircase exit are physically traversable") {
     Fixture world;
     auto solid=world.city.solids;

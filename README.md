@@ -41,6 +41,9 @@ Step 7F reworks the Meridian Gate street and Helix lobby, and adds Raven and
 robot models with CC0 source assets. The [showcase guide](docs/ECHO_CITY_STEP_7F.md)
 includes direct-start commands, the art direction and verification notes.
 
+See the [Helix repair and engine evaluation](docs/ECHO_CITY_ENGINE_EVALUATION.md)
+for exit and checkpoint testing, renderer findings and the separate Godot comparison.
+
 ## Launch ECHO CITY on macOS
 
 Run these commands from the repository root in the macOS Terminal app.

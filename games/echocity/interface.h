@@ -11,10 +11,11 @@
 
 namespace echo {
 
-enum class MenuItem { Resume, Quit };
+enum class MenuItem { Resume, Recover, Quit };
 struct PauseLayout {
     Rectangle panel;
     Rectangle resume;
+    Rectangle recover;
     Rectangle quit;
 };
 

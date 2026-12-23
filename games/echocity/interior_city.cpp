@@ -43,7 +43,7 @@ public:
                     front_wall(center+1.42f,right,y,z,accent);
                     box({center,y+2.92f,z},{2.84f,.48f,.30f},{graphite},true);
                     door({center,y+1.15f,z},2.78f,false,
-                         z==front ? "Main entrance":"Emergency exit");
+                         z==front ? "Main entrance":"Emergency exit",false,false,true);
                     box({center,y+2.53f,z},{3.08f,.105f,.40f},{accent,{},.92f});
                     const float outside=z==front ? -.72f:.72f;
                     box({center,y+2.82f,z+outside},{3.55f,.20f,1.45f},{graphite});
@@ -190,11 +190,11 @@ private:
         box({x,y+.46f,(f+b)*.5f},{.2f,.92f,b-f},{concrete},true);
     }
 
-    void door(Vec3 at,float width,bool along_z,std::string_view name,bool locked=false,bool nexus=false) {
+    void door(Vec3 at,float width,bool along_z,std::string_view name,bool locked=false,bool nexus=false,bool automatic=false) {
         const Vec3 size=along_z ? Vec3{.24f,2.26f,width}:Vec3{width,2.26f,.24f};
         const auto model=box(at,size,{{86,124,143},art_.industrial_facade,.31f});
         const auto index=city_.doors.size();
-        city_.doors.push_back({Door{Bounds{at-size*.5f,at+size*.5f}},model});
+        city_.doors.push_back({Door{.closed={at-size*.5f,at+size*.5f},.automatic=automatic},model});
         attach_action(city_,{Use::Door,at,name,{},index,0,locked,nexus});
     }
 

@@ -255,7 +255,7 @@ unsigned draw_echo_markers(const EchoVision &vision,const SecurityCrew &crew,con
 }
 
 void draw_echo_hud(const EchoVision &vision,const SecurityCrew &crew,const Expedition &expedition,
-                   const lam::three::PerspectiveView &view,const OperatorState &player,float energy_cost,std::string_view notice) {
+                   const lam::three::PerspectiveView &view,const OperatorState &player,float energy_cost,std::string_view ability) {
     const int width=GetScreenWidth(),height=GetScreenHeight(),x=17,y=height-172;
     DrawRectangle(x,y,228,52,panel);
     DrawRectangleLines(x,y,228,52,Fade(cyan,.62f));
@@ -266,12 +266,13 @@ void draw_echo_hud(const EchoVision &vision,const SecurityCrew &crew,const Exped
     DrawText(TextFormat("ECHO VISION / %s",status),x+44,y+8,13,cyan);
     DrawRectangle(x+44,y+28,159,4,Fade(grey,.23f));
     DrawRectangle(x+44,y+28,static_cast<int>(159*std::clamp(player.energy/100.f,0.f,1.f)),4,cyan);
-    DrawText(TextFormat("ENERGY %.0f%%",player.energy),x+44,y+36,10,grey);
-    if (!notice.empty()) DrawText(notice.data(),x,y-16,12,gold);
+    BeginScissorMode(x+43,y+35,179,14);
+    DrawText(ability.data(),x+44,y+36,10,grey);
+    EndScissorMode();
     if (!vision.active()) return;
 
     const unsigned enemies=draw_echo_markers(vision,crew,expedition,view,140,height-70);
-    DrawText(TextFormat("%u HOSTILES LOCATED",enemies),x+111,y+36,10,red);
+    DrawText(TextFormat("%u HOSTILES",enemies),x+91,y-15,11,red);
     const int margin=14,bracket=45;
     const auto frame=Fade(cyan,.33f*vision.opacity());
     for (int side:{-1,1}) {

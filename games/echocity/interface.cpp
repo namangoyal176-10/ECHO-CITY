@@ -1,5 +1,6 @@
 #include "interface.h"
 #include "journal.h"
+#include "hud_layout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,17 @@ void framed(Rectangle box) {
     DrawRectangleRec(box, ink);
     DrawRectangleLinesEx(box, 1, seam);
     DrawRectangleRec({box.x, box.y, 3, box.height}, cyan);
+}
+
+void center_caption(HudLane lane,int top,const char *value,int font,Color color,int height) {
+    if (lane.width<24) return;
+    const int full=MeasureText(value,font);
+    const int box=std::min(lane.width,full+20);
+    const int x=lane.left+(lane.width-box)/2;
+    DrawRectangle(x,top,box,height,ink);
+    BeginScissorMode(x+8,top,box-16,height);
+    DrawText(value,x+std::max(8,(box-full)/2),top+(height-font)/2,font,color);
+    EndScissorMode();
 }
 
 void gauge(int x, int y, int width, const char *name, float value, Color accent) {
@@ -38,7 +50,7 @@ void button(Rectangle box, const char *label, bool selected) {
 PauseLayout pause_layout(int width, int height) {
     const float w = std::min(356.f, static_cast<float>(width) - 24.f);
     const float x = (static_cast<float>(width)-w)*.5f, y = (static_cast<float>(height)-293.f)*.5f;
-    return {{x,y,w,293}, {x+20,y+78,w-40,40}, {x+20,y+128,w-40,40}};
+    return {{x,y,w,338}, {x+20,y+73,w-40,39}, {x+20,y+119,w-40,39}, {x+20,y+165,w-40,39}};
 }
 
 void draw_interface(const OperatorState &state, const lam::three::CharacterBody &body,
@@ -47,9 +59,10 @@ void draw_interface(const OperatorState &state, const lam::three::CharacterBody 
                     float sensitivity,MenuItem selected) {
     const int width = GetScreenWidth(), height = GetScreenHeight();
     const auto first_person = camera == lam::three::ViewMode::FirstPerson;
-    framed({20,20,244,56});
-    DrawText("ECHO CITY", 33, 27, 25, text);
-    DrawText("THE SILENT APOCALYPSE", 34, 54, 12, muted_text);
+    const float brand=width<900 ? 146.f:224.f;
+    framed({20,20,brand,56});
+    DrawText("ECHO CITY",33,27,width<900 ? 20:25,text);
+    if (width>=900) DrawText("THE SILENT APOCALYPSE",34,54,12,muted_text);
 
     if (width >= 440) {
         framed({static_cast<float>(width-156),20,136,56});
@@ -60,13 +73,6 @@ void draw_interface(const OperatorState &state, const lam::three::CharacterBody 
     framed({20,static_cast<float>(height-113),242,93});
     gauge(34,height-101,212,"RAVEN  /  HEALTH",state.health,coral);
     gauge(34,height-67,212,"SUIT ENERGY",state.energy,cyan);
-    if (width >= 760) {
-        constexpr char controls[] = "WASD Move   SHIFT Sprint   SPACE Jump   C Crouch   Q Echo   V View   ESC Menu";
-        const int box_width = MeasureText(controls, 12)+28;
-        framed({static_cast<float>(width-box_width-20),static_cast<float>(height-53),
-                static_cast<float>(box_width),33});
-        DrawText(controls,width-box_width-6,height-42,12,muted_text);
-    }
 
     if (first_person && !paused) {
         DrawLine(width/2-6,height/2,width/2-2,height/2,cyan);
@@ -75,8 +81,8 @@ void draw_interface(const OperatorState &state, const lam::three::CharacterBody 
         DrawLine(width/2,height/2+2,width/2,height/2+6,cyan);
     }
     if (debug) {
-        framed({20,88,320,111});
-        DrawText(TextFormat("XYZ  %.2f / %.2f / %.2f",body.feet.x,body.feet.y,body.feet.z),34,103,14,text);
+        framed({20,88,244,101});
+        DrawText(TextFormat("XYZ  %.2f / %.2f / %.2f",body.feet.x,body.feet.y,body.feet.z),34,100,14,text);
         DrawText(TextFormat("%s  |  %llu ticks",body.grounded ? "Grounded" : "Airborne",ticks),34,124,14,text);
         DrawText(TextFormat("%zu drawn  %zu culled  %zu tris",stats.meshes,stats.culled,stats.triangles),34,145,14,text);
         DrawText(TextFormat("%s  |  Mouse look %.0f%%",quality_name(quality).data(),sensitivity*100.f),
@@ -90,15 +96,17 @@ void draw_interface(const OperatorState &state, const lam::three::CharacterBody 
     framed(layout.panel);
     DrawText("PAUSED",x+20,y+22,30,text);
     button(layout.resume,"Resume",selected == MenuItem::Resume);
+    button(layout.recover,"Return to checkpoint",selected == MenuItem::Recover);
     button(layout.quit,"Quit to desktop",selected == MenuItem::Quit);
     DrawText(TextFormat("F2  %s   M  %s   R  Rain",quality_name(quality).data(),audio.muted ? "Muted":"Sound on"),
-             x+20,y+186,13,muted_text);
+             x+20,y+224,13,muted_text);
     DrawText(TextFormat("1 Master %d   2 Music %d   3 Effects %d",
              static_cast<int>(audio.master*100.f+.5f),static_cast<int>(audio.music*100.f+.5f),
-             static_cast<int>(audio.effects*100.f+.5f)),x+20,y+208,13,muted_text);
+             static_cast<int>(audio.effects*100.f+.5f)),x+20,y+246,13,muted_text);
     const char *selected_bus=bus==AudioBus::Master ? "Master" : bus==AudioBus::Music ? "Music":"Effects";
-    DrawText(TextFormat("[ / ]  Adjust %s volume",selected_bus),x+20,y+230,13,cyan);
-    DrawText(TextFormat("- / =  Mouse sensitivity  %.0f%%",sensitivity*100.f),x+20,y+253,13,muted_text);
+    DrawText(TextFormat("[ / ]  Adjust %s volume",selected_bus),x+20,y+268,13,cyan);
+    DrawText(TextFormat("- / =  Mouse sensitivity  %.0f%%",sensitivity*100.f),x+20,y+290,13,muted_text);
+    DrawText("WASD Move   E Use   V View   Q Echo",x+20,y+312,12,muted_text);
 }
 
 
@@ -113,9 +121,7 @@ void draw_exploration(const City &city,const Exploration &exploration,const Expe
     const char *location=place.building>=0 ?
         TextFormat("%s    %s  /  %s",direction.data(),name.data(),floors[static_cast<std::size_t>(place.floor+1)]) :
         TextFormat("%s    %s",direction.data(),name.data());
-    const int text_width=MeasureText(location,16);
-    DrawRectangle((width-text_width)/2-12,17,text_width+24,28,ink);
-    DrawText(location,(width-text_width)/2,24,16,cyan);
+    center_caption(desktop_center_lane(width),17,location,16,cyan,28);
     constexpr Color trail{77,119,142,255}, mass{49,66,87,255}, target{221,174,100,255};
     const bool underground=audio_zone(feet)==Zone::Metro;
     const float size=expanded ? static_cast<float>(std::min(width-36,height-110)):148.f;
@@ -238,28 +244,25 @@ void draw_mission(const City &city,const Expedition &expedition,const Exploratio
     const auto title=city.practice ? "PRACTICE RANGE":journal_title(expedition.tracked).data();
     const char *instruction=objective.point ? TextFormat("%s  /  %.0f m",objective.instruction.data(),
         objective_distance(feet,navigation_point(feet,*objective.point))):objective.instruction.data();
-    const int mission_width=std::min(width-20,std::max(MeasureText(title,15),MeasureText(instruction,13))+28);
-    const int objective_left=(width-mission_width)/2;
-    DrawRectangle(objective_left,48,mission_width,48,ink);
-    DrawText(title,objective_left+12,54,15,cyan);
-    BeginScissorMode(objective_left+9,75,mission_width-18,19);
-    DrawText(instruction,objective_left+12,75,13,text);
-    EndScissorMode();
+    const auto lane=desktop_center_lane(width);
+    if (lane.width>=24) {
+        DrawRectangle(lane.left,48,lane.width,48,ink);
+        BeginScissorMode(lane.left+8,48,lane.width-16,48);
+        DrawText(title,lane.left+10,54,15,cyan);
+        DrawText(instruction,lane.left+10,75,13,text);
+        EndScissorMode();
+    }
+    // Bottom prompts reserve the full health/energy column at all desktop widths.
+    const HudLane interaction{274,std::max(0,width-300)};
     if (action) {
         const bool locked=!expedition.allowed(*action);
         const bool cabin=action->kind!=Use::RideLift || std::abs(feet.y-action->point.y+1.24f)<.37f;
         if (cabin) {
             const char *hint=TextFormat("[E]  %s%s",action->label.data(),locked ? " / clearance needed":"");
-            const int w=MeasureText(hint,15);
-            DrawRectangle((width-w)/2-10,height-106,w+20,26,ink);
-            DrawText(hint,(width-w)/2,height-101,15,locked ? coral:cyan);
+            center_caption(interaction,height-107,hint,15,locked ? coral:cyan,26);
         }
     }
-    if (!notice.empty()) {
-        const int w=MeasureText(notice.data(),14);
-        DrawRectangle((width-w)/2-10,height-145,w+20,24,ink);
-        DrawText(notice.data(),(width-w)/2,height-140,14,text);
-    }
+    if (!notice.empty()) center_caption(interaction,height-145,notice.data(),14,text,24);
     if (!inventory) return;
     const float x=static_cast<float>(width)*.5f-142.f;
     const float y=static_cast<float>(height)*.5f-78.f;
@@ -292,11 +295,13 @@ void draw_security(Detection alert,float flash,bool debug,std::size_t active) {
         DrawRectangleLinesEx({2,2,static_cast<float>(width)-4.f,static_cast<float>(height)-4.f},8,{255,54,77,alpha});
     }
     const auto index=static_cast<unsigned>(alert);
-    const int x=width/2-82;
+    const auto lane=desktop_center_lane(width);
+    if (lane.width<164) return;
+    const int x=lane.left+(lane.width-164)/2;
     DrawRectangle(x,124,164,25,ink);
     for (unsigned i=0;i<=index;++i) DrawRectangle(x+8+static_cast<int>(i)*7,131,4,11,colors[index]);
     DrawText(names[index],x+43,130,14,colors[index]);
-    if (debug) DrawText(TextFormat("Active security units: %u",static_cast<unsigned>(active)),x,154,12,text);
+    if (debug) DrawText(TextFormat("Active units: %u",static_cast<unsigned>(active)),x,154,12,text);
 }
 
 void draw_weather(double time,Quality quality,Weather weather) {

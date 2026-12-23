@@ -1,4 +1,5 @@
 #include "gameplay.h"
+#include "hud_layout.h"
 
 #include <array>
 #include <cmath>
@@ -12,6 +13,27 @@ using namespace lam::three;
 constexpr std::array flat{Bounds{{-100, -2, -100}, {100, 0, 100}}};
 constexpr float tick = 1.f/60.f;
 constexpr CharacterSettings settings{.gravity = 22, .jump_speed = 7.8f, .acceleration = 25, .braking = 31};
+
+TEST_CASE("Desktop mission captions keep clear of both HUD side columns") {
+    for (int viewport:{640,760,900,1280,1920}) {
+        const auto lane=desktop_center_lane(viewport);
+        CHECK(lane.left>=262);
+        CHECK(lane.left+lane.width<=viewport-168);
+        CHECK(lane.width>=164);
+    }
+}
+
+TEST_CASE("A camera beside a doorway can retreat from contact padding") {
+    const std::array jamb{Bounds{{.07f,0.f,-.26f},{.45f,3.f,.26f}}};
+    CameraRig rig{.yaw=1.5707963f,.adaptive_shoulder=false};
+    CameraFollow follow;
+    const auto into=follow_camera(rig,{},1.6f,jamb,follow,.016f);
+    CHECK(into.eye.x<.08f);
+    rig.yaw=-1.5707963f;
+    follow={};
+    const auto away=follow_camera(rig,{},1.6f,jamb,follow,.016f);
+    CHECK(away.eye.x< -3.f);
+}
 
 TEST_CASE("movement accelerates and brakes while the wall sweep stays solid") {
     constexpr std::array solids{flat[0], Bounds{{-2,0,-2},{2,4,-1.90f}}};

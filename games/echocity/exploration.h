@@ -135,6 +135,8 @@ struct Door {
     Bounds closed;
     float opening = 0;
     bool open = false;
+    bool automatic = false;
+    void update_approach(Vec3 feet);
     Bounds collider() const;
     bool near(Vec3 feet) const;
     bool toggle(Vec3 feet);
