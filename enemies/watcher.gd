@@ -51,6 +51,9 @@ var protected_hull:=false
 var hit_flash:=0.
 var hit_volume:Area3D
 var vehicle_contact:AnimatableBody3D
+var contact_capsule:CapsuleShape3D
+var nearby_actor:=Vector3.INF
+const ACTOR_LAYER:=32
 var origin:Vector3
 var patrol_time := 0.0
 var disrupted := 0.0
@@ -145,13 +148,13 @@ func _ready() -> void:
 	add_child(hit_volume)
 	vehicle_contact=AnimatableBody3D.new()
 	vehicle_contact.sync_to_physics=false
-	vehicle_contact.collision_layer=16
+	vehicle_contact.collision_layer=16 | ACTOR_LAYER
 	vehicle_contact.collision_mask=0
 	var traffic_shape:=CollisionShape3D.new()
-	var traffic_capsule:=CapsuleShape3D.new()
-	traffic_capsule.radius=.42 if ground else .40
-	traffic_capsule.height=1.45 if ground else .92
-	traffic_shape.shape=traffic_capsule
+	contact_capsule=CapsuleShape3D.new()
+	contact_capsule.radius=.42 if ground else .40
+	contact_capsule.height=1.45 if ground else .92
+	traffic_shape.shape=contact_capsule
 	traffic_shape.position.y=.76 if ground else 0.
 	vehicle_contact.add_child(traffic_shape)
 	add_child(vehicle_contact)
@@ -326,6 +329,7 @@ func perceive(target:Vector3,stealth:float) -> void:
 
 func step(dt:float,target:Vector3,stealth:=0.) -> void:
 	if defeated: return
+	nearby_actor=target
 	hit_flash=maxf(0.,hit_flash-dt)
 	release_left=maxf(0.,release_left-dt)
 	patrol_time+=dt
@@ -417,8 +421,18 @@ func turn_toward(at:Vector3,dt:float) -> void:
 	if Vector2(offset.x,offset.z).length_squared()>.015:
 		rotation.y=lerp_angle(rotation.y,atan2(-offset.x,-offset.z),1.-exp(-8.0*dt))
 
+func obstructed(from:Vector3,to:Vector3) -> bool:
+	var ray:=PhysicsRayQueryParameters3D.create(from,to,1 | 8 | ACTOR_LAYER,[vehicle_contact.get_rid()])
+	ray.hit_from_inside=true
+	return not get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
 func safe_step(candidate:Vector3)->bool:
 	var offset:=candidate-global_position
+	if nearby_actor.is_finite() and absf(eye().y-nearby_actor.y)<1.17:
+		var next:=Vector2(candidate.x-nearby_actor.x,candidate.z-nearby_actor.z).length_squared()
+		var separation:=contact_capsule.radius+.48
+		var previous:=horizontal_distance(nearby_actor)
+		if next<separation*separation and next<previous*previous: return false
 	if not ground:
 		var space:=get_world_3d().direct_space_state
 		clearance.transform=Transform3D(Basis.IDENTITY,global_position)
@@ -427,7 +441,7 @@ func safe_step(candidate:Vector3)->bool:
 	var side:=Vector3(-offset.z,0,offset.x).normalized()*(.33 if ground else .40)
 	var from:=global_position+Vector3.UP*(.45 if ground else 0.)
 	var to:=from+offset
-	return clear_line(from,to) and clear_line(from+side,to+side) and clear_line(from-side,to-side)
+	return not (obstructed(from,to) or obstructed(from+side,to+side) or obstructed(from-side,to-side))
 
 func navigate_to(goal:Vector3,speed:float,dt:float)->bool:
 	if (horizontal_distance(goal) if ground else global_position.distance_to(goal))<.16: return false
@@ -454,13 +468,13 @@ func navigate_to(goal:Vector3,speed:float,dt:float)->bool:
 		blocked_time=0.
 		return true
 	blocked_time+=dt
-	if not ground:
-		var delta:=candidate-global_position
-		for angle in [-.68,.68,-1.35,1.35]:
-			var alternate:=global_position+delta.rotated(Vector3.UP,angle)
-			if safe_step(alternate):
-				global_position=alternate
-				return true
+	var delta:=candidate-global_position
+	for angle in [.68*flank_side,-.68*flank_side,1.35*flank_side,-1.35*flank_side]:
+		var alternate:=global_position+delta.rotated(Vector3.UP,angle)
+		if not pursuit_limits.has_point(Vector2(alternate.x,alternate.z)): continue
+		if safe_step(alternate):
+			global_position=alternate
+			return true
 	if blocked_time>.68:
 		nav_elapsed=0.
 		if state in [State.PATROL,State.RETURN]:
@@ -492,12 +506,12 @@ func animate(moved:bool,dt:float) -> void:
 				aim_marker.scale=Vector3(1.,line.length(),1.)
 	if release_left>0.: play_clip("Attack")
 	elif charging: play_clip("Charging" if not ground else "Charge")
-	elif hit_flash>.06: play_clip("Hit")
+	elif hit_flash>.06 and animator.has_animation("Hit"): play_clip("Hit")
 	elif not ground: play_clip("Idle")
 	else: play_clip(("Run" if alert else "Walk") if moved else "Idle")
 	if not ground:
 		shell.position.y=lerpf(shell.position.y,sin(patrol_time*3.3)*.11,dt*5.)
-		var pitch_goal:=.092 if moved else -.075 if charging else 0.
+		var pitch_goal:=-.12 if hit_flash>.06 else .092 if moved else -.075 if charging else 0.
 		shell.rotation.x=lerpf(shell.rotation.x,pitch_goal,1.-exp(-dt*9.))
 	shell.rotation.z=lerpf(shell.rotation.z,.11*sin(patrol_time*7.0) if moved and not ground else -.12 if hit_flash>0. else 0.,dt*9.)
 	if scan_mesh!=null:

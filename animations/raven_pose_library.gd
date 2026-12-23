@@ -18,16 +18,16 @@ static func install(player:AnimationPlayer,skeleton:Skeleton3D=null,adapt_axes:=
 		reference.free()
 	var clips := AnimationLibrary.new()
 	var walk := player.get_animation("walk")
-	for name in ["idle","crouch","airborne","land","dodge","hit","aim","hold","fire","reload","turn","pickup","slide","climb","vault","cloak"]:
+	for name in ["idle","crouch","airborne","land","dodge","hit","aim","hold","fire","reload","turn","pickup","slide","climb","vault","cloak","melee"]:
 		var pose := Animation.new()
-		pose.length=2.5 if name=="idle" else 1.0
+		pose.length=2.5 if name=="idle" else .38 if name=="melee" else 1.0
 		pose.loop_mode=Animation.LOOP_LINEAR
 		for source in range(walk.get_track_count()):
 			var type := walk.track_get_type(source)
 			if type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_POSITION_3D: continue
 			var dst := pose.add_track(type)
 			pose.track_set_path(dst,walk.track_get_path(source))
-			var samples:Dictionary={"idle":.14,"crouch":.08,"airborne":.34,"land":.29,"dodge":.41,"hit":.20,"aim":.14,"hold":.14,"fire":.14,"reload":.14,"turn":.05,"pickup":.14,"slide":.41,"climb":.34,"vault":.29,"cloak":.14}
+			var samples:Dictionary={"idle":.14,"crouch":.08,"airborne":.34,"land":.29,"dodge":.41,"hit":.20,"aim":.14,"hold":.14,"fire":.14,"reload":.14,"turn":.05,"pickup":.14,"slide":.41,"climb":.34,"vault":.29,"cloak":.14,"melee":.14}
 			var time:float=samples[name]
 			if type == Animation.TYPE_ROTATION_3D:
 				var rotation := walk.rotation_track_interpolate(source,time)
@@ -38,6 +38,11 @@ static func install(player:AnimationPlayer,skeleton:Skeleton3D=null,adapt_axes:=
 				if name in ["aim","hold","fire","reload","pickup"] and bone=="RightForeArm":
 					rotation*=Quaternion(axes*Vector3.UP,-.48)
 				pose.rotation_track_insert_key(dst,0.,rotation)
+				if name=="melee" and bone in ["RightArm","RightForeArm","Spine"]:
+					var swing:float=.86 if bone=="RightArm" else .54 if bone=="RightForeArm" else .26
+					pose.rotation_track_insert_key(dst,.10,rotation*Quaternion(axes*Vector3.UP,-swing*.55))
+					pose.rotation_track_insert_key(dst,.19,rotation*Quaternion(axes*Vector3.UP,swing))
+					pose.rotation_track_insert_key(dst,.30,rotation*Quaternion(axes*Vector3.UP,swing*.18))
 				if name=="cloak" and bone in ["LeftForeArm","LeftArm"]:
 					pose.rotation_track_insert_key(dst,.20,rotation*Quaternion(axes*Vector3.RIGHT,.37))
 					pose.rotation_track_insert_key(dst,.48,rotation*Quaternion(axes*Vector3.RIGHT,.24))

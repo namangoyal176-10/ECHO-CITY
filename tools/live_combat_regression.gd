@@ -122,7 +122,7 @@ func boss_trial() -> void:
 	expect(is_instance_valid(boss),"Guardian scenario available")
 	if boss==null: return
 	world.set_option(&"Difficulty",2.)
-	expect(boss.maximum_health>boss.MAX_HEALTH and world.difficulty==2,"Hard changes boss integrity and scheduling")
+	expect(boss.maximum_health==boss.MAX_HEALTH and boss.difficulty==2 and world.difficulty==2,"Hard changes boss scheduling without increasing integrity")
 	world.set_option(&"Difficulty",1.)
 	place_target(Vector3(0,.05,.70))
 	await ticks(7)

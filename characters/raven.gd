@@ -29,6 +29,12 @@ var dodge_recovery:=0.
 var landing_pose:=0.
 var reaction:=0.
 var weapon_pose:=0.
+var ready_left:=0.
+var melee_pose:=0.
+var draw_pose:=0.
+var trigger_hand:TwoBoneIK3D
+var trigger_target:Node3D
+var trigger_pole:Node3D
 var reloading:=false
 var last_yaw:=0.
 var dodge_heading:=Vector3.ZERO
@@ -73,7 +79,7 @@ var touch_vector := Vector2.ZERO
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | 32
 	floor_snap_length = 0.23
 	capsule = CapsuleShape3D.new()
 	capsule.height = 1.84
@@ -99,7 +105,7 @@ func _ready() -> void:
 	hand.add_child(weapon_socket)
 	weapon_socket.top_level=true
 	skeleton.skeleton_updated.connect(update_weapon_mount)
-	install_support_hand(skeleton)
+	install_hands(skeleton)
 	animator.play("stance/idle")
 	pivot = Node3D.new()
 	pivot.position.y = 1.52
@@ -120,26 +126,35 @@ func _ready() -> void:
 	boom.add_child(view)
 	view.current = true
 
-func install_support_hand(skeleton: Skeleton3D) -> void:
+func install_hands(skeleton:Skeleton3D) -> void:
+	trigger_target=Node3D.new()
+	trigger_pole=Node3D.new()
+	add_child(trigger_target)
+	add_child(trigger_pole)
+	trigger_hand=hand_ik(skeleton,"Right",trigger_target,trigger_pole)
 	support_target=Node3D.new()
 	support_pole=Node3D.new()
 	add_child(support_target)
 	add_child(support_pole)
-	support_hand=TwoBoneIK3D.new()
-	support_hand.influence=0.
-	support_hand.mutable_bone_axes=false
-	skeleton.add_child(support_hand)
-	support_hand.setting_count=1
-	support_hand.set_root_bone_name(0,"LeftArm")
-	support_hand.set_middle_bone_name(0,"LeftForeArm")
-	support_hand.set_end_bone_name(0,"LeftHand")
-	support_hand.set_target_node(0,support_hand.get_path_to(support_target))
-	support_hand.set_pole_node(0,support_hand.get_path_to(support_pole))
+	support_hand=hand_ik(skeleton,"Left",support_target,support_pole)
+
+func hand_ik(skeleton:Skeleton3D,side:String,target:Node3D,pole:Node3D) -> TwoBoneIK3D:
+	var ik:=TwoBoneIK3D.new()
+	ik.influence=0.
+	ik.mutable_bone_axes=false
+	skeleton.add_child(ik)
+	ik.setting_count=1
+	ik.set_root_bone_name(0,side+"Arm")
+	ik.set_middle_bone_name(0,side+"ForeArm")
+	ik.set_end_bone_name(0,side+"Hand")
+	ik.set_target_node(0,ik.get_path_to(target))
+	ik.set_pole_node(0,ik.get_path_to(pole))
+	return ik
 
 func update_weapon_mount() -> void:
 	if not is_inside_tree() or not hand.is_inside_tree(): return
 	var heading:=suit.global_basis.orthonormalized().z
-	if aiming: heading=Vector3.FORWARD.rotated(Vector3.RIGHT,pitch).rotated(Vector3.UP,yaw)
+	if aiming or ready_left>0.: heading=Vector3.FORWARD.rotated(Vector3.RIGHT,pitch).rotated(Vector3.UP,yaw)
 	var hold:=Basis.looking_at(heading)
 	if reloading:
 		hold=hold.rotated(hold.x,-.31 if weapon_slot==1 else -.53)
@@ -201,7 +216,7 @@ func can_stand() -> bool:
 func _input(event: InputEvent) -> void:
 	if automated:
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if not mobile_control and event is InputEventMouseMotion and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or DisplayServer.get_name()=="headless"):
 		look(event.relative)
 	elif not mobile_control and event is InputEventScreenTouch:
 		if event.pressed and hud_touch!=null and hud_touch.blocks_touch(event.position): return
@@ -284,6 +299,9 @@ func _physics_process(dt: float) -> void:
 		command = (keyboard + touch_vector).limit_length()
 		sprint = Input.is_action_pressed("sprint") or touch_sprint or (not mobile_control and touch_vector.length() > 0.92)
 		walk_only=Input.is_action_pressed("walk")
+	ready_left=maxf(0.,ready_left-dt)
+	melee_pose=maxf(0.,melee_pose-dt)
+	draw_pose=maxf(0.,draw_pose-dt)
 	var wants_crouch := touch_crouch or (not automated and Input.is_action_pressed("crouch"))
 	slide_left=maxf(0.,slide_left-dt)
 	if slide_enabled and wants_crouch and not crouching and sprint and is_on_floor():
@@ -335,7 +353,7 @@ func _physics_process(dt: float) -> void:
 		landed.emit()
 		landing_pose=.19
 	var horizontal := Vector2(velocity.x, velocity.z).length()
-	if aiming:
+	if aiming or ready_left>0. or (armed and horizontal<.26):
 		suit.rotation.y=lerp_angle(suit.rotation.y,yaw+PI,1.0-exp(-16.0*dt))
 	elif direction.length_squared()>.01 and horizontal>.10:
 		var heading := atan2(direction.x,direction.z)
@@ -351,13 +369,15 @@ func _physics_process(dt: float) -> void:
 	elif dodge_left>0: clip="stance/dodge"
 	elif reaction>0: clip="stance/hit"
 	elif landing_pose>0 and is_on_floor(): clip="stance/land"
-	elif pickup_pose>0. and is_on_floor():
+	elif melee_pose>0. and is_on_floor():
+		clip="stance/melee"
+	elif (pickup_pose>0. or draw_pose>0.) and is_on_floor():
 		clip="stance/pickup"
 	elif activation_left>0. and horizontal<.28 and is_on_floor():
 		clip="stance/cloak"
 	elif armed and not crouching and is_on_floor() and horizontal>=.26:
 		if reloading: clip="stance/reload_walk"
-		elif aiming: clip="stance/aim_walk"
+		elif aiming or ready_left>0.: clip="stance/aim_walk"
 	elif armed and horizontal<.26 and is_on_floor():
 		clip="stance/reload" if reloading else "stance/fire" if weapon_pose>.32 else "stance/aim" if aiming else "stance/hold"
 	if animator.current_animation!=clip:
@@ -398,6 +418,13 @@ func _physics_process(dt: float) -> void:
 	update_weapon_mount()
 	support_target.global_position=weapon_socket.to_global(SUPPORT_GRIPS[weapon_slot])
 	support_pole.global_position=suit.to_global(Vector3(.75,.82,.28))
-	var brace:=armed and aiming and not reloading and pickup_pose<=0. and dodge_left<=0. and slide_left<=0. and reaction<=0.
-	support_hand.influence=move_toward(support_hand.influence,1. if brace else 0.,dt*8.)
+	var ready:=aiming or ready_left>0.
+	var usable:=armed and not reloading and melee_pose<=0. and pickup_pose<=0. and draw_pose<=0. and dodge_left<=0. and slide_left<=0. and reaction<=0.
+	var aiming_frame:=Basis(Vector3.UP,yaw)
+	var carry_height:=1.16 if operative==OPERATIVES.NOVA else 1.26
+	var hand_height:=.88 if crouching else carry_height
+	trigger_target.global_position=global_position+aiming_frame*Vector3(.23,hand_height-(.20 if not ready else 0.),-.31 if ready else -.24)
+	trigger_pole.global_position=global_position+aiming_frame*Vector3(.70,hand_height-.32,.10)
+	trigger_hand.influence=move_toward(trigger_hand.influence,1. if usable and (ready or horizontal<2.8) else 0.,dt*10.)
+	support_hand.influence=move_toward(support_hand.influence,1. if usable and ready and weapon_slot!=1 else 0.,dt*9.)
 	suit.rotation.z=lerpf(suit.rotation.z,-.16 if dodge_left>0 else 0.,1.-exp(-14.*dt))

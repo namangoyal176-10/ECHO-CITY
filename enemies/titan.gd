@@ -27,6 +27,7 @@ func _ready() -> void:
 	capsule.radius=.73
 	capsule.height=1.86
 	collider.position.y=.93
+	contact_capsule.radius=.57
 	barrier=MeshInstance3D.new()
 	var plate:=SphereMesh.new()
 	plate.radius=.80

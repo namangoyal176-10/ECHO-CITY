@@ -5,6 +5,7 @@ const TOUCH=preload("res://mobile/touch_pad.gd")
 const MOBILE=preload("res://mobile/profile.gd")
 const CITY_MAP=preload("res://ui/city_map.gd")
 var city_map:Control
+var combat_feedback:Control
 
 signal action_requested(action: StringName)
 signal option_changed(option: StringName,value: float)
@@ -111,6 +112,10 @@ func _ready() -> void:
 	armory_stats.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(with_map_margin(armory_stats))
 	armory_stats.hide()
+	combat_feedback=preload("res://ui/combat_feedback.gd").new()
+	add_child(combat_feedback)
+	combat_feedback.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	combat_feedback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	crosshair=frame_label("+",27,Color("#dafcfc"))
 	crosshair.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	crosshair.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -129,7 +134,7 @@ func _ready() -> void:
 	prompt.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(prompt)
 	if not OS.has_feature("mobile"):
-		foot_help=frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  M MAP  ·  J TRACK  ·  H CELL  ·  F2 SETTINGS",13,Color("#cad7e2"))
+		foot_help=frame_label("WASD MOVE  ·  E USE  ·  Q PULSE  ·  F MELEE  ·  1–3 EQUIP  ·  RMB AIM  ·  LMB FIRE  ·  R RELOAD  ·  M MAP  ·  J TRACK  ·  H CELL  ·  F2 SETTINGS",13,Color("#cad7e2"))
 		drive_help=frame_label("W ACCELERATE   ·   S BRAKE / REVERSE   ·   A/D STEER   ·   SPACE HANDBRAKE   ·   E EXIT   ·   V VIEW   ·   R RECOVER   ·   M MAP",13,Color("#cad7e2"))
 		rows.add_child(foot_help)
 		rows.add_child(drive_help)
@@ -224,7 +229,7 @@ func refresh_mobile(armed:bool,nearby:bool,recovery:=false) -> void:
 	if OS.has_feature("mobile"):
 		safe=TOUCH.safe_view(size,Vector2(DisplayServer.window_get_size()),Rect2(DisplayServer.get_display_safe_area()))
 	var next:=&"map" if city_map.large else &"drive" if vehicle_mode else &"foot"
-	var key:=[safe,next,armed,nearby,mobile_pad.parkour,mobile_pad.shield,mobile_pad.scan,mobile_pad.cloak,confined,recovery]
+	var key:=[safe,next,armed,nearby,mobile_pad.parkour,mobile_pad.shield,mobile_pad.scan,mobile_pad.cloak,mobile_pad.cloak_shield,confined,recovery]
 	if touch_layout_key==key: return
 	if mobile_pad.mode!=next: mobile_pad.cancel()
 	touch_layout_key=key
@@ -246,6 +251,7 @@ func set_advanced(parkour:bool,_slide:bool,shield:bool,memory:=false,cloak:=fals
 	mobile_pad.parkour=parkour
 	mobile_pad.shield=shield or cloak
 	mobile_pad.cloak=cloak
+	mobile_pad.cloak_shield=cloak and shield
 	mobile_pad.scan=memory or parkour
 
 func blocks_touch(at:Vector2) -> bool:
@@ -317,6 +323,11 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 		slider.set_value_no_signal(values[name])
 		slider.value_changed.connect(func(value): option_changed.emit(name,value))
 		rows.add_child(slider)
+	var numbers:=CheckButton.new()
+	numbers.text="Show damage numbers"
+	numbers.set_pressed_no_signal(values.get(&"DamageNumbers",0.)>.5)
+	numbers.toggled.connect(func(on): option_changed.emit(&"DamageNumbers",float(on)))
+	rows.add_child(numbers)
 	var quality:=OptionButton.new()
 	for name in ["Low","Balanced","High"]: quality.add_item(name)
 	quality.select(int(values[&"Quality"]))

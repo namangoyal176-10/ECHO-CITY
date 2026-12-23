@@ -74,6 +74,10 @@ var sentinel:Node3D
 var blackout:=BLACKOUT.new()
 var aiming_toggle:=false
 var shooting:=false
+var fire_buffer:=0.
+var melee_windup:=0.
+var melee_cooldown:=0.
+const MELEE_REACH:=1.88
 var pulse_cooldown:=0.
 var combat_smoke:=false
 var streamer:Node3D
@@ -250,6 +254,7 @@ func _ready() -> void:
 	integrity=maximum_integrity()
 	choices={
 		&"Difficulty":difficulty,
+		&"DamageNumbers":float(config.get_value("Player","DamageNumbers",0.)),
 		&"Music":float(config.get_value("Audio","Music",.55)),
 		&"Ambience":float(config.get_value("Audio","Ambience",.58)),
 		&"Effects":float(config.get_value("Audio","Effects",.74)),
@@ -344,6 +349,7 @@ func _ready() -> void:
 	if practice or (campaign!=null and campaign.id==1):
 		guard.hide()
 		guard.process_mode=Node.PROCESS_MODE_DISABLED
+		guard.vehicle_contact.collision_layer=0
 	armory=ARMORY.new()
 	add_child(armory)
 	armory.attach(runner.weapon_socket)
@@ -362,6 +368,10 @@ func _ready() -> void:
 		audio.play_at(&"robot_hit",target.global_position)
 		if not target.defeated and target==current_boss():
 			hud.flash("Guardian · %d integrity" % target.health))
+	armory.damage_reported.connect(func(target,amount):
+		if choices.get(&"DamageNumbers",0.)>.5:
+			var point:Vector3=target.weakpoint() if target==current_boss() else target.eye()
+			hud.combat_feedback.number(point+Vector3.UP*.55,amount))
 	armory.armored.connect(func(target): hud.flash("Guardian core takes damage only while exposed" if target==current_boss() else target.armor_hint() if target.has_method("armor_hint") else "Armor locked · disrupt with Suit Pulse"))
 	armory.loaded.connect(func():
 		loaded_count+=1
@@ -421,7 +431,7 @@ func _ready() -> void:
 			memories=MEMORIES.new()
 			add_child(memories)
 			memories.install(self)
-		hud.set_advanced(runner.parkour_enabled,runner.slide_enabled,chapter_clearance>=8 or (campaign!=null and campaign.id>=9),memories!=null,runner.operative==OPERATIVES.NOVA)
+		hud.set_advanced(runner.parkour_enabled or free_roam or practice,runner.slide_enabled,chapter_clearance>=8 or (campaign!=null and campaign.id>=9),memories!=null,runner.operative==OPERATIVES.NOVA)
 	if mission.phase>=MISSION.Phase.DISRUPT: cache_visual.visible=false
 	if campaign!=null and campaign.id>0:
 		var briefing_topic:=CATALOG.level(campaign.id)
@@ -469,7 +479,9 @@ func set_option(option: StringName,value: float) -> void:
 		mobile_dirty=true
 		return
 	choices[option]=value
-	if option==&"Sensitivity":
+	if option==&"DamageNumbers":
+		config.set_value("Player",option,value)
+	elif option==&"Sensitivity":
 		runner.sensitivity=value
 	elif option==&"Quality":
 		apply_quality(int(value))
@@ -526,6 +538,7 @@ func request_action(action: StringName) -> void:
 		&"shield":
 			if runner.operative==OPERATIVES.NOVA: engage_cloak()
 			elif chapter!=null: chapter.shield()
+		&"guard_shield": if chapter!=null: chapter.shield()
 		&"dodge": runner.dodge_pending=true
 		&"jump": runner.request_jump()
 		&"crouch": runner.touch_crouch=not runner.touch_crouch
@@ -534,6 +547,7 @@ func request_action(action: StringName) -> void:
 		&"settings": toggle_settings()
 		&"aim": aiming_toggle=not aiming_toggle
 		&"shoot": shooting=true
+		&"melee": start_melee()
 		&"reload": reload_weapon()
 		&"swap": choose_weapon((armory.slot+1)%3)
 		&"fullscreen": toggle_fullscreen()
@@ -606,8 +620,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed("pulse"): pulse_pending=true
 		if event.is_action_pressed("scan"): request_action(&"scan")
 		if event.is_action_pressed("shield"): request_action(&"shield")
-		if event.is_action_pressed("fire") and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
-			if not armory.equipped: hud.flash("Armory locked · follow the mission to collect ECHO-X1")
+		if event.is_action_pressed("guard_shield"): request_action(&"guard_shield")
+		if event.is_action_pressed("melee"): request_action(&"melee")
+		if event.is_action_pressed("fire") and not mounted():
+			if not mouse_ready():
+				Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+			elif armory.equipped: request_action(&"shoot")
+			else: hud.flash("Armory locked · follow the mission to collect ECHO-X1")
 
 func toggle_city_map() -> void:
 	if practice or hud.panel.visible: return
@@ -1027,9 +1046,13 @@ func map_goal() -> Vector3:
 	return [BLACKOUT.LOCKER,sentinel.position if sentinel!=null else Vector3.ZERO,BLACKOUT.MODULE,BLACKOUT.EXTRACTION,Vector3.ZERO][blackout.phase]
 
 func choose_weapon(index: int) -> bool:
+	var previous_slot:int=armory.slot
 	if not armory.switch_to(index):
 		hud.flash("Weapon locked · collect ECHO-X1 during Operation Blackout")
 		return false
+	if previous_slot!=index:
+		runner.draw_pose=.22
+		audio.play_at(&"reload",runner.global_position)
 	config.set_value("Progress","EquippedWeapon",armory.slot)
 	if save_enabled: write_progress()
 	return true
@@ -1135,23 +1158,82 @@ func record_blackout() -> void:
 	if save_enabled and write_progress()!=OK:
 		push_warning("Operation Blackout save failed.")
 
+func step_player_combat(dt:float) -> void:
+	melee_cooldown=maxf(0.,melee_cooldown-dt)
+	if mounted(): return
+	if melee_windup>0.:
+		melee_windup=maxf(0.,melee_windup-dt)
+		if melee_windup==0.: resolve_melee()
+	if shooting: fire_buffer=.14
+	else: fire_buffer=maxf(0.,fire_buffer-dt)
+	var held:bool=(mobile_session and input_resume_left==0. and hud.mobile_pad.held.has(&"shoot")) or (not smoke and mouse_ready() and Input.is_action_pressed("fire"))
+	if not armory.equipped or melee_windup>0. or (not held and fire_buffer==0.): return
+	if shoot_at(aim_target()) or armory.reload_left>0. or armory.cells[armory.slot]==0:
+		fire_buffer=0.
+
+func shot_origin() -> Vector3:
+	return runner.global_position+Vector3.UP*(.89 if runner.crouching else 1.22)
+
+func start_melee() -> void:
+	if melee_cooldown>0. or (survival!=null and survival.ended): return
+	melee_cooldown=.57
+	melee_windup=.145
+	runner.melee_pose=.38
+	runner.ready_left=.36
+	runner.break_cloak()
+	audio.play_at(&"melee_swing",shot_origin())
+
+func resolve_melee() -> void:
+	var origin:=shot_origin()-Vector3.UP*.22
+	var direction:=Vector3.FORWARD.rotated(Vector3.UP,runner.yaw)
+	var victim:Node3D
+	var max_range:=MELEE_REACH
+	var boss:=current_boss()
+	var candidates:=get_tree().get_nodes_in_group(&"city_robot")
+	if is_instance_valid(boss) and not boss.defeated: candidates.append(boss)
+	for unit in candidates:
+		if unit!=boss and not active_robot(unit): continue
+		var point:Vector3=unit.weakpoint() if unit==boss else unit.eye()
+		var offset:=point-origin
+		var planar:=Vector3(offset.x,0.,offset.z)
+		var distance:=offset.length()
+		if distance>max_range or planar.normalized().dot(direction)<.25 or not guard.clear_line(origin,point): continue
+		victim=unit
+		max_range=distance
+	if victim==null:
+		hud.flash("Melee missed · face a nearby robot")
+		return
+	var before:int=victim.health
+	victim.receive_energy(28,0.,origin)
+	armory.report_hit(victim,before)
+
 func shoot_at(target:Vector3) -> bool:
 	if survival!=null and survival.ended: return false
-	var start:Vector3=runner.global_position+Vector3.UP*(.95 if runner.crouching else 1.23)
-	if armory.model!=null:
-		var tip:Vector3=armory.model.to_global(MODELS.MUZZLES[armory.slot])
-		# Keep the muzzle behind solid cover when the held mesh intersects a wall.
-		var muzzle_clear:=PhysicsRayQueryParameters3D.create(start,tip,1)
-		if get_world_3d().direct_space_state.intersect_ray(muzzle_clear).is_empty():
-			start=tip
-	return armory.launch(start,start.direction_to(target))
+	var start:=shot_origin()
+	var direction:=start.direction_to(target)
+	if direction==Vector3.ZERO: return false
+	var tip:=Vector3.INF
+	if is_instance_valid(armory.model):
+		var socket:Marker3D=armory.model.get_node("Muzzle")
+		var candidate:=socket.global_position
+		if candidate.distance_to(start)<1.25 and start.distance_to(target)>1.35 and -socket.global_basis.z.dot(direction)>.70 and guard.clear_line(start,candidate):
+			tip=candidate
+	if not armory.launch(start,direction,tip): return false
+	runner.ready_left=.52
+	return true
 
 func mobile_look(delta:Vector2) -> void:
 	if suspended: return
 	if mounted(): fleet.current.look(delta,runner.sensitivity)
 	else: runner.look(delta)
 
+func mouse_ready() -> bool:
+	return Input.mouse_mode==Input.MOUSE_MODE_CAPTURED or DisplayServer.get_name()=="headless"
+
 func cancel_mobile_input() -> void:
+	shooting=false
+	fire_buffer=0.
+	melee_windup=0.
 	if hud!=null and hud.mobile_pad!=null:
 		hud.mobile_pad.cancel()
 		hud.set_vehicle_mode(mounted())
@@ -1248,7 +1330,7 @@ func update_diagnostics() -> void:
 	var memory:float=OS.get_static_memory_usage()/1048576.
 	var vehicle_state:=ride_name
 	if mounted(): vehicle_state+=" / %s" % String(FLEET.DRIVE.VIEWS[fleet.current.view_mode])
-	diagnostics.sample={"version":"0.9.8","fps":fps,"frame_ms":snappedf(get_process_delta_time()*1000.,.1),"viewport":[int(view.x),int(view.y)],"estimated_render_pixels":[roundi(view.x*scale),roundi(view.y*scale)],"render_scale":scale,"preset":["Low","Balanced","High"][clampi(int(choices[&"Quality"]),0,2)],"tracked_memory_mib":snappedf(memory,.1),"active_chunks":wide.current.size(),"nearby_enemies":nearby,"touch_fingers":touch_count,"aiming":aim,"audio_paused":audio.suspended,"mode":mode,"mission":campaign.id if campaign!=null else 0,"vehicle":vehicle_state}
+	diagnostics.sample={"version":ProjectSettings.get_setting("application/config/version"),"fps":fps,"frame_ms":snappedf(get_process_delta_time()*1000.,.1),"viewport":[int(view.x),int(view.y)],"estimated_render_pixels":[roundi(view.x*scale),roundi(view.y*scale)],"render_scale":scale,"preset":["Low","Balanced","High"][clampi(int(choices[&"Quality"]),0,2)],"tracked_memory_mib":snappedf(memory,.1),"active_chunks":wide.current.size(),"nearby_enemies":nearby,"touch_fingers":touch_count,"aiming":aim,"audio_paused":audio.suspended,"mode":mode,"mission":campaign.id if campaign!=null else 0,"vehicle":vehicle_state}
 	var data:Dictionary=diagnostics.sample
 	hud.show_diagnostics(diagnostics.enabled,"%d FPS   %.1f ms   %s\n3D ≈ %d × %d   %.0f MiB tracked\nChunks %d   Enemies %d   Fingers %d\n%s · Lv %d · %s\nAudio %s" % [fps,data.frame_ms,data.preset,data.estimated_render_pixels[0],data.estimated_render_pixels[1],memory,data.active_chunks,nearby,touch_count,mode,data.mission,vehicle_state,"paused" if audio.suspended else "active"])
 
@@ -1256,8 +1338,8 @@ func update_mobile_camera() -> void:
 	var camera:=get_viewport().get_camera_3d()
 	if camera!=null: camera.far=choices[&"Distance"]
 
-func mobile_aim(camera:Camera3D,middle:Vector2) -> Vector3:
-	var radius:float=choices[&"AimAssist"]*get_viewport().get_visible_rect().size.y*.065
+func assisted_aim(camera:Camera3D,middle:Vector2,strength:float) -> Vector3:
+	var radius:float=strength*get_viewport().get_visible_rect().size.y*.085
 	var best:=Vector3.INF
 	var close:=radius
 	var candidates:=get_tree().get_nodes_in_group(&"city_robot")
@@ -1270,7 +1352,7 @@ func mobile_aim(camera:Camera3D,middle:Vector2) -> Vector3:
 		var point:Vector3=unit.weakpoint() if unit==boss else unit.eye()
 		if camera.global_position.distance_to(point)>25. or camera.is_position_behind(point): continue
 		var offset:=camera.unproject_position(point).distance_to(middle)
-		if offset>=close or not guard.clear_line(camera.global_position,point): continue
+		if offset>=close or not guard.clear_line(camera.global_position,point) or not guard.clear_line(shot_origin(),point): continue
 		close=offset
 		best=point
 	return best
@@ -1283,9 +1365,12 @@ func aim_target() -> Vector3:
 	var query:=PhysicsRayQueryParameters3D.create(start,end,5)
 	query.collide_with_areas=true
 	var hit:=get_world_3d().direct_space_state.intersect_ray(query)
-	if not hit.is_empty() and hit.collider.has_meta("energy_target"): return hit.position
-	if mobile_session and aiming_toggle and choices[&"AimAssist"]>0.:
-		var assisted:=mobile_aim(camera,middle)
+	if not hit.is_empty() and hit.collider.has_meta("energy_target"):
+		var target:Node3D=hit.collider.get_meta("energy_target")
+		if not target.defeated: return target.weakpoint() if target==current_boss() else target.eye()
+	var assist:=float(choices.get(&"AimAssist",.34))
+	if runner.aiming and assist>0.:
+		var assisted:=assisted_aim(camera,middle,assist)
 		if assisted.is_finite(): return assisted
 	return end if hit.is_empty() else hit.position
 
@@ -1371,7 +1456,10 @@ func interact() -> void:
 			return
 	if (inventory.pulse_cells==0 or free_roam) and runner.global_position.distance_to(MISSION.OUTSIDE)<1.75:
 		inventory.pulse_cells=pulse_reserve()
-		hud.flash("Uplink reserve restored your pulse cells.")
+		if free_roam and armory.equipped:
+			armory.practice_refill()
+			hud.flash("Safehouse resupply · ammunition and Pulse restored")
+		else: hud.flash("Uplink reserve restored your pulse cells.")
 		audio.play_at(&"reward",runner.global_position)
 		return
 	if (not story_active(2) or mission.prompt(at).is_empty()) and interact_district(at): return
@@ -1448,9 +1536,12 @@ func fire() -> bool:
 func update_combat_hud() -> void:
 	var map_overlay:Control=hud.city_map
 	map_overlay.hostiles.clear()
+	hud.combat_feedback.tags.clear()
+	hud.combat_feedback.visible=not mounted() and not hud.panel.visible and not map_overlay.large
 	var boss:=current_boss()
 	if is_instance_valid(boss) and not boss.defeated:
 		hud.combat_target("GUARDIAN  /  PHASE %d" % (boss.phase+1),boss.health,boss.maximum_health,true)
+		mark_combat_bar(boss,boss.weakpoint()+Vector3.UP*1.18,true)
 		return
 	var closest: Node3D
 	var range_limit:=144.
@@ -1459,12 +1550,21 @@ func update_combat_hud() -> void:
 		if not active_robot(robot): continue
 		var distance:float=at.distance_squared_to(robot.eye())
 		if distance<24.*24.: map_overlay.hostiles.append(Vector2(robot.position.x,robot.position.z))
-		if distance<range_limit and robot.clear_line(combat_point(),robot.eye()):
+		if distance>=144. or not robot.clear_line(at,robot.eye()): continue
+		mark_combat_bar(robot,robot.eye()+Vector3.UP*(.80 if robot.ground else .62),robot.state==WATCHER.State.CHARGE)
+		if distance<range_limit:
 			closest=robot
 			range_limit=distance
 	if closest!=null:
 		hud.combat_target(closest.encounter_name(),closest.health,closest.maximum_health,false)
 	else: hud.combat_target("",0,0,false)
+
+func mark_combat_bar(unit:Node3D,above:Vector3,alert:bool) -> void:
+	var camera:=get_viewport().get_camera_3d()
+	if camera==null or camera.is_position_behind(above) or not guard.clear_line(camera.global_position,unit.global_position+Vector3.UP*.78): return
+	var point:=camera.unproject_position(above)
+	if get_viewport().get_visible_rect().grow(-30.).has_point(point):
+		hud.combat_feedback.tags.append({"at":point,"ratio":float(unit.health)/maxf(1.,unit.maximum_health),"alert":alert})
 
 func encounter_state() -> int:
 	if road_patrol!=null and is_instance_valid(road_patrol.unit) and active_robot(road_patrol.unit):
@@ -1519,7 +1619,7 @@ func damage_player(damage:int, source:=Vector3.INF) -> void:
 		hud.flash("Vehicle hit · chassis %d%%" % roundi(fleet.current.condition))
 		audio.play_at(&"vehicle_impact",runner.position)
 		return
-	if runner.parkour_enabled and runner.dodge_left>.075: return
+	if (runner.parkour_enabled or free_roam or practice) and runner.dodge_left>.075: return
 	if chapter!=null and chapter.shield_left>0.:
 		chapter.shield_left=maxf(0.,chapter.shield_left-.78)
 		city_shield_hit()
@@ -1534,6 +1634,7 @@ func damage_player(damage:int, source:=Vector3.INF) -> void:
 		var side:=attack_from.dot(forward.cross(Vector3.UP))
 		var depth:=attack_from.dot(forward)
 		direction=" · "+(("RIGHT" if side>0. else "LEFT") if absf(side)>absf(depth) else ("FRONT" if depth>0. else "REAR"))
+		hud.combat_feedback.show_impact(Vector2(side,-depth))
 	hud.flash("INTEGRITY −%d%s" % [damage,direction])
 	audio.play_at(&"warning",runner.global_position)
 	if integrity==0:
@@ -1591,8 +1692,7 @@ func _physics_process(dt: float) -> void:
 				hud.flash("Sentinel offline  /  NEXUS access granted")
 		pulse_cooldown=maxf(0.,pulse_cooldown-dt)
 		runner.aiming=not mounted() and armory.equipped and (aiming_toggle or (not smoke and Input.is_action_pressed("aim")))
-		if not mounted() and armory.equipped and (shooting or (mobile_session and input_resume_left==0. and hud.mobile_pad.held.has(&"shoot")) or (not smoke and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("fire"))):
-			shoot_at(aim_target())
+		step_player_combat(dt)
 		if is_instance_valid(additional_target):
 			additional_target.step(dt,combat_point(),detection_stealth())
 		if is_instance_valid(arena_boss): arena_boss.step(dt)
@@ -1704,8 +1804,8 @@ func _physics_process(dt: float) -> void:
 		if text_now.is_empty(): text_now=district_prompt(at)
 		if not mounted() and aid_point_available() and at.distance_to(AID_POINT.CACHE)<1.47:
 			text_now="Recover field cell"
-		if text_now.is_empty() and inventory.pulse_cells==0 and runner.global_position.distance_to(MISSION.OUTSIDE)<1.75:
-			text_now="Recharge pulse cells"
+		if text_now.is_empty() and (free_roam or inventory.pulse_cells==0) and runner.global_position.distance_to(MISSION.OUTSIDE)<1.75:
+			text_now="Resupply ammunition and Pulse" if free_roam else "Recharge pulse cells"
 		if not CITY.AREAS.has(zone):
 			text_now=wide_state.prompt(at)
 			if text_now.is_empty() and wide.field_near(at)!=&"": text_now="Recover field supplies"
@@ -1754,6 +1854,8 @@ func _physics_process(dt: float) -> void:
 			var tracked:Dictionary=map_overlay.activities[tracked_activity]
 			var distance:=roundi(runner.position.distance_to(tracked.position))
 			hud.objective.text=("%s  /  %s" % [tracked.name, "LOGGED" if tracked.done else "%d m" % distance])
+			if tracked_activity==ROAD_PATROL.KEY:
+				hud.objective.text="ROAD PATROL CLEARED" if tracked.done else "DEFEAT THE SENTINEL  /  %d m" % distance
 		if memories!=null and not memories.clue().is_empty(): hud.objective.text=memories.clue()
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
 		if mobile_session:

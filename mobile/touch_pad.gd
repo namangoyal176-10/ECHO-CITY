@@ -8,6 +8,8 @@ const FOOT=[
 const DRIVE_LEFT=[[&"move_left","LEFT"],[&"move_right","RIGHT"]]
 const DRIVE_RIGHT=[[&"move_up","GO"],[&"move_down","BRAKE / REV"],[&"handbrake","HANDBRAKE"],[&"interact","EXIT"]]
 const ICONS={
+	&"melee":[[-6,3],[-1,-3],[-1,-3],[5,-3],[5,-3],[7,0],[7,0],[3,4],[-6,3],[3,4]],
+	&"guard_shield":[[-5,-4],[5,-4],[-5,-4],[-3,2],[5,-4],[3,2],[-3,2],[0,5],[3,2],[0,5]],
 	&"field_cell":[[-6,0],[6,0],[0,-6],[0,6]],
 	&"cloak":[[-7,0],[0,-5],[0,-5],[7,0],[7,0],[0,5],[0,5],[-7,0],[-7,5],[7,-5]],
 	&"crouch":[[-6,4],[5,4],[-4,1],[2,1],[2,1],[5,-3]],
@@ -47,6 +49,7 @@ var context:=false
 var parkour:=false
 var shield:=false
 var cloak:=false
+var cloak_shield:=false
 var scan:=false
 var recovery:=false
 var scale_buttons:=1.
@@ -102,8 +105,10 @@ func layout(safe:Rect2) -> void:
 			if (key in [&"shoot",&"aim",&"reload",&"swap"] and not armed) or (key==&"interact" and not context): continue
 			if (key==&"scan" and not scan) or (key==&"dodge" and not parkour) or (key==&"shield" and not shield): continue
 			put(key,"CLOAK" if key==&"shield" and cloak else item[1],right-Vector2(stride.x*(i%4),stride.y*floori(i/4.0)),cell)
-		if recovery:
-			put(&"field_cell","HEAL",Vector2(safe.position.x+safe.size.x*.30,right.y),cell)
+		var center_column:=safe.position.x+safe.size.x*.30+inward*.35
+		put(&"melee","MELEE",Vector2(center_column,right.y-stride.y),cell)
+		if recovery: put(&"field_cell","HEAL",Vector2(center_column,right.y),cell)
+		if cloak_shield: put(&"guard_shield","SHIELD",Vector2(center_column,right.y-stride.y*2.),cell)
 		axis_radius=clampf(cell.y*1.35,38.,90.)
 	queue_redraw()
 

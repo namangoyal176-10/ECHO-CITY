@@ -1,7 +1,7 @@
 extends RefCounted
 
 const NAMES := ["Easy", "Normal", "Hard"]
-const HEALTH := [.80, 1., 1.19]
+const HEALTH := [.80, 1., 1.]
 const DAMAGE := [.68, 1., 1.27]
 const REACTION := [.76, 1., 1.24]
 const WINDUP := [1.28, 1., .84]

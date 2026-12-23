@@ -11,6 +11,12 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 9E · Combat repair
+
+North Crossing now gives a clear Sentinel objective and control prompts. Quick desktop clicks and Android taps use the same shot queue. Weapons aim from the shoulder and retain their visible muzzle and grip. Use **F / MELEE** in close combat. Robots physically block on-foot movement and keep their attack spacing. Health bars, damage direction, and optional damage numbers show what each hit did.
+
+See the [Phase 9E report](docs/PHASE_9E.md) for the root cause, combat controls and Android upgrade instructions.
+
 ## Phase 9D · Operative wardrobe and North Crossing
 
 Raven's Mk II rig replaces the default mesh, and the original armor remains selectable. Complete Operation Blackout to unlock Nova for Free Roam, Survival, and Practice. Nova trades the shield input for a short optical cloak and earns character XP from first-time Free Roam rewards. The Armory adds earned weapon coatings. North Crossing adds physical cover, a visible aid point and a one-time field cell reward.

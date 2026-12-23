@@ -1,6 +1,7 @@
 extends Node
 
 const CLIPS := {
+	&"melee_swing":"melee_swing",
 	&"stalker":"stalker_servo", &"titan":"titan_servo", &"memory":"echo_memory",
 	&"boss_score":"guardian_score", &"robot_fire":"robot_fire", &"robot_hit":"robot_hit", &"robot_offline":"robot_offline",
 	&"guardian_warning":"guardian_warning", &"guardian_impact":"guardian_impact",

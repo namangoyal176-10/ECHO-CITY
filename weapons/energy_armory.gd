@@ -32,10 +32,13 @@ var pending:Array[Dictionary]=[]
 var flashes:Array[Dictionary]=[]
 var next_flash:=0
 var tracer_finishes:Array[StandardMaterial3D]=[]
+var muzzle_flash:MeshInstance3D
+var muzzle_left:=0.
 
 signal shot
 signal loaded
 signal confirmed(target:Node3D)
+signal damage_reported(target:Node3D,amount:int)
 signal armored(target:Node3D)
 signal emptied
 
@@ -49,10 +52,18 @@ func _ready() -> void:
 	for color in COLORS:
 		var finish:=StandardMaterial3D.new()
 		finish.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		finish.cull_mode=BaseMaterial3D.CULL_DISABLED
 		finish.albedo_color=color
 		finish.emission_enabled=true
 		finish.emission=color
 		tracer_finishes.append(finish)
+	var burst:=QuadMesh.new()
+	burst.size=Vector2(.125,.125)
+	muzzle_flash=MeshInstance3D.new()
+	muzzle_flash.mesh=burst
+	muzzle_flash.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	muzzle_flash.hide()
+	add_child(muzzle_flash)
 	for i in 28:
 		var tracer:=MeshInstance3D.new()
 		tracer.mesh=segment
@@ -103,7 +114,7 @@ func practice_refill() -> void:
 	refill()
 	reload_left=0.
 
-func launch(start:Vector3, direction:Vector3) -> bool:
+func launch(start:Vector3,direction:Vector3,visual_tip:=Vector3.INF) -> bool:
 	if not equipped or cooldown>0 or reload_left>0 or pending.size()>=16: return false
 	if cells[slot]<=0:
 		emptied.emit()
@@ -112,11 +123,19 @@ func launch(start:Vector3, direction:Vector3) -> bool:
 	cells[slot]-=1
 	cooldown=INTERVAL[slot]
 	recoil=1.
-	pending.append({"at":start,"forward":direction.normalized(),"range":RANGE[slot],"weapon":slot})
+	pending.append({"at":start,"forward":direction.normalized(),"range":RANGE[slot],"weapon":slot,"tip":visual_tip})
+	if is_instance_valid(muzzle_flash) and visual_tip.is_finite():
+		muzzle_flash.global_transform=Transform3D(Basis.looking_at(direction),visual_tip)
+		muzzle_flash.material_override=tracer_finishes[slot]
+		muzzle_flash.show()
+		muzzle_left=.055
 	shot.emit(slot)
 	return true
 
 func tick(dt:float) -> void:
+	if muzzle_left>0.:
+		muzzle_left=maxf(0.,muzzle_left-dt)
+		if muzzle_left==0.: muzzle_flash.hide()
 	cooldown=maxf(0.,cooldown-dt)
 	recoil=move_toward(recoil,0.,dt*7.)
 	if reload_left>0:
@@ -146,14 +165,23 @@ func tick(dt:float) -> void:
 				var target:Node3D=body.get_meta("energy_target")
 				var previous:int=target.health
 				target.receive_energy(damage(bolt.weapon,amplified,calibrated),1.9 if bolt.weapon==2 else 0.,bolt.at)
-				if target.health<previous: confirmed.emit(target)
-				else: armored.emit(target)
-		trace(start,finish,bolt.weapon)
+				report_hit(target,previous)
+		var effect_start:Vector3=bolt.tip if bolt.tip.is_finite() else start
+		if (finish-effect_start).dot(bolt.forward)<0.: effect_start=start
+		trace(effect_start,finish,bolt.weapon)
+		bolt.tip=Vector3.INF
 		if not hit.is_empty() or bolt.range<=travel:
 			pending.remove_at(i)
 		else:
 			bolt.at=finish
 			bolt.range-=travel
+
+func report_hit(target:Node3D,previous:int) -> void:
+	var amount:int=previous-target.health
+	if amount>0:
+		confirmed.emit(target)
+		damage_reported.emit(target,amount)
+	else: armored.emit(target)
 
 func trace(start:Vector3,finish:Vector3,index:int) -> void:
 	var line:=finish-start

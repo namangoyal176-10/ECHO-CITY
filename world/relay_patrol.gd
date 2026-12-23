@@ -43,9 +43,11 @@ func tick(dt:float) -> void:
 			unit=null
 		return
 	if not is_instance_valid(unit): spawn()
-	if not announced and at.z>16.2 and distance<13.*13.:
+	if not announced and at.z>15.5 and distance<15.*15.:
 		announced=true
-		city.hud.flash("RELAY ROAD PATROL / Pulse interrupts the Sentinel. Aim before you fire.")
+		var help:="ECHO-X1 ready · AIM, FIRE or PULSE · MELEE up close" if city.mobile_session else "1 equips ECHO-X1 · RMB aim · LMB fire · Q disrupt · F melee"
+		city.hud.flash(help)
+		city.hud.announce("RELAY ROAD PATROL / DEFEAT THE SENTINEL")
 	unit.step(dt,city.combat_point(),city.detection_stealth())
 
 func spawn() -> void:

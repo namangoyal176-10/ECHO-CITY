@@ -47,6 +47,7 @@ func mount(raven: CharacterBody3D, vehicle: CharacterBody3D) -> void:
 	raven.animator.stop(true)
 	skeleton.reset_bone_poses()
 	raven.support_hand.active = false
+	raven.trigger_hand.active = false
 	raven.suit.reparent(vehicle.sprung, true)
 	entry = raven.suit.position.limit_length(2.5)
 	entry_yaw = raven.suit.rotation.y
@@ -63,6 +64,8 @@ func dismount(raven: CharacterBody3D) -> void:
 	raven.suit.rotation = Vector3(0., raven.yaw + PI, 0.)
 	raven.suit.scale = Vector3.ONE
 	raven.support_hand.active = true
+	raven.trigger_hand.active = true
+	raven.trigger_hand.influence = 0.
 	raven.support_hand.influence = 0.
 	raven.animator.play("stance/idle")
 	raven.animator.advance(0.)

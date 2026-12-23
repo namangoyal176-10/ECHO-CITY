@@ -8,6 +8,7 @@ const SAVE = preload("res://save/phase_one_save.gd")
 var world: Node
 var menu
 var profile := SAVE.PATH
+var replay_touch_input:=false
 
 const DESKTOP_REVIEW=[
 	"--smoke","--benchmark","--combat-smoke","--district-smoke","--practice-smoke","--city-smoke",
@@ -82,7 +83,7 @@ func dispatch(id:StringName) -> void:
 func launch(mode: String, level: int, start: bool, replay: bool, activity:=&"") -> void:
 	drop_world()
 	world = WORLD.instantiate()
-	world.launch_options = {"mode":mode,"path":profile,"level":level,"start":start,"replay":replay,"activity":activity}
+	world.launch_options = {"mode":mode,"path":profile,"level":level,"start":start,"replay":replay,"activity":activity,"touch_test":replay_touch_input and DisplayServer.get_name()=="headless"}
 	world.mission_finished.connect(finish,CONNECT_DEFERRED)
 	world.menu_requested.connect(return_to_menu)
 	world.roam_requested.connect(play.bind("free",0,false,false))

@@ -33,6 +33,7 @@ var warning_lane:BoxMesh
 var warning_rupture:CylinderMesh
 var warning_ring:CylinderMesh
 var target:Area3D
+var contact:StaticBody3D
 
 func assemble(world:Node3D) -> void:
 	city=world
@@ -63,6 +64,17 @@ func assemble(world:Node3D) -> void:
 	volume.radius=.64
 	hit.shape=volume
 	target.add_child(hit)
+	contact=StaticBody3D.new()
+	contact.collision_layer=32
+	contact.collision_mask=0
+	var chassis:=CollisionShape3D.new()
+	var hull:=CapsuleShape3D.new()
+	hull.height=2.15
+	hull.radius=.88
+	chassis.shape=hull
+	chassis.position.y=1.08
+	contact.add_child(chassis)
+	add_child(contact)
 	weak_material=new_finish(Color("#ff995a"),false)
 	weak_material.cull_mode=BaseMaterial3D.CULL_DISABLED
 	core=OPTICS.mount(&"guardian",weak_material)
@@ -124,6 +136,7 @@ func receive_energy(amount:int,_disable:float,_source:=Vector3.INF) -> void:
 		city.hud.flash("GUARDIAN / "+["Sweep protocols","Rupture protocol online","Containment ring protocol"][phase])
 	if health==0:
 		defeated=true
+		contact.set_deferred("collision_layer",0)
 		warning_left=0.
 		clear_warning()
 		target.set_deferred("collision_layer",0)
