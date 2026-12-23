@@ -65,17 +65,18 @@ func build_parcel(parcel:Dictionary)->void:
 		return
 	var ht:float=parcel.height
 	var center:=Vector3(at.x,0,at.y)
+	var extent:=MAP.parcel_extent(parcel)
 	var district:=MAP.area_for(at)
 	if district in [&"freightbelt",&"riverfront"] and variant<3:
-		var size:=Vector3(9.0+variant*1.9,ht,7.4)
+		var size:=Vector3(extent.x,ht,extent.y)
 		block(center+Vector3.UP*ht*.5,size,"conduit")
 		prop("basemodule_garage",center+Vector3(0,ht*.43,-size.z*.49),Vector3(size.x*.83,ht*.79,1.22),PI)
 		city.solid_kit("containers_C",center+Vector3(0,.70,-size.z*.68),Vector3(3.6,1.4,1.41),.06,self)
 	elif variant==3 or district==&"researchbelt":
-		tower(center,6.9+variant*.68,ht+3.0,7.75,false)
+		tower(center,extent.x,ht+3.0,extent.y,false)
 	else:
 		var angle:=PI*.5 if variant==2 else PI
-		var size:=Vector3(8.6+float(variant),ht,6.3)
+		var size:=Vector3(extent.x,ht,extent.y)
 		block(center+Vector3.UP*ht*.5,size,"plaster")
 		prop("district_facade",center+Vector3(0,ht*.51,-size.z*.49),Vector3(size.x,ht,1.28),angle)
 		prop("Prop_Vent_Big",center+Vector3(1,ht+.26,0),Vector3(2.3,.54,1.08))

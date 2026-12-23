@@ -165,7 +165,7 @@ func update_encounters(at:Vector3,entering:bool)->void:
 		var door:Vector3=MAP.HUBS[id].door
 		var sentry:=door+Vector3(0,0,-14.) if id==&"freight" else door+Vector3(16,0,-2.)
 		var distance:=at.distance_to(sentry)
-		if distance>=21. and distance<63.: spawn_guard(id,sentry,id!=&"floodline")
+		if distance<63.: spawn_guard(id,sentry,id!=&"floodline")
 
 	for key:Vector2i in current:
 		var field:Vector3=current[key].reserve_at
@@ -174,7 +174,7 @@ func update_encounters(at:Vector3,entering:bool)->void:
 		if bots.has(id) or progress.encounters.get(id,false): continue
 		var sentry:Vector3=field+Vector3(-3.0,0,8.0)
 		var distance:=at.distance_to(sentry)
-		if distance>=24. and distance<61.: spawn_guard(id,sentry,false)
+		if distance<61.: spawn_guard(id,sentry,false)
 
 func field_near(at:Vector3)->StringName:
 	for key:Vector2i in current:

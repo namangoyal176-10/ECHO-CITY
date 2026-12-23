@@ -8,6 +8,7 @@ const FOOT=[
 const DRIVE_LEFT=[[&"move_left","LEFT"],[&"move_right","RIGHT"]]
 const DRIVE_RIGHT=[[&"move_up","GO"],[&"move_down","BRAKE / REV"],[&"handbrake","HANDBRAKE"],[&"interact","EXIT"]]
 const ICONS={
+	&"field_cell":[[-6,0],[6,0],[0,-6],[0,6]],
 	&"shoot":[[-5,0],[5,0],[0,0],[0,5]],
 	&"aim":[[-6,0],[-3,0],[3,0],[6,0],[0,-6],[0,-3],[0,3],[0,6]],
 	&"jump":[[-5,2],[0,-4],[0,-4],[5,2],[0,-4],[0,6]],
@@ -44,6 +45,7 @@ var context:=false
 var parkour:=false
 var shield:=false
 var scan:=false
+var recovery:=false
 var scale_buttons:=1.
 var opacity:=.78
 var offset:=0.
@@ -97,6 +99,8 @@ func layout(safe:Rect2) -> void:
 			if (key in [&"shoot",&"aim",&"reload",&"swap"] and not armed) or (key==&"interact" and not context): continue
 			if (key==&"scan" and not scan) or (key==&"dodge" and not parkour) or (key==&"shield" and not shield): continue
 			put(key,item[1],right-Vector2(stride.x*(i%4),stride.y*floori(i/4.0)),cell)
+		if recovery:
+			put(&"field_cell","HEAL",Vector2(safe.position.x+safe.size.x*.30,right.y),cell)
 		axis_radius=clampf(cell.y*1.35,38.,90.)
 	queue_redraw()
 

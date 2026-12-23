@@ -91,3 +91,6 @@ jobs:
           "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 3400 --script res://tools/phase9b_regression.gd 2>&1 | tee "$RUNNER_TEMP/phase9b.log"
           if grep -q 'ERROR:' "$RUNNER_TEMP/phase9b.log"; then exit 1; fi
           grep -q 'PHASE9B_ANDROID completed=true' "$RUNNER_TEMP/phase9b.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 2300 --script res://tools/phase9c_regression.gd 2>&1 | tee "$RUNNER_TEMP/phase9c.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/phase9c.log"; then exit 1; fi
+          grep -q 'PHASE9C_DISCOVERY completed=true' "$RUNNER_TEMP/phase9c.log"

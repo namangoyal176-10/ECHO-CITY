@@ -76,10 +76,13 @@ func show_startup() -> void:
 func play(mode: String, level: int, start: bool, replay: bool) -> void:
 	launch.call_deferred(mode,level,start,replay)
 
-func launch(mode: String, level: int, start: bool, replay: bool) -> void:
+func dispatch(id:StringName) -> void:
+	launch.call_deferred("free",0,false,false,id)
+
+func launch(mode: String, level: int, start: bool, replay: bool, activity:=&"") -> void:
 	drop_world()
 	world = WORLD.instantiate()
-	world.launch_options = {"mode":mode,"path":profile,"level":level,"start":start,"replay":replay}
+	world.launch_options = {"mode":mode,"path":profile,"level":level,"start":start,"replay":replay,"activity":activity}
 	world.mission_finished.connect(finish,CONNECT_DEFERRED)
 	world.menu_requested.connect(return_to_menu)
 	world.roam_requested.connect(play.bind("free",0,false,false))

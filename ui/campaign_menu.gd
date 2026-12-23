@@ -1,6 +1,8 @@
 extends CanvasLayer
 
 const MEMORIES=preload("res://world/echo_memories.gd")
+const BOARD=preload("res://campaign/dispatch_board.gd")
+const RAVEN=preload("res://assets/marine.glb")
 const TOUCH=preload("res://mobile/touch_pad.gd")
 const MOBILE=preload("res://mobile/profile.gd")
 const DIFFICULTY=preload("res://enemies/combat_difficulty.gd")
@@ -18,6 +20,7 @@ var progress
 var frame: Control
 var content: VBoxContainer
 var focused_level := 1
+var mode_choice:=0
 var setup_error := ""
 
 const MINT := Color("#6fe9d5")
@@ -86,8 +89,8 @@ func begin(title: String, kicker: String, navigation := true) -> void:
 		line(rail,"ECHO CITY",35,MINT)
 		line(rail,"THE SILENT APOCALYPSE",15,MUTED)
 		rail.add_child(HSeparator.new())
-		for entry in [["continue","Continue Game"],["new","New Game"],["story","Story Campaign"],
-			["levels","Level Selection"],["free","Free Roam"],["armory","Armory"],
+		for entry in [["home","Lobby"],["continue","Continue Game"],["new","New Game"],["missions","Missions"],["story","Story Campaign"],
+			["levels","Level Selection"],["free","Free Roam"],["suit","Characters"],["inventory","Inventory"],["armory","Armory"],["rewards","Rewards"],
 			["garage","Vehicle Garage"],["survival","Survival Mode"],["practice","Practice Mode"],["settings","Settings"],
 			["credits","Credits"],["quit","Quit"]]:
 			var key: String = entry[0]
@@ -116,6 +119,9 @@ func begin(title: String, kicker: String, navigation := true) -> void:
 
 func show_page(page: String) -> void:
 	match page:
+		"missions": show_missions()
+		"inventory": show_inventory()
+		"rewards": show_rewards()
 		"continue":
 			shell.play.call_deferred("story",next_playable(),false,false)
 		"survival":
@@ -175,22 +181,97 @@ func show_page(page: String) -> void:
 			line(content,"ECHO CITY: The Silent Apocalypse · Godot 4.7 prototype",23)
 			line(content,"Character and kit assets by Quaternius and the project's other credited artists. Vehicle meshes by Mint. Vegetation by Kenney. Sound effects and music include project-authored synthesis.")
 			action(content,"Read Asset and License Notices",show_notices)
-		_:
-			begin("The city went silent.","2087  /  RELAY EXCHANGE")
-			line(content,"NEXUS locked the gates. A single emergency transmission made it through. Follow it into the city.",26)
-			line(content,"Chapter 1 · The Blackout   /   %d of 10 missions completed" % progress.completed,19,MUTED)
-			var completion:=ProgressBar.new()
-			completion.max_value=CATALOG.PLAYABLE
-			completion.value=progress.completed
-			completion.show_percentage=false
-			completion.custom_minimum_size.y=9.
-			completion.add_theme_stylebox_override("fill",surface(MINT,MINT,0))
-			content.add_child(completion)
-			if next_playable()>0:
-				action(content,"Continue  /  "+str(CATALOG.level(next_playable()).name),shell.play.bind("story",next_playable(),false,false))
-			else:
-				action(content,"Enter Free Roam",shell.play.bind("free",0,false,false))
-			action(content,"Browse Levels",show_page.bind("levels"))
+		_: show_lobby()
+
+func show_lobby() -> void:
+	begin("Field Operations","ECHO CITY  /  2087")
+	var modes:=OptionButton.new()
+	for name in ["Story Campaign","Free Roam","Survival","Combat Training","Vehicle Practice"]: modes.add_item(name)
+	modes.selected=mode_choice
+	modes.item_selected.connect(func(index): mode_choice=index)
+	content.add_child(modes)
+	action(content,"Start Game",start_selected_mode)
+	action(content,"View Missions",show_page.bind("missions"))
+
+	var callsign:=LineEdit.new()
+	callsign.max_length=20
+	callsign.placeholder_text="Raven"
+	callsign.text=str(config.get_value("Player","Callsign","Raven"))
+	callsign.text_submitted.connect(func(value): write_option("Player","Callsign",value.strip_edges().left(20)))
+	callsign.focus_exited.connect(func(): write_option("Player","Callsign",callsign.text.strip_edges().left(20)))
+	content.add_child(callsign)
+	line(content,"%s   ·   Level %d" % [progress.rank(),progress.player_level()],21,MINT)
+	var xp:=ProgressBar.new()
+	xp.max_value=200.
+	xp.value=progress.xp%200
+	xp.show_percentage=false
+	xp.custom_minimum_size.y=10.
+	content.add_child(xp)
+	line(content,"%d / %d XP to next level   ·   %d salvage" % [progress.xp%200,200,progress.salvage],16,MUTED)
+	var showcase:=PREVIEW.new()
+	content.add_child(showcase)
+	var finish:Vector3i=preload("res://characters/raven_finish.gd").selection(config,progress.completed)
+	showcase.present(RAVEN.instantiate(),1.,Vector3(0,.92,0),finish,true)
+	line(content,"RAVEN  /  Echo Pulse   ·   %s" % ARMORY.NAMES[clampi(int(config.get_value("Progress","EquippedWeapon",0)),0,2)],16,MINT)
+
+func start_selected_mode() -> void:
+	match mode_choice:
+		0:
+			if next_playable()>0: shell.play("story",next_playable(),false,false)
+			else: show_page("levels")
+		1: shell.dispatch(&"relay_patrol")
+		2: shell.play("survival",0,false,false)
+		3: shell.play("enemy",0,false,false)
+		4: shell.play("vehicle",0,false,false)
+
+func roam_profile() -> ConfigFile:
+	return SAVE.new().read(shell.profile.get_base_dir().path_join("roam-"+shell.profile.get_file()))
+
+func show_missions() -> void:
+	begin("Mission Dispatch","STORY  /  CONTRACTS  /  TRAINING")
+	var active:=next_playable()
+	if active>0: level_detail(active)
+	action(content,"All Story Missions",show_page.bind("levels"))
+	line(content,"Free Roam contracts",25,MINT)
+	var roaming:=roam_profile()
+	for job in BOARD.JOBS:
+		content.add_child(HSeparator.new())
+		var state:="Complete" if BOARD.complete(roaming,job) else "Available"
+		line(content,job.title+"  /  "+state,21,MINT)
+		line(content,job.district+"  ·  "+job.difficulty,16,MUTED)
+		line(content,job.detail,17)
+		line(content,job.reward,16,MINT)
+		action(content,"Track in Free Roam",shell.dispatch.bind(job.id))
+	line(content,"Survival Challenge",23,MINT)
+	line(content,"Defend the Relay range through five waves. Resupply between waves and beat your best score.",18)
+	action(content,"Start Survival",shell.play.bind("survival",0,false,false))
+
+func show_inventory() -> void:
+	begin("Inventory","CAMPAIGN EQUIPMENT")
+	line(content,"Salvage   %d" % progress.salvage,24,MINT)
+	line(content,"Suit integrity   %d" % progress.maximum_integrity(),20)
+	var trace_count:int=int(config.get_value("SignalTrace","FieldCells",0))
+	line(content,"Field cells   %d" % trace_count,20)
+	line(content,"Field cells restore suit integrity and one Pulse charge. Pick them up at marked field caches.",17,MUTED)
+	action(content,"Inspect Weapons",show_page.bind("armory"))
+	action(content,"Inspect Raven",show_page.bind("suit"))
+	line(content,"Free Roam salvage   %d" % int(roam_profile().get_value("Campaign","Salvage",0)),20)
+
+func show_rewards() -> void:
+	begin("Progression","RANK  /  REWARDS  /  UPGRADES")
+	line(content,"%s  ·  Level %d  ·  %d XP" % [progress.rank(),progress.player_level(),progress.xp],24,MINT)
+	line(content,"Next level at %d XP   ·   %d salvage available" % [progress.player_level()*200,progress.salvage],18)
+	line(content,"Free Roam XP   %d" % int(roam_profile().get_value("Campaign","XP",0)),20)
+	line(content,"Raven · Echo Pulse level %d" % (progress.pulse_tier+1),21,MINT)
+	if progress.pulse_tier<2:
+		var buy:=action(content,"Extend Pulse disruption · %d salvage" % progress.pulse_upgrade_cost(),buy_pulse)
+		buy.disabled=progress.salvage<progress.pulse_upgrade_cost() or progress.completed<2
+		if progress.completed<2: line(content,"Complete Dead Channel to unlock the first Pulse upgrade.",16,MUTED)
+	action(content,"Armor and Suit Upgrades",show_page.bind("suit"))
+	action(content,"Weapon Upgrades",show_page.bind("armory"))
+
+func buy_pulse() -> void:
+	if progress.upgrade_pulse(): write_then_refresh("rewards")
 
 func next_playable() -> int:
 	return progress.completed+1 if progress.completed<CATALOG.PLAYABLE else 0
@@ -262,11 +343,17 @@ func show_armory() -> void:
 	var owned: bool = progress.completed>=3 or int(config.get_value("Progress","Blackout",0))>=1
 	for i in range(ARMORY.NAMES.size()):
 		var equipped: bool = int(config.get_value("Progress","EquippedWeapon",0))==i
-		line(content,"%s  ·  %d damage  ·  %d m range" % [ARMORY.NAMES[i],roundi(ARMORY.DAMAGE[i]*(1.15 if progress.completed>=9 else 1.)),ARMORY.RANGE[i]],20)
+		line(content,"%s  ·  %d damage  ·  %d m range" % [ARMORY.NAMES[i],ARMORY.damage(i,progress.completed>=9,progress.calibrated_weapons),ARMORY.RANGE[i]],20)
 		action(content,"Equipped" if equipped and owned else ("Equip "+ARMORY.NAMES[i] if owned else "Unlocked during Operation Blackout"),pick_weapon.bind(i)).disabled = not owned or equipped
+		if owned:
+			var calibrated:bool=(progress.calibrated_weapons & (1 << i))!=0
+			action(content,"Calibrated · +8% damage" if calibrated else "Calibrate · 3 salvage",buy_calibration.bind(i)).disabled=calibrated or progress.salvage<3
 	if progress.completed>=9: line(content,"Glassline capacitors · +15% weapon damage",18,MINT)
 	line(content,"Suit integrity %d · %d salvage available" % [progress.maximum_integrity(),progress.salvage],20,MINT)
 	action(content,"Reinforce Suit  /  4 Salvage",upgrade_suit).disabled = progress.suit_tier>=2 or progress.salvage<4
+
+func buy_calibration(slot:int) -> void:
+	if progress.calibrate_weapon(slot): write_then_refresh("armory")
 
 func cycle_weapon() -> void:
 	viewed_weapon = (viewed_weapon+1)%ARMORY.NAMES.size()
@@ -396,6 +483,9 @@ func results(id: int, replay: bool, state) -> void:
 	var next: int = id+1 if id<CATALOG.PLAYABLE and state.available(id+1) else 0
 	line(content,"Next unlocked · "+str(CATALOG.level(next).name) if next>0 else "End of the playable campaign. Explore the city in Free Roam.",20)
 	action(content,"Continue",shell.play.bind("story" if next>0 else "free",next,true,next>0 and state.completed>=next))
+	if id==1:
+		action(content,"Try the Relay Road Patrol",shell.dispatch.bind(&"relay_patrol"))
+		action(content,"Practice Aim and Reload",shell.play.bind("combat",0,false,false))
 	action(content,"Replay",shell.play.bind("story",id,true,true))
 	action(content,"Return to Menu",shell.return_to_menu)
 

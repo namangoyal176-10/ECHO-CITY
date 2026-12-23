@@ -106,3 +106,13 @@ static func field_site(cell:Vector2i,side:float)->Vector3:
 
 static func field_key(cell:Vector2i)->StringName:
 	return StringName("field:"+cell_name(cell))
+
+static func parcel_extent(parcel:Dictionary)->Vector2:
+	if parcel.type==&"grove": return Vector2(12.,12.)
+	var district:=area_for(parcel.at)
+	var variant:int=parcel.variant
+	if district in [&"freightbelt",&"riverfront"] and variant<3:
+		return Vector2(9.+variant*1.9,7.4)
+	if variant==3 or district==&"researchbelt":
+		return Vector2(6.9+variant*.68,7.75)
+	return Vector2(8.6+variant,6.3)

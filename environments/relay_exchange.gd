@@ -13,6 +13,7 @@ var materials := {}
 var source_parts := {}
 var source_bounds := {}
 var block_meshes:Dictionary={}
+var local_footprints:Array[Rect2]=[]
 var environment: Environment
 var sun: DirectionalLight3D
 var procedural_sky:Sky
@@ -52,6 +53,11 @@ func block(at: Vector3, dimensions: Vector3, surface: String, solid := false, pa
 	mesh.position = at
 	if dimensions.y<.07: mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mesh)
+	if solid and dimensions.x>=3. and dimensions.z>=3. and dimensions.y>=2.8:
+		var site:=mesh.global_position
+		if site.z<73. and site.y<dimensions.y*.5+1.:
+			var extent:=Vector2(dimensions.x,dimensions.z)
+			local_footprints.append(Rect2(Vector2(site.x,site.z)-extent*.5,extent))
 	if solid:
 		var body := StaticBody3D.new()
 		body.position = at

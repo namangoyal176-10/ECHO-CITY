@@ -12,6 +12,8 @@ var completed := 0
 var xp := 0
 var salvage := 0
 var suit_tier := 0
+var pulse_tier := 0
+var calibrated_weapons := 0
 var finish := false
 var equipped_finish := false
 var equipped_amber := false
@@ -41,6 +43,8 @@ func load_from(config: ConfigFile, legacy_profile := false) -> void:
 	xp = maxi(0,int(data.get_value(SECTION,"XP",0)))
 	salvage = maxi(0,int(data.get_value(SECTION,"Salvage",0)))
 	suit_tier = clampi(int(data.get_value(SECTION,"Suit",0)),0,3)
+	pulse_tier = clampi(int(data.get_value(SECTION,"PulseTier",0)),0,2)
+	calibrated_weapons = int(data.get_value(SECTION,"CalibratedWeapons",0)) & 7
 	finish = bool(data.get_value(SECTION,"Finish",false))
 	equipped_finish = finish and bool(data.get_value(SECTION,"EquippedFinish",false))
 	equipped_amber = completed>=10 and bool(data.get_value(SECTION,"EquippedAmber",false))
@@ -54,6 +58,7 @@ func load_from(config: ConfigFile, legacy_profile := false) -> void:
 
 func store() -> void:
 	var values := {"Completed":completed,"XP":xp,"Salvage":salvage,"Suit":suit_tier,
+		"PulseTier":pulse_tier,"CalibratedWeapons":calibrated_weapons,
 		"Finish":finish,"EquippedFinish":equipped_finish,"EquippedAmber":equipped_amber,"Tutorial":tutorial,"TutorialChecks":tutorial_checks,"Routing":routing,
 		"Rescue":rescue,"OriginalVehicleAccess":legacy_access,"Collected":collected}
 	for key: String in values: data.set_value(SECTION,key,values[key])
@@ -86,6 +91,30 @@ func rank() -> String:
 	for i in range(THRESHOLDS.size()-1,-1,-1):
 		if xp >= THRESHOLDS[i]: return RANKS[i]
 	return RANKS[0]
+
+func player_level() -> int:
+	return floori(xp / 200.0) + 1
+
+func pulse_upgrade_cost() -> int:
+	return 2 + pulse_tier
+
+func upgrade_pulse() -> bool:
+	var cost := pulse_upgrade_cost()
+	if completed < 2 or pulse_tier >= 2 or salvage < cost: return false
+	pulse_tier += 1
+	salvage -= cost
+	store()
+	return true
+
+func calibrate_weapon(slot: int) -> bool:
+	if slot < 0 or slot >= 3: return false
+	if completed < 3 and int(data.get_value("Progress","Blackout",0)) < 1: return false
+	var flag := 1 << slot
+	if salvage < 3 or calibrated_weapons & flag: return false
+	calibrated_weapons |= flag
+	salvage -= 3
+	store()
+	return true
 
 func maximum_integrity() -> int:
 	return [100,120,140,160][suit_tier]

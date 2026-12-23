@@ -26,6 +26,50 @@ var unavailable:Dictionary={}
 var activities:Dictionary={}
 var tracked:=&""
 var captions:Array[Dictionary]=[]
+var local_footprints:Array[Rect2]=[]
+var visited_parcels:Dictionary={}
+var hostile_area:=Rect2()
+var hostiles:Array[Vector2]=[]
+var rotate_minimap:=false
+var tracked_route:=PackedVector2Array()
+var loot:Array[Vector2]=[]
+
+func rotation_angle() -> float:
+	return PI-heading if rotate_minimap and not large else 0.
+
+func update_parcels() -> void:
+	for key in visits:
+		if visited_parcels.has(key): continue
+		var field:=String(key).split(",")
+		if field.size()!=2: continue
+		visited_parcels[key]=WIDE.parcels(Vector2i(field[0].to_int(),field[1].to_int()),chunk_side)
+
+func draw_parcels() -> void:
+	if large and zoom<2.:
+		return
+	for outline in local_footprints:
+		map_rect(outline,Color("#68878e"))
+	var center_at:=view_center()
+	var meters:=viewport_region().size.length()*.6/units()
+	for key in visits:
+		for parcel:Dictionary in visited_parcels.get(key,[]):
+			var point:Vector2=parcel.at
+			if center_at.distance_squared_to(point)>(meters+12.)*(meters+12.): continue
+			var extent:=WIDE.parcel_extent(parcel)
+			map_rect(Rect2(point-extent*.5,extent),Color("#5a8261") if parcel.type==&"grove" else Color("#77939a"))
+
+func draw_bearing(from:Vector2) -> void:
+	if waypoint.is_finite():
+		road(from,waypoint,Color("#b8a7faaa"),1.4,true)
+	elif activities.has(tracked) and not activities[tracked].done:
+		var at:Vector3=activities[tracked].position
+		for turn in tracked_route:
+			road(from,turn,Color("#a6f3faaa"),1.6,true)
+			from=turn
+		road(from,Vector2(at.x,at.z),Color("#a6f3faaa"),1.6,true)
+	elif goal!=Vector3.ZERO:
+		road(from,Vector2(goal.x,goal.z),Color("#f2bf76aa"),1.6,true)
+
 const SAFEHOUSES := {"Relay Safehouse":Vector2(0.,5.6),"Market Station":Vector2(3.1,37.2),"Lantern Station":Vector2(-35.,14.)}
 const BUILDINGS := {"Relay Exchange":Vector2(0.,-5.),"Dispatch Depot":Vector2(16.,40.),"Lantern Apartment":Vector2(-49.65,19.2),"Lantern Shelter":Vector2(-46.6,14.4),"Maintenance Store":Vector2(-2.41,-16.98),"Relay Night Clinic":Vector2(8.48,-2.61)}
 const ACCESS := {"Meridian crossing":Vector2(2.85,19.),"Floodline culvert":Vector2(-40.,345.),"Lantern foot link":Vector2(-34.,73.)}
@@ -99,10 +143,10 @@ func view_center()->Vector2:
 
 func project_point(point:Vector2)->Vector2:
 	var offset:=point-view_center()
-	return viewport_region().get_center()+Vector2(offset.x,-offset.y)*units()
+	return viewport_region().get_center()+Vector2(offset.x,-offset.y).rotated(rotation_angle())*units()
 
 func unproject(screen:Vector2)->Vector2:
-	var offset:=(screen-viewport_region().get_center())/units()
+	var offset:=((screen-viewport_region().get_center())/units()).rotated(-rotation_angle())
 	return view_center()+Vector2(offset.x,-offset.y)
 
 func magnify(factor:float,at:Vector2)->void:
@@ -165,6 +209,19 @@ func pan(relative:Vector2)->void:
 	queue_redraw()
 
 func map_rect(region:Rect2,color:Color,border:=false)->void:
+	if rotate_minimap and not large:
+		var corners:=PackedVector2Array([project_point(region.position),
+			project_point(Vector2(region.end.x,region.position.y)),project_point(region.end),
+			project_point(Vector2(region.position.x,region.end.y))])
+		var area:=viewport_region()
+		var clip:=PackedVector2Array([area.position,Vector2(area.end.x,area.position.y),area.end,Vector2(area.position.x,area.end.y)])
+		for shape:PackedVector2Array in Geometry2D.intersect_polygons(corners,clip):
+			if shape.size()<3: continue
+			if border:
+				shape.append(shape[0])
+				draw_polyline(shape,color,1.,true)
+			else: draw_colored_polygon(shape,color)
+		return
 	var upper:=project_point(Vector2(region.position.x,region.end.y))
 	var lower:=project_point(Vector2(region.end.x,region.position.y))
 	var cropped:=Rect2(upper,lower-upper).intersection(viewport_region())
@@ -172,7 +229,7 @@ func map_rect(region:Rect2,color:Color,border:=false)->void:
 		if border: draw_rect(cropped,color,false,1.)
 		else: draw_rect(cropped,color)
 
-func road(from:Vector2,to:Vector2,tint:Color,width:float)->void:
+func road(from:Vector2,to:Vector2,tint:Color,width:float,dashed:=false)->void:
 	var start:=project_point(from)
 	var target:=project_point(to)
 	var area:=viewport_region()
@@ -183,7 +240,9 @@ func road(from:Vector2,to:Vector2,tint:Color,width:float)->void:
 	for i in range(4):
 		var hit:Variant=Geometry2D.segment_intersects_segment(start,target,corners[i],corners[(i+1)%4])
 		if hit is Vector2 and not points.has(hit): points.append(hit)
-	if points.size()>=2: draw_line(points[0],points[1],tint,width,true)
+	if points.size()<2: return
+	if dashed: draw_dashed_line(points[0],points[1],tint,width,5.,true,true)
+	else: draw_line(points[0],points[1],tint,width,true)
 
 func marker(point:Vector2,caption:String,tint:Color,radius:float,priority:=0)->void:
 	var at:=project_point(point)
@@ -226,6 +285,11 @@ func _draw()->void:
 		map_rect(MAP.AREAS[id],Color("#304652") if known else Color("#22343e"))
 		map_rect(MAP.AREAS[id],Color("#54848b"),true)
 		marker(MAP.AREAS[id].get_center(),MAP.NAMES[id],Color("#d4bda4"),1.2,3)
+	update_parcels()
+	draw_parcels()
+	if hostile_area.has_area():
+		map_rect(hostile_area,Color("#b151554c"))
+		map_rect(hostile_area,Color("#f58d81"),true)
 	for line in MAP.ROADS:
 		for index in range(line.size()-1):
 			road(line[index],line[index+1],Color("#65818b"),2.)
@@ -263,6 +327,9 @@ func _draw()->void:
 		marker(Vector2(-220,426),"FLOODLINE",Color("#a8c5ce"),1.4)
 		marker(Vector2(70,632),"GLASSLINE CORRIDOR",Color("#a8c5ce"),1.4)
 		marker(Vector2(-91,859),"ASHWOOD OUTSKIRTS",Color("#a8c5ce"),1.4)
+	draw_bearing(Vector2(player.x,player.z))
+	for hostile in hostiles: marker(hostile,"Robot contact",Color("#fb806e"),3.,5)
+	for cache in loot: marker(cache,"Supply cache" if local_detail else "",Color("#f5d086"),2.6,2)
 	for id in activities:
 		var mark:Dictionary=activities[id]
 		var spot:Vector3=mark.position
@@ -278,20 +345,20 @@ func _draw()->void:
 	draw_captions()
 	if not large:
 		var font:=ThemeDB.fallback_font
-		draw_string(font,Vector2(size.x-22.,21.),"N",HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#a3f5dd"))
+		draw_string(font,Vector2(size.x-22.,21.),"↑" if rotate_minimap else "N",HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#a3f5dd"))
 		var scale_end:=Vector2(size.x-13.,size.y-10.)
 		draw_line(scale_end-Vector2(units()*25.,0),scale_end,Color("#a7bcc7"),1.5,true)
 		draw_string(font,scale_end-Vector2(65.,-4.),"25 m",HORIZONTAL_ALIGNMENT_LEFT,-1.,10,Color("#bcd0d6"))
 	var here:=project_point(Vector2(player.x,player.z))
 	if viewport_region().has_point(here):
-		var forward:=Vector2(-sin(heading),cos(heading))
+		var forward:=Vector2(-sin(heading),cos(heading)).rotated(rotation_angle())
 		draw_colored_polygon(PackedVector2Array([here+forward*8.,here+forward.rotated(2.4)*5.5,here+forward.rotated(-2.4)*5.5]),Color("#5bf8de"))
 	if large:
 		var font:=ThemeDB.fallback_font
-		var legend:=[["Safehouse","#8ee9b6"],["Building","#ffce91"],["Vehicle","#deb1ff"],["Story lock","#f18b9a"],["Activity","#65cfe7"]]
+		var legend:=[["Safehouse","#8ee9b6"],["Building","#ffce91"],["Vehicle","#deb1ff"],["Robot","#fb806e"],["Activity","#65cfe7"]]
 		var x:=13.
 		for entry in legend:
 			draw_circle(Vector2(x+3.,size.y-28.),3.,Color(entry[1]))
 			draw_string(font,Vector2(x+11.,size.y-24.),entry[0],HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#cee4ef"))
 			x+=font.get_string_size(entry[0],HORIZONTAL_ALIGNMENT_LEFT,-1.,12).x+25.
-		draw_string(font,Vector2(12,size.y-8.),"Drag to pan · Scroll or +/− to zoom · Tap an activity to track · × clears",HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#cee4ef"))
+		draw_string(font,Vector2(12,size.y-8.),"Pan · +/− zoom · Tap to track or pin · Dashed line guides toward objective",HORIZONTAL_ALIGNMENT_LEFT,-1.,12,Color("#cee4ef"))

@@ -216,7 +216,7 @@ func update_touch_settings(values:Dictionary) -> void:
 	mobile_pad.inset=values[&"TouchInset"]
 	touch_layout_key=[]
 
-func refresh_mobile(armed:bool,nearby:bool) -> void:
+func refresh_mobile(armed:bool,nearby:bool,recovery:=false) -> void:
 	if mobile_pad==null: return
 	mobile_pad.visible=not panel.visible
 	var size:=get_viewport().get_visible_rect().size
@@ -224,7 +224,7 @@ func refresh_mobile(armed:bool,nearby:bool) -> void:
 	if OS.has_feature("mobile"):
 		safe=TOUCH.safe_view(size,Vector2(DisplayServer.window_get_size()),Rect2(DisplayServer.get_display_safe_area()))
 	var next:=&"map" if city_map.large else &"drive" if vehicle_mode else &"foot"
-	var key:=[safe,next,armed,nearby,mobile_pad.parkour,mobile_pad.shield,mobile_pad.scan,confined]
+	var key:=[safe,next,armed,nearby,mobile_pad.parkour,mobile_pad.shield,mobile_pad.scan,confined,recovery]
 	if touch_layout_key==key: return
 	if mobile_pad.mode!=next: mobile_pad.cancel()
 	touch_layout_key=key
@@ -232,6 +232,7 @@ func refresh_mobile(armed:bool,nearby:bool) -> void:
 	mobile_pad.confined=confined
 	mobile_pad.armed=armed
 	mobile_pad.context=nearby
+	mobile_pad.recovery=recovery
 	mobile_pad.layout(safe)
 	city_map.place_mobile(safe,mobile_pad.rail_end)
 	mobile_pad.look_exclusion=city_map.get_rect() if not confined and not city_map.large else Rect2()

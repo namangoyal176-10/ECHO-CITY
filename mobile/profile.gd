@@ -5,6 +5,8 @@ const CONTROL={
 	&"TouchOpacity":[.35,1.,.05,.78,"Touch opacity"],
 	&"TouchPosition":[0.,1.,.05,0.,"Raise touch controls"],
 	&"TouchInset":[0.,1.,.05,0.,"Bring touch clusters inward"],
+	&"AutoSprint":[0.,1.,1.,0.,"Automatic sprint"],
+	&"RotateMap":[0.,1.,1.,0.,"Rotate minimap with heading"],
 	&"AimAssist":[0.,1.,.05,.28,"Aim assistance"],
 }
 const VIDEO={

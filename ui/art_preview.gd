@@ -1,12 +1,15 @@
 extends SubViewportContainer
 
 const RAVEN = preload("res://assets/marine.glb")
+var turntable:Node3D
+var rotating:=false
+
 const FINISH = preload("res://characters/raven_finish.gd")
 
-func present(model: Node3D, size := 1., center := Vector3.ZERO, armor := Vector3i(-1,0,0)) -> void:
-	custom_minimum_size.y = 225.
+func present(model: Node3D, size := 1., center := Vector3.ZERO, armor := Vector3i(-1,0,0), inspect:=false) -> void:
+	custom_minimum_size.y=280. if inspect else 225.
 	stretch = true
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter=Control.MOUSE_FILTER_STOP if inspect else Control.MOUSE_FILTER_IGNORE
 	var stage := SubViewport.new()
 	stage.own_world_3d = true
 	stage.scaling_3d_scale = .72 if OS.has_feature("mobile") else 1.
@@ -16,10 +19,20 @@ func present(model: Node3D, size := 1., center := Vector3.ZERO, armor := Vector3
 	var pivot := Node3D.new()
 	stage.add_child(pivot)
 	pivot.rotation.y = -.42
+	if inspect: turntable=pivot
 	pivot.add_child(model)
 	model.scale *= size
 	model.position -= center*size
 	if armor.x>=0: FINISH.apply(model,armor)
+	if inspect:
+		var players:=model.find_children("*","AnimationPlayer",true,false)
+		if not players.is_empty():
+			var player:AnimationPlayer=players.front()
+			for clip in player.get_animation_list():
+				if "idle" in clip.to_lower():
+					player.get_animation(clip).loop_mode=Animation.LOOP_LINEAR
+					player.play(clip,.15)
+					break
 	var camera := Camera3D.new()
 	stage.add_child(camera)
 	camera.position = Vector3(2.8,1.15,3.65)
@@ -36,3 +49,16 @@ func present(model: Node3D, size := 1., center := Vector3.ZERO, armor := Vector3
 	fill.rotation_degrees = Vector3(-10,138,0)
 	fill.light_color = Color("#65edff")
 	fill.light_energy = .78
+
+
+func _gui_input(event:InputEvent) -> void:
+	if turntable==null: return
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		rotating=event.pressed
+		accept_event()
+	elif event is InputEventMouseMotion and rotating:
+		turntable.rotation.y+=event.relative.x*.012
+		accept_event()
+	elif event is InputEventScreenDrag:
+		turntable.rotation.y+=event.relative.x*.012
+		accept_event()

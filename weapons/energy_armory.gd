@@ -11,6 +11,10 @@ const RELOAD := [1.05,.87,1.28]
 
 var owned := 0
 var amplified:=false
+var calibrated:=0
+
+static func damage(slot:int,boosted:bool,tuned:int) -> int:
+	return roundi(DAMAGE[slot]*(1.15 if boosted else 1.)*(1.08 if tuned & (1 << slot) else 1.))
 var reserve_pouch:=false
 var equipped: bool:
 	get: return owns(slot)
@@ -140,7 +144,7 @@ func tick(dt:float) -> void:
 			if body.has_meta("energy_target"):
 				var target:Node3D=body.get_meta("energy_target")
 				var previous:int=target.health
-				target.receive_energy(roundi(DAMAGE[bolt.weapon]*(1.15 if amplified else 1.)),1.9 if bolt.weapon==2 else 0.,bolt.at)
+				target.receive_energy(damage(bolt.weapon,amplified,calibrated),1.9 if bolt.weapon==2 else 0.,bolt.at)
 				if target.health<previous: confirmed.emit(target)
 				else: armored.emit(target)
 		trace(start,finish,bolt.weapon)
