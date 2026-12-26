@@ -1,6 +1,7 @@
 extends "res://environments/relay_exchange.gd"
 
 signal mission_finished(id: int, replay: bool)
+signal quick_finished(summary:Dictionary)
 signal menu_requested
 signal roam_requested
 
@@ -23,6 +24,9 @@ var launch_zone := &""
 var free_roam := false
 const OPERATIVES=preload("res://characters/operatives.gd")
 const AID_POINT=preload("res://world/relay_checkpoint_art.gd")
+const QUICK=preload("res://world/quick_battle.gd")
+var quick:Node3D
+var quick_mode:=false
 const ROAD_PATROL=preload("res://world/relay_patrol.gd")
 var road_patrol:Node3D
 var chapter:Node3D
@@ -225,9 +229,10 @@ func _ready() -> void:
 	capture_mode="--review-capture" in args or capture_city or capture_expanse
 	var profile_path:=str(launch_options.get("path",SAVE.PATH))
 	var operative_profile:=save.read(profile_path)
-	free_roam=mode=="free"
+	quick_mode=mode=="quick"
+	free_roam=mode=="free" or quick_mode
 	save_path=roaming_path(profile_path) if free_roam else profile_path
-	save_enabled=not (smoke or capture_mode or practice or vehicle_practice or launch_options.get("replay",false))
+	save_enabled=not (smoke or capture_mode or practice or vehicle_practice or quick_mode or launch_options.get("replay",false))
 	config=save.read(save_path) if save_enabled or not launch_options.is_empty() else ConfigFile.new()
 	if free_roam:
 		var source:=save.read(profile_path)
@@ -235,7 +240,7 @@ func _ready() -> void:
 			if not source.has_section(section): continue
 			for key in source.get_section_keys(section):
 				if not config.has_section_key(section,key): config.set_value(section,key,source.get_value(section,key))
-	if mode in ["story","free"]:
+	if mode in ["story","free","quick"]:
 		campaign=CAMPAIGN.new()
 		campaign.install(self,launch_options)
 		chapter=campaign.operation
@@ -247,7 +252,7 @@ func _ready() -> void:
 			chapter_clearance=profile_state.completed
 			campaign.state.suit_tier=maxi(campaign.state.suit_tier,profile_state.suit_tier)
 			campaign.state.pulse_tier=profile_state.pulse_tier
-			campaign.state.calibrated_weapons=profile_state.calibrated_weapons
+			campaign.state.calibrated_weapons|=profile_state.calibrated_weapons
 			campaign.state.equipped_finish=profile_state.equipped_finish
 			campaign.state.equipped_amber=profile_state.equipped_amber
 	difficulty=DIFFICULTY.selection(save.read(profile_path) if practice else config)
@@ -263,7 +268,7 @@ func _ready() -> void:
 	}
 	if mobile_session: MOBILE.read_into(config,choices)
 	build_exchange()
-	if not practice:
+	if not practice and not quick_mode:
 		clinic=CLINIC.new()
 		add_child(clinic)
 		clinic.install(self)
@@ -312,7 +317,7 @@ func _ready() -> void:
 		elif wide_state.checkpoint!=&"": wide.build_hub(wide_state.checkpoint)
 		else: streamer.ready_at(city_progress.checkpoint,runner.position)
 	var operative_clearance:=int(operative_profile.get_value("Campaign","Completed",0))
-	if not smoke and not capture_mode and mode in ["free","combat","enemy","vehicle","survival"]:
+	if not smoke and not capture_mode and mode in ["free","quick","combat","enemy","vehicle","survival"]:
 		runner.operative=OPERATIVES.selected(operative_profile,operative_clearance)
 	runner.model_scene=OPERATIVES.model(operative_profile,runner.operative)
 	if free_roam: campaign.state.nova_active=runner.operative==OPERATIVES.NOVA
@@ -326,10 +331,11 @@ func _ready() -> void:
 	runner.mobile_control=mobile_session
 	runner.parkour_enabled=enemy_practice or chapter_clearance>=6 or (campaign!=null and campaign.id>=6)
 	runner.slide_enabled=enemy_practice or chapter_clearance>=8 or (campaign!=null and campaign.id>=8)
+	if quick_mode: runner.yaw=QUICK.FACING
 	add_child(runner)
 	fleet=FLEET.new()
 	add_child(fleet)
-	if not practice: fleet.install(self,runner,vehicle_practice,smoke or capture_mode)
+	if not practice and not quick_mode: fleet.install(self,runner,vehicle_practice,smoke or capture_mode)
 	if vehicle_practice: hud.flash("Vehicle practice · E boards · drive north to the Floodline bridges")
 	runner.footstep.connect(func():
 		audio.play_at(&"metal_step" if is_interior(runner.position) else &"footstep",runner.global_position)
@@ -346,7 +352,7 @@ func _ready() -> void:
 	bind_robot(guard)
 	NAV.install(self,[Rect2(-2.55,-4.45,1.59,8.39),Rect2(-.96,-4.45,1.92,8.39),
 		Rect2(.96,-4.45,1.83,8.39),Rect2(-.96,-15.1,1.92,10.65)])
-	if practice or (campaign!=null and campaign.id==1):
+	if practice or quick_mode or (campaign!=null and campaign.id==1):
 		guard.hide()
 		guard.process_mode=Node.PROCESS_MODE_DISABLED
 		guard.vehicle_contact.collision_layer=0
@@ -389,7 +395,20 @@ func _ready() -> void:
 		unlock_armory(int(config.get_value("Progress","EquippedWeapon",0)))
 	pickup.visible=not practice and not free_roam and blackout.phase==BLACKOUT.Phase.ARMORY
 	issue_label.enabled=pickup.visible
-	if free_roam:
+	if quick_mode:
+		var can_elite:bool=campaign.state.collected.has(QUICK.KEY)
+		quick=QUICK.new()
+		add_child(quick)
+		quick.install(self,can_elite and launch_options.get("activity",&"")==QUICK.ELITE_KEY)
+		tracked_activity=QUICK.KEY
+		wide_state.waypoint=Vector2.INF
+		unlock_armory(clampi(int(config.get_value("QuickBattle","Loadout",0)),0,2))
+		armory.practice_refill()
+		inventory.reward()
+		zone=&"market"
+		hud.city_map.discovered=3
+		hud.city_map.battle_view=true
+	elif free_roam:
 		fieldwork=FIELDWORK.new()
 		add_child(fieldwork)
 		fieldwork.install(self)
@@ -427,7 +446,7 @@ func _ready() -> void:
 			chapter.setup()
 			unlock_armory(int(config.get_value("Progress","EquippedWeapon",0)))
 			inventory.reward()
-		if campaign!=null and (free_roam or campaign.id>=2) and not campaign.replay:
+		if campaign!=null and (free_roam or campaign.id>=2) and not campaign.replay and not quick_mode:
 			memories=MEMORIES.new()
 			add_child(memories)
 			memories.install(self)
@@ -657,6 +676,7 @@ func set_waypoint(point:Vector2)->void:
 	hud.flash("Waypoint placed" if point.is_finite() else "Waypoint cleared")
 
 func activity_markers() -> Dictionary:
+	if quick!=null: return {QUICK.KEY:{"position":quick.objective,"name":quick.heading(),"done":quick.objective==Vector3.ZERO}}
 	var markers:Dictionary=fieldwork.objectives() if fieldwork!=null else {}
 	if free_roam:
 		if road_patrol!=null: markers[ROAD_PATROL.KEY]=road_patrol.marker()
@@ -685,6 +705,9 @@ func track_activity(id:StringName) -> void:
 	hud.flash("Tracking "+markers[id].name)
 
 func spawn_position()->Vector3:
+	if quick_mode:
+		launch_zone=&"market"
+		return QUICK.SPAWN
 	if vehicle_practice: return FLEET.PRACTICE_START
 	if practice: return PRACTICE_SPAWN
 	if campaign!=null:
@@ -750,7 +773,7 @@ func market_services() -> Node3D:
 	return market.services if is_instance_valid(market) else null
 
 func city_combat_enabled() -> bool:
-	return not practice and (campaign==null or campaign.id!=1)
+	return not practice and not quick_mode and (campaign==null or campaign.id!=1)
 
 func update_city(dt:float) -> void:
 	if practice: return
@@ -772,10 +795,10 @@ func update_city(dt:float) -> void:
 	var inside:bool=is_interior(runner.position) or (clinic!=null and clinic.room(runner.position))
 	var market:Node3D=market_services()
 	if market!=null:
-		market.tick(dt)
+		if not quick_mode: market.tick(dt)
 		inside=inside or (market.SHOP.has_point(point) and runner.position.y<3.1)
 	runner.camera_indoor=inside
-	weather.tick(dt,runner.position,int(choices[&"EffectsQuality"]) if mobile_session else lighting_quality,inside,not CITY.AREAS.has(zone))
+	weather.tick(dt,runner.position,int(choices[&"EffectsQuality"]) if mobile_session else lighting_quality,inside,not CITY.AREAS.has(zone),zone==&"market")
 	audio.set_world(zone,weather.mode,inside,dt)
 	for id in streamer.active:
 		var section:Node3D=streamer.active[id]
@@ -877,6 +900,7 @@ func unlock_armory(preferred := 0) -> void:
 func active_robot(robot:Node3D) -> bool:
 	if not is_instance_valid(robot) or robot.defeated or not robot.is_inside_tree() or robot.process_mode==Node.PROCESS_MODE_DISABLED: return false
 	if survival!=null: return not survival.ended and robot in survival.robots
+	if quick!=null: return quick.contains(robot)
 	if road_patrol!=null and robot==road_patrol.unit: return true
 	var market:=market_services()
 	if market!=null and robot==market.sentry: return zone==&"market"
@@ -1028,6 +1052,7 @@ func tracking_side_objective() -> bool:
 	return signal_trace.tracked and signal_trace.goal()!=Vector3.ZERO
 
 func map_goal() -> Vector3:
+	if quick!=null: return quick.objective
 	if practice: return Vector3.ZERO
 	if campaign!=null and campaign.id>0 and not tracking_side_objective(): return campaign.goal()
 	if signal_trace.tracked and signal_trace.stage>0 and signal_trace.goal()!=Vector3.ZERO: return signal_trace.goal()
@@ -1409,6 +1434,9 @@ func interact() -> void:
 		survival.resupply()
 		return
 	var at:Vector3=runner.global_position+Vector3.UP*.60
+	if quick!=null:
+		quick.interact(at)
+		return
 	if practice:
 		interact_district(at)
 		return
@@ -1500,6 +1528,7 @@ func fire() -> bool:
 	if market!=null: local_units.append(market.sentry)
 	if fieldwork!=null: local_units.append(fieldwork.stalker)
 	if road_patrol!=null: local_units.append(road_patrol.unit)
+	if quick!=null: local_units.append_array(quick.units)
 	for unit in local_units:
 		if not active_robot(unit) or unit.disrupted>0. or pulse_eye.distance_to(unit.eye())>=PULSE.RANGE or not unit.clear_line(pulse_eye,unit.eye()): continue
 		if not active_robot(receiver) or receiver.disrupted>0. or not receiver.clear_line(pulse_eye,receiver.eye()) or pulse_eye.distance_to(receiver.eye())>pulse_eye.distance_to(unit.eye()): receiver=unit
@@ -1567,6 +1596,10 @@ func mark_combat_bar(unit:Node3D,above:Vector3,alert:bool) -> void:
 		hud.combat_feedback.tags.append({"at":point,"ratio":float(unit.health)/maxf(1.,unit.maximum_health),"alert":alert})
 
 func encounter_state() -> int:
+	if quick!=null:
+		for unit in quick.units:
+			if not unit.defeated and unit.state in [WATCHER.State.CHARGE,WATCHER.State.PURSUE]: return unit.state
+		return WATCHER.State.PATROL
 	if road_patrol!=null and is_instance_valid(road_patrol.unit) and active_robot(road_patrol.unit):
 		var posture:int=road_patrol.unit.state
 		if posture in [WATCHER.State.CHARGE,WATCHER.State.PURSUE,WATCHER.State.ALERT]: return posture
@@ -1638,6 +1671,9 @@ func damage_player(damage:int, source:=Vector3.INF) -> void:
 	hud.flash("INTEGRITY −%d%s" % [damage,direction])
 	audio.play_at(&"warning",runner.global_position)
 	if integrity==0:
+		if quick!=null:
+			quick.fail()
+			return
 		if survival!=null:
 			survival.finish(false)
 			return
@@ -1658,6 +1694,7 @@ func step_door(door: AnimatableBody3D, dt: float, was_open: bool) -> bool:
 	return open_now
 
 func playable_at(at: Vector3) -> bool:
+	if quick!=null: return CITY.MARKET.grow(1.5).has_point(Vector2(at.x,at.z)) and at.y>=-1.5
 	if practice: return DISTRICT.TRAINING.contains(at)
 	return CITY.valid(at) or WIDE.valid(at) or (chapter!=null and chapter.contains(at))
 
@@ -1683,6 +1720,7 @@ func _physics_process(dt: float) -> void:
 		if clinic!=null: clinic.tick(dt)
 		if fieldwork!=null: fieldwork.tick(dt)
 		if road_patrol!=null: road_patrol.tick(dt)
+		if quick!=null: quick.tick(dt)
 		if zone==&"relay" and city_combat_enabled(): guard.step(dt,combat_point(),detection_stealth())
 		if sentinel!=null and zone==&"relay":
 			sentinel.step(dt,Vector3(0,1.,25.) if practice and not enemy_practice else combat_point(),detection_stealth())
@@ -1726,9 +1764,9 @@ func _physics_process(dt: float) -> void:
 		map_overlay.heading=runner.yaw
 		map_overlay.rotate_minimap=choices.get(&"RotateMap",0.)>.5
 		map_overlay.local_footprints=local_footprints
-		map_overlay.hostile_area=ROAD_PATROL.LIMITS if road_patrol!=null and not road_patrol.cleared else Rect2()
+		map_overlay.hostile_area=QUICK.STREET if quick!=null and quick.stage==QUICK.Stage.STREET else ROAD_PATROL.LIMITS if road_patrol!=null and not road_patrol.cleared else Rect2()
 		map_overlay.zone=zone
-		map_overlay.discovered=city_progress.discovered
+		map_overlay.discovered=3 if quick!=null else city_progress.discovered
 		map_overlay.activities=activity_markers()
 		map_overlay.tracked=tracked_activity
 		map_overlay.tracked_route=PackedVector2Array()
@@ -1737,6 +1775,10 @@ func _physics_process(dt: float) -> void:
 				if runner.position.z<turn.y-.45:
 					map_overlay.tracked_route.append(turn)
 		map_overlay.loot.clear()
+		if quick!=null:
+			map_overlay.tracked=QUICK.KEY
+			map_overlay.tracked_route=quick.route(runner.position)
+			if quick.supplies_ready(): map_overlay.loot.append(Vector2(QUICK.ART.MEDICAL.x,QUICK.ART.MEDICAL.z))
 		if aid_point_available() and AID_POINT.CACHE.distance_squared_to(runner.position)<45.*45.:
 			map_overlay.loot.append(Vector2(AID_POINT.CACHE.x,AID_POINT.CACHE.z))
 		for key in wide.current:
@@ -1857,8 +1899,12 @@ func _physics_process(dt: float) -> void:
 			if tracked_activity==ROAD_PATROL.KEY:
 				hud.objective.text="ROAD PATROL CLEARED" if tracked.done else "DEFEAT THE SENTINEL  /  %d m" % distance
 		if memories!=null and not memories.clue().is_empty(): hud.objective.text=memories.clue()
+		if quick!=null:
+			hud.objective.text=quick.heading()+"   ·   %d m" % roundi(at.distance_to(quick.objective)) if quick.objective!=Vector3.ZERO else quick.heading()
+			text_now=quick.prompt(at)
 		hud.prompt.text=("[E]  " if not OS.has_feature("mobile") else "USE  ")+text_now if not text_now.is_empty() else ""
 		if mobile_session:
+			hud.mobile_pad.show_stances(runner.aiming,runner.crouching)
 			hud.refresh_mobile(armory.equipped,not text_now.is_empty() and text_now not in ["Echo trace nearby","Forensic Echo trace"],signal_trace!=null and signal_trace.cells>0)
 			update_mobile_camera()
 		if text_now in ["Echo trace nearby","Forensic Echo trace"]: hud.prompt.text=("[X]" if not OS.has_feature("mobile") else "SCAN")+"  Read Echo Memory"

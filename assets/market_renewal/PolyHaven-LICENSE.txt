@@ -1,0 +1,15 @@
+Meridian Market surface textures
+
+Poly Haven distributes these assets under Creative Commons CC0 1.0 Universal.
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Concrete Floor, 1K diffuse, tangent-space OpenGL normal and packed ARM maps
+https://polyhaven.com/a/concrete_floor
+
+Red Brick 03, 1K diffuse, tangent-space OpenGL normal and packed ARM maps
+https://polyhaven.com/a/red_brick_03
+
+ARM channels carry ambient occlusion, roughness and metallic data. The Godot
+imports use VRAM compression for desktop and mobile. See Prototype-LICENSE.txt
+for the existing character rigs, vegetation and modular props reused here.

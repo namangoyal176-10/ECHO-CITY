@@ -77,6 +77,9 @@ func show_startup() -> void:
 func play(mode: String, level: int, start: bool, replay: bool) -> void:
 	launch.call_deferred(mode,level,start,replay)
 
+func quick_battle(elite:=false) -> void:
+	launch.call_deferred("quick",0,false,false,&"meridian_quick_elite" if elite else &"meridian_quick_battle")
+
 func dispatch(id:StringName) -> void:
 	launch.call_deferred("free",0,false,false,id)
 
@@ -85,6 +88,7 @@ func launch(mode: String, level: int, start: bool, replay: bool, activity:=&"") 
 	world = WORLD.instantiate()
 	world.launch_options = {"mode":mode,"path":profile,"level":level,"start":start,"replay":replay,"activity":activity,"touch_test":replay_touch_input and DisplayServer.get_name()=="headless"}
 	world.mission_finished.connect(finish,CONNECT_DEFERRED)
+	world.quick_finished.connect(finish_battle,CONNECT_DEFERRED)
 	world.menu_requested.connect(return_to_menu)
 	world.roam_requested.connect(play.bind("free",0,false,false))
 	add_child(world)
@@ -103,6 +107,13 @@ func finish(level: int, replay: bool) -> void:
 	if not is_instance_valid(world): return
 	menu.results(level,replay,world.campaign.state)
 	drop_world()
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	menu.show()
+
+func finish_battle(summary:Dictionary) -> void:
+	if not is_instance_valid(world): return
+	drop_world()
+	menu.battle_results(summary)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	menu.show()
 

@@ -11,6 +11,12 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 10 · Meridian Market Quick Battle
+
+Choose **Quick Battle** in the lobby to start armed and near enemies in the redesigned Meridian Market. Clear the patrol, enter Dispatch Depot and escort the technician through the north shutter. A first clear unlocks an Elite run with a Titan. Both variants award first-clear XP and salvage in a separate Free Roam ledger from the campaign.
+
+The Android 0.10.0 evaluation uses a separate app ID and can be installed alongside the existing game. See the [Phase 10 report](docs/PHASE_10.md) for the play route, asset licenses, verification and signing details.
+
 ## Phase 9E · Combat repair
 
 North Crossing now gives a clear Sentinel objective and control prompts. Quick desktop clicks and Android taps use the same shot queue. Weapons aim from the shoulder and retain their visible muzzle and grip. Use **F / MELEE** in close combat. Robots physically block on-foot movement and keep their attack spacing. Health bars, damage direction, and optional damage numbers show what each hit did.

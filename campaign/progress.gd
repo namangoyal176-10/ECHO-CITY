@@ -82,12 +82,12 @@ func award(id: int) -> bool:
 	store()
 	return true
 
-func collect(key: StringName) -> bool:
+func collect(key:StringName,experience:=20,recovered_salvage:=1) -> bool:
 	if key.is_empty() or collected.has(key): return false
 	collected[key] = true
-	salvage += 1
-	xp += 20
-	if nova_active: nova_xp+=20
+	salvage += recovered_salvage
+	xp += experience
+	if nova_active: nova_xp+=experience
 	store()
 	return true
 
@@ -110,9 +110,9 @@ func upgrade_pulse() -> bool:
 	store()
 	return true
 
-func calibrate_weapon(slot: int) -> bool:
+func calibrate_weapon(slot:int,requires_campaign:=true) -> bool:
 	if slot < 0 or slot >= 3: return false
-	if completed < 3 and int(data.get_value("Progress","Blackout",0)) < 1: return false
+	if requires_campaign and completed < 3 and int(data.get_value("Progress","Blackout",0)) < 1: return false
 	var flag := 1 << slot
 	if salvage < 3 or calibrated_weapons & flag: return false
 	calibrated_weapons |= flag

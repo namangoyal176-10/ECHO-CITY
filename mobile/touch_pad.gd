@@ -13,7 +13,7 @@ const ICONS={
 	&"field_cell":[[-6,0],[6,0],[0,-6],[0,6]],
 	&"cloak":[[-7,0],[0,-5],[0,-5],[7,0],[7,0],[0,5],[0,5],[-7,0],[-7,5],[7,-5]],
 	&"crouch":[[-6,4],[5,4],[-4,1],[2,1],[2,1],[5,-3]],
-	&"shoot":[[-5,0],[5,0],[0,0],[0,5]],
+	&"shoot":[[-7,-4],[-7,4],[-7,-4],[1,-4],[1,-4],[6,0],[6,0],[1,4],[1,4],[-7,4]],
 	&"aim":[[-6,0],[-3,0],[3,0],[6,0],[0,-6],[0,-3],[0,3],[0,6]],
 	&"jump":[[-5,2],[0,-4],[0,-4],[5,2],[0,-4],[0,6]],
 	&"interact":[[-5,0],[-2,3],[-2,3],[5,-4]],
@@ -52,6 +52,7 @@ var cloak:=false
 var cloak_shield:=false
 var scan:=false
 var recovery:=false
+var stances:=Vector2i.ZERO
 var scale_buttons:=1.
 var opacity:=.78
 var offset:=0.
@@ -115,6 +116,12 @@ func layout(safe:Rect2) -> void:
 func put(action:StringName,caption:String,at:Vector2,dimensions:Vector2) -> void:
 	buttons[action]={"rect":Rect2(at,dimensions),"caption":caption}
 
+func show_stances(aimed:bool,crouched:bool) -> void:
+	var next:=Vector2i(int(aimed),int(crouched))
+	if next==stances: return
+	stances=next
+	queue_redraw()
+
 func cancel() -> void:
 	fingers.clear()
 	held.clear()
@@ -169,7 +176,8 @@ func _draw() -> void:
 	for action in buttons:
 		var entry:Dictionary=buttons[action]
 		var box:Rect2=entry.rect
-		draw_style_box(button_style(held.has(action)),box)
+		var selected:bool=held.has(action) or (action==&"aim" and stances.x>0) or (action==&"crouch" and stances.y>0)
+		draw_style_box(button_style(selected,action==&"shoot"),box)
 		var font:=ThemeDB.fallback_font
 		var size_px:=maxi(10,mini(14,roundi(box.size.y*.27)))
 		var span:=font.get_string_size(entry.caption,HORIZONTAL_ALIGNMENT_LEFT,-1.,size_px)
@@ -187,13 +195,13 @@ func _draw() -> void:
 		draw_circle(anchor+move*axis_radius*.7,axis_radius*.32,Color(.51,.89,.88,opacity*.66))
 
 var styles:Dictionary={}
-func button_style(down:bool) -> StyleBoxFlat:
-	var key:=Vector2(opacity,float(down))
+func button_style(down:bool,fire:=false) -> StyleBoxFlat:
+	var key:=Vector3(opacity,float(down),float(fire))
 	if styles.has(key): return styles[key]
 	if styles.size()>4: styles.clear()
 	var finish:=StyleBoxFlat.new()
 	finish.bg_color=Color(.17,.47,.57,opacity) if down else Color(.09,.19,.27,opacity)
-	finish.border_color=Color(.54,.75,.81,opacity)
+	finish.border_color=Color(1.,.72,.38,opacity) if fire else Color(.54,.75,.81,opacity)
 	finish.set_border_width_all(1)
 	finish.set_corner_radius_all(22)
 	styles[key]=finish

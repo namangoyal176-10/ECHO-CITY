@@ -3,14 +3,15 @@ extends "res://world/district_geometry.gd"
 const EXCHANGE=preload("res://world/market_exchange.gd")
 var services:Node3D
 
+const RENEWAL=preload("res://world/meridian_renewal.gd")
 const DRESSING=preload("res://world/showcase_dressing.gd")
 const MAP=preload("res://world/city_layout.gd")
 
 func prepare(owner_city:Node3D) -> void:
 	setup(owner_city,Rect2(10,40,12,11))
-	road_overlay(Rect2(-.55,19,7.8,53.),.014)
-	road_overlay(Rect2(-16,29.6,40.,4.80),.019)
-	road_overlay(Rect2(-14,49.1,37.9,4.55),.017)
+	RENEWAL.install_materials(owner_city)
+	for index in RENEWAL.MARKET_ROADS.size():
+		road_overlay(RENEWAL.MARKET_ROADS[index],[.014,.019,.017][index])
 	for z in range(21,73,3):
 		if z not in [30,33,51]: stripe(Rect2(3.21,z,.095,1.6))
 	for x in range(-14,23,3): stripe(Rect2(x,31.94,1.65,.10))
@@ -30,9 +31,7 @@ func prepare(owner_city:Node3D) -> void:
 	sign_at("INDUSTRIAL ACCESS / LOCKED",Vector3(23.52,3.1,52.9),-PI*.5,Color("#ffb081"))
 
 func dress_streets() -> void:
-	for entry in [[Vector3(-9,0,23.4),15.4,false],[Vector3(-10,0,42.0),14.0,true],
-			[Vector3(-10,0,59.3),15.3,false],[Vector3(16.5,0,61.5),13.5,true]]:
-		tower(entry[0],8.85,entry[1],7.1,entry[2])
+	RENEWAL.blocks(self)
 	for z:float in [26.5,41.,56.,68.]:
 		stripe(Rect2(5.85,z,.12,1.24))
 		stripe(Rect2(.15,z,.12,1.24))
@@ -42,8 +41,6 @@ func dress_streets() -> void:
 		planted_seat(Vector3(-3.7,0.,z))
 	prop("district_facade",Vector3(10.5,4.8,23),Vector3(6.5,9.6,6.1),PI*.5)
 	block(Vector3(10.5,4.8,23),Vector3(6.4,9.6,5.6),"plaster")
-	prop("basemodule_garage",Vector3(11.6,1.93,58.6),Vector3(5.2,3.86,4.3),PI)
-	block(Vector3(11.6,1.80,58.6),Vector3(5.15,3.6,4.25),"conduit")
 	prop("containers_C",Vector3(19.0,.82,55.9),Vector3(3.2,1.64,1.66),.19)
 	block(Vector3(19.0,.76,55.9),Vector3(3.0,1.52,1.57),"steel")
 	prop("WallBand_Straight_Broken",Vector3(-3.9,.44,64.),Vector3(3.3,.88,.68),.18)
@@ -57,6 +54,8 @@ func dress_streets() -> void:
 
 func build_interiors() -> void:
 	build_depot()
+	RENEWAL.depot(self)
+	RENEWAL.plaza(self)
 	DRESSING.market(self)
 	services=EXCHANGE.new()
 	add_child(services)
@@ -65,12 +64,12 @@ func build_interiors() -> void:
 func build_depot() -> void:
 	# Offset rooms and corridor keep both public doors available.
 	for z in [40.,50.]:
-		wall_z(z,10.2,14.6,5.55,"plaster")
-		wall_z(z,17.4,21.8,5.55,"plaster")
+		wall_z(z,10.2,14.6,5.55,"market_masonry")
+		wall_z(z,17.4,21.8,5.55,"market_masonry")
 		block(Vector3(16,4.2,z),Vector3(2.8,2.7,.43),"steel")
 		portal_frame(Vector3(16,0,z),0.,2.74)
-	wall_x(10.25,40,50,5.55,"plaster")
-	wall_x(21.75,40,50,5.55,"plaster")
+	wall_x(10.25,40,50,5.55,"market_masonry")
+	wall_x(21.75,40,50,5.55,"market_masonry")
 	block(Vector3(16,5.52,45),Vector3(11.65,.24,10.2),"conduit")
 	block(Vector3(16,3.31,39.76),Vector3(8.2,.21,.33),"cyan",false)
 	prop("WallWindow_Straight",Vector3(12.1,2.10,39.78),Vector3(2.78,1.24,.23),PI)

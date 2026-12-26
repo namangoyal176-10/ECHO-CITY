@@ -40,7 +40,7 @@ func bind(env:Environment, key:DirectionalLight3D, asphalt:BaseMaterial3D) -> vo
 	particles.draw_pass_1=dash
 	add_child(particles)
 
-func tick(dt:float, at:Vector3, quality:int, indoors:bool, outdoor_distance:=false) -> void:
+func tick(dt:float, at:Vector3, quality:int, indoors:bool, outdoor_distance:=false,market:=false) -> void:
 	elapsed+=dt
 	bolt=maxf(0.,bolt-dt)
 	var storm:=mode==1
@@ -50,7 +50,8 @@ func tick(dt:float, at:Vector3, quality:int, indoors:bool, outdoor_distance:=fal
 	if particles!=null:
 		position=at+Vector3.UP*5.3
 		particles.emitting=storm and quality>0 and not indoors
-	var fog:=.0038 if indoors else .024 if mode==2 else .012 if storm else .0057 if outdoor_distance else .0067
+	var fog:=.0038 if indoors else .024 if mode==2 else .012 if storm else .0048 if market else .0057 if outdoor_distance else .0067
 	mist.fog_density=lerpf(mist.fog_density,fog,minf(1.,dt*2.))
 	road.roughness=lerpf(road.roughness,.43 if storm else .84,minf(1.,dt*2.))
-	sun.light_energy=lerpf(sun.light_energy,(.89 if storm else 1.08)+bolt*2.1,minf(1.,dt*8.))
+	sun.light_energy=lerpf(sun.light_energy,(.89 if storm else 1.16 if market else 1.08)+bolt*2.1,minf(1.,dt*8.))
+	sun.light_color=sun.light_color.lerp(Color("#e7e5ff") if market else Color("#c4dafa"),minf(1.,dt*1.5))

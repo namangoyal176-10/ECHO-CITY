@@ -405,7 +405,10 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 		rows.add_child(full)
 
 func start_briefing(id: int, name: String, comms: String) -> void:
-	announce("2087  /  RELAY EXCHANGE  /  %s" % name.to_upper() if id==1 else "LEVEL %02d   /   %s" % [id,name.to_upper()])
+	start_operation("2087  /  RELAY EXCHANGE  /  %s" % name.to_upper() if id==1 else "LEVEL %02d   /   %s" % [id,name.to_upper()],comms)
+
+func start_operation(title:String,comms:String) -> void:
+	announce(title)
 	radio.text=comms
 	radio.modulate.a=1.
 	radio.show()

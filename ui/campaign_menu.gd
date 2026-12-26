@@ -2,6 +2,7 @@ extends CanvasLayer
 
 const MEMORIES=preload("res://world/echo_memories.gd")
 const BOARD=preload("res://campaign/dispatch_board.gd")
+const QUICK=preload("res://world/quick_battle.gd")
 const OPERATIVES=preload("res://characters/operatives.gd")
 const TOUCH=preload("res://mobile/touch_pad.gd")
 const MOBILE=preload("res://mobile/profile.gd")
@@ -122,6 +123,7 @@ func show_page(page: String) -> void:
 		"missions": show_missions()
 		"inventory": show_inventory()
 		"rewards": show_rewards()
+		"quick_armory": show_quick_armory()
 		"continue":
 			shell.play.call_deferred("story",next_playable(),false,false)
 		"survival":
@@ -199,6 +201,18 @@ func operative_preview(operative:StringName) -> void:
 
 func show_lobby() -> void:
 	begin("Field Operations","ECHO CITY  /  2087")
+	var battle:=action(content,"Quick Battle",shell.quick_battle.bind(false))
+	battle.custom_minimum_size.y=62.
+	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		battle.add_theme_color_override(state,Color("#081a25"))
+	battle.add_theme_font_size_override("font_size",26)
+	battle.add_theme_stylebox_override("normal",surface(Color("#8af0db"),Color("#acffe8"),1))
+	battle.add_theme_stylebox_override("hover",surface(Color("#b0ffe8"),Color("#d8fff6"),2))
+	line(content,"Meridian Market · Break the patrol and extract a technician.",17,MUTED)
+	var field=battle_progress()
+	if field.collected.has(QUICK.KEY):
+		action(content,"Elite Quick Battle · Titan",shell.quick_battle.bind(true))
+		action(content,"Quick Battle Loadout",show_page.bind("quick_armory"))
 	var modes:=OptionButton.new()
 	for name in ["Story Campaign","Free Roam","Survival","Combat Training","Vehicle Practice"]: modes.add_item(name)
 	modes.selected=mode_choice
@@ -242,8 +256,53 @@ func start_selected_mode() -> void:
 func roam_profile() -> ConfigFile:
 	return SAVE.new().read(shell.profile.get_base_dir().path_join("roam-"+shell.profile.get_file()))
 
+func battle_progress():
+	var state:=PROGRESS.new()
+	state.load_from(roam_profile())
+	return state
+
+func show_quick_armory() -> void:
+	begin("Quick Battle Loadout","MERIDIAN MARKET")
+	var state=battle_progress()
+	line(content,"%d field salvage  /  %d field XP" % [state.salvage,state.xp],23,MINT)
+	var available:bool=state.collected.has(QUICK.KEY)
+	if not available: line(content,"Clear Quick Battle to unlock field calibration.",18)
+	for slot in ARMORY.NAMES.size():
+		var equipped:=int(state.data.get_value("QuickBattle","Loadout",0))==slot
+		var calibrated:bool=(state.calibrated_weapons & (1<<slot))!=0
+		var damage:=ARMORY.damage(slot,progress.completed>=9,state.calibrated_weapons | progress.calibrated_weapons)
+		line(content,"%s  /  %d damage" % [ARMORY.NAMES[slot],damage],19)
+		action(content,"Equipped" if equipped else "Equip "+ARMORY.NAMES[slot],select_battle_weapon.bind(slot)).disabled=equipped
+		action(content,"Calibrated" if calibrated else "Calibrate · 3 field salvage",buy_field_calibration.bind(slot)).disabled=not available or calibrated or state.salvage<3
+	action(content,"Quick Battle",shell.quick_battle.bind(false))
+
+func select_battle_weapon(slot:int) -> void:
+	var state=battle_progress()
+	state.data.set_value("QuickBattle","Loadout",slot)
+	if SAVE.new().write(state.data,shell.profile.get_base_dir().path_join("roam-"+shell.profile.get_file()))==OK: show_quick_armory()
+
+func buy_field_calibration(slot:int) -> void:
+	var state=battle_progress()
+	if not state.collected.has(QUICK.KEY) or not state.calibrate_weapon(slot,false): return
+	if SAVE.new().write(state.data,shell.profile.get_base_dir().path_join("roam-"+shell.profile.get_file()))==OK: show_quick_armory()
+
+func battle_results(summary:Dictionary) -> void:
+	read_profile()
+	var succeeded:bool=not summary.failed
+	begin("Technician Extracted" if succeeded else "Run Ended","QUICK BATTLE  /  MERIDIAN MARKET",false)
+	line(content,"%d machines disabled   ·   %d:%02d" % [summary.defeated,floori(summary.elapsed/60.),floori(summary.elapsed)%60],22,MINT)
+	if succeeded:
+		line(content,"+%d field XP   ·   +%d salvage" % [summary.xp,summary.salvage],26,MINT)
+		if summary.first and not summary.elite: line(content,"Unlocked · Elite Quick Battle and field weapon calibration",19)
+		elif not summary.first: line(content,"Replay complete. Your first-clear reward is already recorded.",17,MUTED)
+		action(content,"Quick Battle Loadout",show_page.bind("quick_armory"))
+		if not summary.elite: action(content,"Start Elite Quick Battle",shell.quick_battle.bind(true))
+	action(content,"Play Again" if succeeded else "Retry Quick Battle",shell.quick_battle.bind(summary.elite))
+	action(content,"Return to Lobby",show_page.bind("home"))
+
 func show_missions() -> void:
 	begin("Mission Dispatch","STORY  /  CONTRACTS  /  TRAINING")
+	action(content,"Quick Battle · Meridian Market",shell.quick_battle.bind(false))
 	var active:=next_playable()
 	if active>0: level_detail(active)
 	action(content,"All Story Missions",show_page.bind("levels"))

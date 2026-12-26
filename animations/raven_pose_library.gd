@@ -54,9 +54,16 @@ static func install(player:AnimationPlayer,skeleton:Skeleton3D=null,adapt_axes:=
 				if bone=="LeftArm" and name in ["aim","reload"]:
 					pose.rotation_track_insert_key(dst,.12,rotation*Quaternion(axes*Vector3.FORWARD,.34))
 					pose.rotation_track_insert_key(dst,.68,rotation*Quaternion(axes*Vector3.FORWARD,.34))
-				if bone=="RightForeArm" and name in ["fire","reload"]:
-					pose.rotation_track_insert_key(dst,.12,rotation*Quaternion(axes*Vector3.RIGHT,.30 if name=="reload" else -.12))
-					pose.rotation_track_insert_key(dst,.31,rotation)
+				if name=="fire" and bone in ["Spine","RightForeArm","LeftShoulder"]:
+					var impulse:float=.08 if bone=="Spine" else -.19
+					pose.rotation_track_insert_key(dst,.055,rotation*Quaternion(axes*Vector3.RIGHT,impulse))
+					pose.rotation_track_insert_key(dst,.19,rotation)
+				if name=="reload" and bone in ["RightForeArm","LeftForeArm","LeftHand","Spine"]:
+					var bend:float=.24 if bone=="Spine" else .54 if bone=="RightForeArm" else -.36
+					pose.rotation_track_insert_key(dst,.17,rotation*Quaternion(axes*Vector3.RIGHT,bend*.68))
+					pose.rotation_track_insert_key(dst,.40,rotation*Quaternion(axes*Vector3.RIGHT,bend))
+					pose.rotation_track_insert_key(dst,.63,rotation*Quaternion(axes*Vector3.RIGHT,bend*.84))
+					pose.rotation_track_insert_key(dst,.85,rotation*Quaternion(axes*Vector3.RIGHT,bend*.18))
 				if bone.contains("Spine") and name=="turn":
 					pose.rotation_track_insert_key(dst,.22,rotation*Quaternion(axes*Vector3.UP,.14))
 				if bone.contains("Spine") and name in ["land","dodge","hit"]:
@@ -80,6 +87,7 @@ static func install(player:AnimationPlayer,skeleton:Skeleton3D=null,adapt_axes:=
 	var sprint:Animation=player.get_animation("run").duplicate()
 	clips.add_animation("sprint",sprint)
 	clips.add_animation("aim_walk",armed_gait(walk,clips.get_animation("aim"),false))
+	clips.add_animation("aim_back",reverse_gait(clips.get_animation("aim_walk")))
 	clips.add_animation("reload_walk",armed_gait(walk,clips.get_animation("reload"),true))
 	player.add_animation_library("stance",clips)
 
@@ -104,3 +112,15 @@ static func armed_gait(walk:Animation,upper:Animation,committed:bool) -> Animati
 			var weight:=.36 if bone.contains("Spine") else 1. if committed else .90
 			blended.track_set_key_value(track,index,source.slerp(aim,weight))
 	return blended
+
+
+static func reverse_gait(source:Animation) -> Animation:
+	var clip:=source.duplicate() as Animation
+	for track in clip.get_track_count():
+		var count:=clip.track_get_key_count(track)
+		for index in floori(count*.5):
+			var other:=count-1-index
+			var first:Variant=clip.track_get_key_value(track,index)
+			clip.track_set_key_value(track,index,clip.track_get_key_value(track,other))
+			clip.track_set_key_value(track,other,first)
+	return clip

@@ -1,6 +1,7 @@
 extends Control
 
 const MAP=preload("res://world/city_layout.gd")
+const MARKET=preload("res://world/meridian_renewal.gd")
 const WIDE=preload("res://world/expanse_layout.gd")
 signal waypoint_changed(point:Vector2)
 signal activity_selected(id:StringName)
@@ -29,6 +30,8 @@ var captions:Array[Dictionary]=[]
 var local_footprints:Array[Rect2]=[]
 var visited_parcels:Dictionary={}
 var hostile_area:=Rect2()
+var battle_view:=false
+var battle_zoom_set:=false
 var hostiles:Array[Vector2]=[]
 var rotate_minimap:=false
 var tracked_route:=PackedVector2Array()
@@ -99,6 +102,10 @@ func make_zoom_button(caption:String,factor:float,x:float)->Button:
 	return button
 
 func set_mode(expanded:bool)->void:
+	if expanded and battle_view and not battle_zoom_set:
+		battle_zoom_set=true
+		center=Vector2(10.,43.)
+		zoom=13.
 	large=expanded
 	dragging=false
 	mouse_filter=Control.MOUSE_FILTER_STOP if large else Control.MOUSE_FILTER_IGNORE
@@ -244,10 +251,19 @@ func road(from:Vector2,to:Vector2,tint:Color,width:float,dashed:=false)->void:
 	if dashed: draw_dashed_line(points[0],points[1],tint,width,5.,true,true)
 	else: draw_line(points[0],points[1],tint,width,true)
 
-func marker(point:Vector2,caption:String,tint:Color,radius:float,priority:=0)->void:
+func marker(point:Vector2,caption:String,tint:Color,radius:float,priority:=0,symbol:=&"dot")->void:
 	var at:=project_point(point)
 	if not viewport_region().grow(-2.).has_point(at): return
-	draw_circle(at,radius,tint)
+	match symbol:
+		&"loot":
+			draw_rect(Rect2(at-Vector2(radius,radius),Vector2.ONE*radius*2),Color("#132b36"))
+			draw_line(at-Vector2(radius,0.),at+Vector2(radius,0.),tint,1.8,true)
+			draw_line(at-Vector2(0.,radius),at+Vector2(0.,radius),tint,1.8,true)
+		&"hostile":
+			draw_colored_polygon(PackedVector2Array([at-Vector2(0.,radius+1.),at+Vector2(radius,radius),at+Vector2(-radius,radius)]),tint)
+		&"objective":
+			draw_colored_polygon(PackedVector2Array([at-Vector2(0.,radius),at+Vector2(radius,0.),at+Vector2(0.,radius),at-Vector2(radius,0.)]),tint)
+		_: draw_circle(at,radius,tint)
 	if large and not caption.is_empty(): captions.append({"at":at,"text":caption,"tint":tint,"priority":priority})
 
 func draw_captions()->void:
@@ -286,7 +302,14 @@ func _draw()->void:
 		map_rect(MAP.AREAS[id],Color("#54848b"),true)
 		marker(MAP.AREAS[id].get_center(),MAP.NAMES[id],Color("#d4bda4"),1.2,3)
 	update_parcels()
+	if zone==&"market" and (not large or zoom>=4.):
+		for lane:Rect2 in MARKET.MARKET_ROADS: map_rect(lane,Color("#485e63"))
+		for plot:Rect2 in MARKET.PLANTERS: map_rect(plot,Color("#598167"))
 	draw_parcels()
+	if zone==&"market" and (not large or zoom>=4.):
+		for building:Rect2 in [MARKET.DEPOT,MARKET.WAREHOUSE]:
+			map_rect(building,Color("#597785"))
+			map_rect(building,Color("#9fb7be"),true)
 	if hostile_area.has_area():
 		map_rect(hostile_area,Color("#b151554c"))
 		map_rect(hostile_area,Color("#f58d81"),true)
@@ -328,8 +351,8 @@ func _draw()->void:
 		marker(Vector2(70,632),"GLASSLINE CORRIDOR",Color("#a8c5ce"),1.4)
 		marker(Vector2(-91,859),"ASHWOOD OUTSKIRTS",Color("#a8c5ce"),1.4)
 	draw_bearing(Vector2(player.x,player.z))
-	for hostile in hostiles: marker(hostile,"Robot contact",Color("#fb806e"),3.,5)
-	for cache in loot: marker(cache,"Supply cache" if local_detail else "",Color("#f5d086"),2.6,2)
+	for hostile in hostiles: marker(hostile,"Robot contact",Color("#fb806e"),4.,5,&"hostile")
+	for cache in loot: marker(cache,"Supply cache" if local_detail else "",Color("#f5d086"),4.0,3,&"loot")
 	for id in activities:
 		var mark:Dictionary=activities[id]
 		var spot:Vector3=mark.position
@@ -337,8 +360,8 @@ func _draw()->void:
 		var color:=Color("#a6f3fa") if focus else Color("#88a2ae") if mark.done else Color("#65cfe7")
 		var caption:String=("Tracking · " if focus else "")+mark.name
 		if mark.done and not focus: caption+=" · logged"
-		marker(Vector2(spot.x,spot.z),caption if focus or local_detail else "",color,5.1 if focus else 3.,8 if focus else 4)
-	if goal!=Vector3.ZERO: marker(Vector2(goal.x,goal.z),"Objective",Color("#f2bf76"),4.,6)
+		marker(Vector2(spot.x,spot.z),caption if focus or local_detail else "",color,5.1 if focus else 3.,8 if focus else 4,&"objective" if focus else &"dot")
+	if goal!=Vector3.ZERO and (not battle_view or not activities.has(tracked)): marker(Vector2(goal.x,goal.z),"Objective",Color("#f2bf76"),4.,6,&"objective")
 	if waypoint.is_finite():
 		var pin_distance:=roundi(Vector2(player.x,player.z).distance_to(waypoint))
 		marker(waypoint,"Pin · %d m" % pin_distance,Color("#b8a7fa"),4.8,7)

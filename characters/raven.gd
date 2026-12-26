@@ -3,7 +3,7 @@ extends CharacterBody3D
 const COCKPIT_ARMS = preload("res://characters/cockpit_arms.gd")
 const POSES = preload("res://animations/raven_pose_library.gd")
 const WEAPONS=preload("res://weapons/energy_armory.gd")
-const LOCOMOTION := ["walk","run","stance/sprint","stance/aim_walk","stance/reload_walk"]
+const LOCOMOTION := ["walk","run","stance/sprint","stance/aim_walk","stance/aim_back","stance/reload_walk"]
 const SUPPORT_GRIPS = preload("res://weapons/weapon_models.gd").SUPPORT_GRIPS
 const OPERATIVES=preload("res://characters/operatives.gd")
 var model_scene:PackedScene=OPERATIVES.RAVEN_MK2
@@ -377,7 +377,7 @@ func _physics_process(dt: float) -> void:
 		clip="stance/cloak"
 	elif armed and not crouching and is_on_floor() and horizontal>=.26:
 		if reloading: clip="stance/reload_walk"
-		elif aiming or ready_left>0.: clip="stance/aim_walk"
+		elif aiming or ready_left>0.: clip="stance/aim_back" if command.y>.2 else "stance/aim_walk"
 	elif armed and horizontal<.26 and is_on_floor():
 		clip="stance/reload" if reloading else "stance/fire" if weapon_pose>.32 else "stance/aim" if aiming else "stance/hold"
 	if animator.current_animation!=clip:
@@ -389,7 +389,7 @@ func _physics_process(dt: float) -> void:
 		if gait_phase>=0. and clip!="stance/reload_walk": animator.seek(gait_phase*animator.current_animation_length)
 	var cycle_rate := 1.0
 	match clip:
-		"walk","stance/aim_walk": cycle_rate=clampf(horizontal/(1.6 if crouching else 2.6),.48,1.4)
+		"walk","stance/aim_walk","stance/aim_back": cycle_rate=clampf(horizontal/(1.6 if crouching else 2.6),.48,1.4)
 		"run": cycle_rate=clampf(horizontal/4.7,.65,1.4)
 		"stance/sprint": cycle_rate=clampf(horizontal/5.9,.90,1.32)
 		"stance/reload","stance/reload_walk": cycle_rate=animator.current_animation_length/WEAPONS.RELOAD[weapon_slot]
@@ -423,7 +423,8 @@ func _physics_process(dt: float) -> void:
 	var aiming_frame:=Basis(Vector3.UP,yaw)
 	var carry_height:=1.16 if operative==OPERATIVES.NOVA else 1.26
 	var hand_height:=.88 if crouching else carry_height
-	trigger_target.global_position=global_position+aiming_frame*Vector3(.23,hand_height-(.20 if not ready else 0.),-.31 if ready else -.24)
+	var recoil_offset:=weapon_pose*.055 if ready and not reloading else 0.
+	trigger_target.global_position=global_position+aiming_frame*Vector3(.23,hand_height-(.20 if not ready else 0.),(-.31 if ready else -.24)+recoil_offset)
 	trigger_pole.global_position=global_position+aiming_frame*Vector3(.70,hand_height-.32,.10)
 	trigger_hand.influence=move_toward(trigger_hand.influence,1. if usable and (ready or horizontal<2.8) else 0.,dt*10.)
 	support_hand.influence=move_toward(support_hand.influence,1. if usable and ready and weapon_slot!=1 else 0.,dt*9.)
