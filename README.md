@@ -11,6 +11,10 @@ godot_bin="$HOME/Documents/Codex/2026-12-14/set-up-my-existing-echocity-folder/t
 
 You can also open `project.godot` with Godot 4.7 and press **F5**. Both open the main menu.
 
+## Phase 10B · Active Market Patrol
+
+The Market Sentinel and Watcher now engage from the Quick Battle opening, pursue, react to cover and coordinate their firing. The Depot Stalker sidesteps and the Titan telegraphs attacks. Use **F2 / SET → Restart Quick Battle** to reset the current run. See the [Phase 10B report](docs/PHASE_10B.md) for the root cause, gameplay checks and the signed Android evaluation update.
+
 ## Phase 10 · Meridian Market Quick Battle
 
 Choose **Quick Battle** in the lobby to start armed and near enemies in the redesigned Meridian Market. Clear the patrol, enter Dispatch Depot and escort the technician through the north shutter. A first clear unlocks an Elite run with a Titan. Both variants award first-clear XP and salvage in a separate Free Roam ledger from the campaign.

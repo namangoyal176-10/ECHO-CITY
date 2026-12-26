@@ -289,7 +289,7 @@ func combat_target(caption:String, value:float, maximum:float, boss:bool) -> voi
 	combat_health.custom_minimum_size.x=260 if boss else 142
 
 func settings(values: Dictionary, main_menu := false, tutorial := false, arena := false,
-		arena_map_disabled := false, roam_available := false, survival_mode := false) -> void:
+		arena_map_disabled := false, roam_available := false, survival_mode := false, quick_battle := false) -> void:
 	confined=arena_map_disabled
 	if confined:
 		if foot_help!=null: foot_help.text=foot_help.text.replace("  ·  M MAP","").replace("  ·  J TRACK","").replace("  ·  H CELL","")
@@ -373,6 +373,12 @@ func settings(values: Dictionary, main_menu := false, tutorial := false, arena :
 	resume.text="Resume"
 	resume.pressed.connect(func(): action_requested.emit(&"settings"))
 	rows.add_child(resume)
+	if quick_battle:
+		var restart:=Button.new()
+		restart.text="Restart Quick Battle"
+		restart.custom_minimum_size.y=42
+		restart.pressed.connect(func(): action_requested.emit(&"restart_quick"))
+		rows.add_child(restart)
 	if tutorial:
 		var skip:=Button.new()
 		skip.text="Skip Movement Tutorial"

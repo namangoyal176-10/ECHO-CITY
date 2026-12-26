@@ -9,6 +9,8 @@ var failures:=0
 var first_hit:=-1.
 var normal_time:=0.
 var elite_time:=0.
+var stalker_attacks:=0
+var titan_attacks:=0
 var fixture:=OS.get_temp_dir().path_join("echo10-battle-%d.cfg" % OS.get_process_id())
 
 func _initialize() -> void:
@@ -129,10 +131,30 @@ func play(elite:bool) -> void:
 	for point in [Vector2(10.5,36.94),Vector2(16.03,36.94),Vector2(16.06,41.73)]:
 		if not await walk(point): return
 	await shoot(run.units[2],2)
+	if is_instance_valid(run): stalker_attacks+=run.units[2].attack_count
 	if shell.world==null: return
 	if elite:
-		for point in [Vector2(16.03,49.4),Vector2(16.03,52.32),Vector2(19.85,52.25)]:
+		for point in [Vector2(16.03,49.4),Vector2(16.03,52.32),Vector2(18.20,52.25)]:
 			if not await walk(point): return
+		var titan:Node3D=run.units[3]
+		for tick in 100:
+			if titan.state==titan.State.CHARGE: break
+			await physics_frame
+		check(titan.state==titan.State.CHARGE,"Titan enters a real attack windup")
+		var hp:int=city.integrity
+		var warned:bool=titan.state==titan.State.CHARGE
+		if warned:
+			# Move perpendicular to the locked projectile line.
+			face(Vector2(16.1,city.runner.position.z))
+			key(KEY_W,true)
+			await frames(23)
+			key(KEY_W,false)
+			for tick in 85:
+				if titan.attack_count>0: break
+				await physics_frame
+		titan_attacks=titan.attack_count
+		check(titan_attacks>0 and city.integrity==hp,"moving across the warning line avoids the Titan's attack")
+		if not await walk(Vector2(18.20,52.25)): return
 		press(KEY_2)
 		await frames(18)
 		press(KEY_Q)
@@ -185,9 +207,10 @@ func run() -> void:
 		earned=SAVE.new().read(roam)
 		check(int(earned.get_value("Campaign","XP",0))==160 and int(earned.get_value("Campaign","Salvage",0))==4,"elite payout persists without repeating normal reward")
 		check(FileAccess.get_file_as_bytes(fixture)==original,"elite and calibration preserve campaign profile")
+	check(stalker_attacks>0,"approaching the Depot provokes a live Stalker attack")
 	shell.queue_free()
 	await process_frame
 	DirAccess.remove_absolute(fixture)
 	if FileAccess.file_exists(roam): DirAccess.remove_absolute(roam)
-	print("PHASE10_QUICK_BATTLE completed=%s faults=%d first_hit_s=%.2f normal_s=%.2f elite_s=%.2f" % [str(failures==0),failures,first_hit,normal_time,elite_time])
+	print("PHASE10_QUICK_BATTLE completed=%s faults=%d first_hit_s=%.2f normal_s=%.2f elite_s=%.2f stalker_attacks=%d titan_attacks=%d" % [str(failures==0),failures,first_hit,normal_time,elite_time,stalker_attacks,titan_attacks])
 	quit(int(failures>0))

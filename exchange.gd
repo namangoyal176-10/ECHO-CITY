@@ -2,6 +2,7 @@ extends "res://environments/relay_exchange.gd"
 
 signal mission_finished(id: int, replay: bool)
 signal quick_finished(summary:Dictionary)
+signal quick_restart(elite:bool, combat_difficulty:int)
 signal menu_requested
 signal roam_requested
 
@@ -256,6 +257,7 @@ func _ready() -> void:
 			campaign.state.equipped_finish=profile_state.equipped_finish
 			campaign.state.equipped_amber=profile_state.equipped_amber
 	difficulty=DIFFICULTY.selection(save.read(profile_path) if practice else config)
+	if quick_mode: difficulty=clampi(int(launch_options.get("quick_difficulty",difficulty)),0,2)
 	integrity=maximum_integrity()
 	choices={
 		&"Difficulty":difficulty,
@@ -300,7 +302,7 @@ func _ready() -> void:
 	add_child(hud)
 	if mobile_session: hud.enable_mobile(choices)
 	hud.settings(choices,not launch_options.is_empty(),campaign!=null and campaign.id==1,enemy_practice,
-		practice,not launch_options.is_empty() and (practice or vehicle_practice),survival_mode)
+		practice,not launch_options.is_empty() and (practice or vehicle_practice),survival_mode,quick_mode)
 	hud.health.max_value=maximum_integrity()
 	hud.action_requested.connect(request_action)
 	hud.option_changed.connect(set_option)
@@ -537,6 +539,9 @@ func request_action(action: StringName) -> void:
 		return
 	if action==&"skip_tutorial":
 		if campaign!=null and campaign.id==1: campaign.finish()
+		return
+	if action==&"restart_quick" and quick!=null:
+		quick_restart.emit(quick.elite,difficulty)
 		return
 	if action==&"menu":
 		menu_requested.emit()
@@ -1598,7 +1603,7 @@ func mark_combat_bar(unit:Node3D,above:Vector3,alert:bool) -> void:
 func encounter_state() -> int:
 	if quick!=null:
 		for unit in quick.units:
-			if not unit.defeated and unit.state in [WATCHER.State.CHARGE,WATCHER.State.PURSUE]: return unit.state
+			if not unit.defeated and unit.state in [WATCHER.State.CHARGE,WATCHER.State.PURSUE,WATCHER.State.REPOSITION,WATCHER.State.ALERT]: return unit.state
 		return WATCHER.State.PATROL
 	if road_patrol!=null and is_instance_valid(road_patrol.unit) and active_robot(road_patrol.unit):
 		var posture:int=road_patrol.unit.state
@@ -1738,7 +1743,7 @@ func _physics_process(dt: float) -> void:
 		enemy_bolts.step(dt)
 		if enemy_practice and chapter!=null: chapter.tick(dt)
 		armory.tick(dt)
-		audio.set_combat(encounter_state() in [WATCHER.State.PURSUE,WATCHER.State.CHARGE],dt,is_instance_valid(current_boss()) and not current_boss().defeated)
+		audio.set_combat(encounter_state() in [WATCHER.State.PURSUE,WATCHER.State.CHARGE,WATCHER.State.REPOSITION],dt,is_instance_valid(current_boss()) and not current_boss().defeated)
 		runner.weapon_pose=armory.recoil if armory.reload_left<=0. else .9
 		runner.reloading=armory.reload_left>0.
 		runner.weapon_slot=armory.slot

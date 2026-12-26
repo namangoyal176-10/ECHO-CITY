@@ -23,6 +23,7 @@ var next_attack:=1.7
 var locked_at:=Vector3.ZERO
 var axis:=Vector3.FORWARD
 var attacks:=0
+var impact_left:=0.
 var shell:Node3D
 var animator:AnimationPlayer
 var core:MeshInstance3D
@@ -158,7 +159,10 @@ func step(dt:float) -> void:
 	if not animator.is_playing(): animator.play("Idle",.16)
 	disrupted=maxf(0.,disrupted-dt)
 	var visible_color:=Color("#79f9ff") if disrupted>0. else CLOSED_CORE[phase] as Color
-	var tilt := -.058 if warning_left>0. else .035 if disrupted>0. else 0.
+	impact_left=maxf(0.,impact_left-dt)
+	var tilt := -.15 if impact_left>0. else [-.07,-.13,-.10][attack] as float if warning_left>0. else .055 if disrupted>0. else 0.
+	var roll:=.08*sin(warning_left*9.) if warning_left>0. and attack==Attack.RINGS else 0.
+	shell.rotation.z=lerpf(shell.rotation.z,roll,1.-exp(-dt*9.))
 	shell.rotation.x=lerpf(shell.rotation.x,tilt,1.-exp(-dt*9.))
 	core.scale=Vector3.ONE*(1.+.037*sin(float(Time.get_ticks_msec()%1000)*TAU*.001)) if disrupted>0. else Vector3.ONE
 	weak_material.albedo_color=visible_color
@@ -230,6 +234,7 @@ func threatens(at:Vector3) -> bool:
 
 func resolve_attack() -> void:
 	attacks+=1
+	impact_left=.26
 	clear_warning()
 	if animator.has_animation("Attack"): animator.play("Attack",.10)
 	city.audio.play_at(&"guardian_impact",locked_at)

@@ -103,3 +103,6 @@ jobs:
           "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 15000 --script res://tools/phase10_regression.gd 2>&1 | tee "$RUNNER_TEMP/phase10.log"
           if grep -q 'ERROR:' "$RUNNER_TEMP/phase10.log"; then exit 1; fi
           grep -q 'PHASE10_QUICK_BATTLE completed=true' "$RUNNER_TEMP/phase10.log"
+          "$godot" --headless --path "$PWD" --fixed-fps 60 --quit-after 6000 --script res://tools/phase10b_regression.gd 2>&1 | tee "$RUNNER_TEMP/phase10b.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/phase10b.log"; then exit 1; fi
+          grep -q 'PHASE10B_ENEMY_AGGRO completed=true' "$RUNNER_TEMP/phase10b.log"

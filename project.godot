@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="ECHO CITY | Relay Exchange"
-config/version="0.10.0"
+config/version="0.10.1"
 config/quit_on_go_back=false
 config/icon="res://assets/exchange_icon.svg"
 run/main_scene="res://campaign/game_shell.tscn"

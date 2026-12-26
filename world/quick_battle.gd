@@ -11,12 +11,12 @@ const KEY:=&"meridian_quick_battle"
 const ELITE_KEY:=&"meridian_quick_elite"
 const SPAWN:=Vector3(4.42,.06,36.)
 const FACING:=-2.84
-const STREET:=Rect2(1.5,36.90,8.12,15.4)
+const STREET:=Rect2(-2.0,32.5,12.4,21.3)
 const ENTRY:=Vector3(16.,.05,39.9)
 const TECH:=Vector3(15.0,.045,46.15)
 const EXIT:=Vector3(16.,.045,50.15)
 const EXTRACT:=Vector3(16.,.045,52.85)
-const COURT:=Rect2(13.6,52.0,7.6,5.2)
+const COURT:=Rect2(13.6,49.65,8.0,7.55)
 const DEPOT_PATH:=[Vector3(16.0,.045,46.11),Vector3(16.,.045,48.2),EXIT,EXTRACT]
 const LABEL_GOLD:=Color("#ffcd89")
 enum Stage { STREET, DEPOT, ELITE, ESCORT, COMPLETE, FAILED }
@@ -28,6 +28,7 @@ var units:Array[Node3D]=[]
 var defeated:=0
 var elapsed:=0.
 var sight_time:=-1.
+var squad_delay:=0.
 var aid_used:=false
 var aid_used_after_street:=false
 var operator_body:CharacterBody3D
@@ -39,8 +40,10 @@ var objective:=Vector3.ZERO
 func install(world:Node3D,elite_run:bool) -> void:
 	city=world
 	elite=elite_run
-	spawn(WATCHER,Vector3(6.72,.045,43.0),STREET,68,true,"MARKET SENTINEL")
-	spawn(WATCHER,Vector3(3.75,1.46,46.45),STREET,52,false,"MARKET WATCHER")
+	spawn(WATCHER,Vector3(5.10,.045,42.50),STREET,68,true,"MARKET SENTINEL",
+		PackedVector3Array([Vector3(5.10,.045,42.50),Vector3(4.95,.045,40.35),Vector3(6.06,.045,42.95)]))
+	spawn(WATCHER,Vector3(2.55,1.64,43.6),STREET,52,false,"MARKET WATCHER",
+		PackedVector3Array([Vector3(2.55,1.64,43.6),Vector3(2.0,1.74,41.2),Vector3(3.15,2.08,42.8)]))
 	beacon=Label3D.new()
 	beacon.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	beacon.font_size=30
@@ -53,7 +56,7 @@ func install(world:Node3D,elite_run:bool) -> void:
 	city.hud.start_operation("QUICK BATTLE / MERIDIAN MARKET","Vale • Clear the road, then bring our technician out of the Dispatch Depot.")
 	city.hud.flash("AIM and FIRE · USE at the marked aid box" if city.mobile_session else "Right mouse aim · Left mouse fire · Q Pulse · E use")
 
-func spawn(script:GDScript,at:Vector3,region:Rect2,hp:int,grounded:bool,title:String) -> void:
+func spawn(script:GDScript,at:Vector3,region:Rect2,hp:int,grounded:bool,title:String,patrol:=PackedVector3Array()) -> void:
 	var unit:Node3D=script.new()
 	unit.ground=grounded
 	unit.base_health=hp
@@ -61,10 +64,12 @@ func spawn(script:GDScript,at:Vector3,region:Rect2,hp:int,grounded:bool,title:St
 	unit.position=at
 	unit.rotation.y=atan2(at.x-SPAWN.x,at.z-SPAWN.z)
 	unit.pursuit_limits=region
-	unit.route=PackedVector3Array([at,at+Vector3(-.60,0.,1.25),at+Vector3(.46,0.,.24)])
+	unit.route=patrol if not patrol.is_empty() else PackedVector3Array([at,at+Vector3(-.60,0.,1.25),at+Vector3(.46,0.,.24)])
+	unit.local_chase=true
 	add_child(unit)
 	units.append(unit)
 	city.bind_robot(unit)
+	unit.warning.connect(func(): squad_delay=[.85,.55,.32][city.difficulty])
 	unit.destroyed.connect(on_destroyed)
 
 func contains(unit:Node3D) -> bool:
@@ -87,7 +92,8 @@ func on_destroyed() -> void:
 		Stage.DEPOT:
 			if elite:
 				stage=Stage.ELITE
-				spawn(TITAN,Vector3(20.35,.045,54.95),COURT,145,true,"NORTH YARD TITAN")
+				spawn(TITAN,Vector3(20.10,.045,53.05),COURT,145,true,"NORTH YARD TITAN",
+					PackedVector3Array([Vector3(20.10,.045,53.05),Vector3(19.4,.045,51.85),Vector3(20.7,.045,52.45)]))
 				city.hud.flash("TITAN / Disrupt its shield with Pulse or attack from behind.")
 			else: city.hud.announce("DEPOT CLEAR / CONTACT THE TECHNICIAN")
 		Stage.ELITE: city.hud.announce("YARD CLEAR / CONTACT THE TECHNICIAN")
@@ -182,8 +188,10 @@ func interact(at:Vector3) -> bool:
 func tick(dt:float) -> void:
 	if stage in [Stage.COMPLETE,Stage.FAILED]: return
 	elapsed+=dt
+	squad_delay=maxf(0.,squad_delay-dt)
 	for unit in units:
 		if unit.defeated: continue
+		unit.attack_allowed=squad_delay<=0.
 		unit.step(dt,city.combat_point(),city.detection_stealth())
 		if sight_time<0. and unit.have_seen: sight_time=elapsed
 	if stage in [Stage.STREET,Stage.ELITE] and not contact_objective():

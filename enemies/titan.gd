@@ -7,6 +7,7 @@ var absorbed_left:=0.
 
 func _ready() -> void:
 	ground=true
+	local_chase=true
 	base_health=145
 	super._ready()
 	brain.profile.chase_speed=2.05
@@ -85,4 +86,6 @@ func step(dt:float,target:Vector3,stealth:=0.) -> void:
 	super.step(dt,target,stealth)
 	absorbed_left=maxf(0.,absorbed_left-dt)
 	barrier.visible=not defeated and disrupted<=0.
-	barrier_material.albedo_color=Color(.21,.60,1.,.15+absorbed_left*1.45)
+	var tint:=Color(.21,.60,1.,.15+absorbed_left*1.45)
+	if state==State.CHARGE: tint=tint.lerp(Color(1.,.55,.23,.30),.7)
+	barrier_material.albedo_color=tint
